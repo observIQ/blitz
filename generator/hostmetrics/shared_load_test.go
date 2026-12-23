@@ -1,6 +1,7 @@
 package hostmetrics
 
 import (
+	"math"
 	"math/rand"
 	"slices"
 	"testing"
@@ -18,7 +19,7 @@ import (
 
 // loadRig scrapes a machine every ten minutes, with or without a hardware
 // generator beside it.
-func loadRig(t *testing.T, withHardware bool, scrapers ...string) (scrape func() ([]embed.MetricPoint, time.Time), hook *condition.Hook) {
+func loadRig(t *testing.T, withHardware bool, scrapers ...string) (scrape func() ([]embed.MetricPoint, time.Time), hook *condition.Hook, clock *clockwork.FakeClock) {
 	t.Helper()
 	s := machineWith("rhel", "h", nil, []string{datagen.AppNginx})
 	env := environmentOf(s)
@@ -26,7 +27,7 @@ func loadRig(t *testing.T, withHardware bool, scrapers ...string) (scrape func()
 	if withHardware {
 		bind(env, s, "hardware", "", 1000)
 	}
-	clock := clockwork.NewFakeClockAt(bootTime)
+	clock = clockwork.NewFakeClockAt(bootTime)
 	on := datagen.Endpoint{MachineID: "system/h"}
 	hook = condition.NewSet(zap.NewNop(), clock, []condition.Effect{{Target: on, From: after(5 * time.Hour), Latency: 1.3}}).Hook(on)
 	cons := &mockMetricConsumer{}
@@ -43,13 +44,13 @@ func loadRig(t *testing.T, withHardware bool, scrapers ...string) (scrape func()
 		out := all[seen:]
 		seen = len(all)
 		return out, clock.Now()
-	}, hook
+	}, hook, clock
 }
 
 // Power draw and CPU utilization are two views of one load.
 func TestUtilizationIsTheLoadThatTheHardwareShows(t *testing.T) {
-	with, hook := loadRig(t, true, "cpu", "memory")
-	without, _ := loadRig(t, false, "cpu", "memory")
+	with, hook, _ := loadRig(t, true, "cpu", "memory")
+	without, _, _ := loadRig(t, false, "cpu", "memory")
 	for range 60 {
 		got, now := with()
 		old, _ := without()
@@ -75,8 +76,8 @@ func TestProcessesFollowTheLoadThatTheHardwareShows(t *testing.T) {
 		require.NotEmpty(t, out, name)
 		return out
 	}
-	with, _ := loadRig(t, true, "cpu", "process")
-	without, _ := loadRig(t, false, "cpu", "process")
+	with, _, _ := loadRig(t, true, "cpu", "process")
+	without, _, _ := loadRig(t, false, "cpu", "process")
 	lowest, highest := 1.0, 0.0
 	for range 60 {
 		got, now := with()
@@ -93,4 +94,33 @@ func TestProcessesFollowTheLoadThatTheHardwareShows(t *testing.T) {
 	} {
 		require.Equal(t, follows, !slices.Equal(values(got, name), values(old, name)), name)
 	}
+}
+
+// After an outage, the processes have worked as much as the load asked for at each
+// moment of it.
+func TestProcessesFollowTheLoadThroughAnOutage(t *testing.T) {
+	const gap = 12 * time.Hour
+	used := func(points []embed.MetricPoint) (sum float64) {
+		for _, p := range pointsOf(points, "process.cpu.time") {
+			sum += value(p)
+		}
+		return sum
+	}
+	spent := func(withHardware bool) (float64, time.Time) {
+		scrape, _, clock := loadRig(t, withHardware, "process")
+		points, from := scrape()
+		before := used(points)
+		clock.Advance(gap - 10*time.Minute) // the scrape takes the rest
+		points, _ = scrape()
+		return used(points) - before, from
+	}
+	normal, from := spent(false)
+	loaded, _ := spent(true)
+	mean, last, steps := 0.0, 0.0, int(gap/(10*time.Minute))
+	for i := range steps {
+		last = workload.Of("system/h").Swing(from.Add(time.Duration(i+1) * 10 * time.Minute))
+		mean += last / float64(steps)
+	}
+	require.Greater(t, math.Abs(last/mean-1), 0.05, "one moment does not stand for all")
+	require.InEpsilon(t, mean, loaded/normal, 0.01)
 }

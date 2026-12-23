@@ -118,16 +118,16 @@ func TestMachinesReportTheirGenerators(t *testing.T) {
 		}
 	}
 	require.Equal(t, []datagen.GeneratorBinding{
-		{Type: "json", Workers: 2, Rate: time.Second},
+		{Type: "json", Program: hostIdentity(env, gens[2], 0).Program(), ShowsErrors: true, Workers: 2, Rate: time.Second},
 		{Type: "hostmetrics", Workers: 1, Rate: time.Minute},
-		{Type: "postgres", Application: datagen.AppPostgreSQL, Workers: 4, Rate: time.Millisecond},
-		{Type: "f5", Application: datagen.AppNginx, Workers: 1, Rate: time.Second, Share: gens[5].F5.ShareFrom(catalog.HostNGINX)},
+		{Type: "postgres", Application: datagen.AppPostgreSQL, Program: datagen.AppPostgreSQL, ShowsErrors: true, Workers: 4, Rate: time.Millisecond},
+		{Type: "f5", Application: datagen.AppNginx, Program: datagen.AppNginx, Workers: 1, Rate: time.Second, Share: gens[5].F5.ShareFrom(catalog.HostNGINX)},
 	}, placed)
 	require.NotZero(t, placed[3].Share, "the entry also logs from a BIG-IP device")
 
 	require.Contains(t, env.GeneratorsOn(datagen.Machine{Identity: applianceIdentity(env, gens[5], 0)}), datagen.GeneratorBinding{Type: "f5", Workers: 1, Rate: time.Second, Share: gens[5].F5.ShareFrom(catalog.HostBIGIP)})
 	require.Contains(t, env.GeneratorsOn(datagen.Machine{Identity: applianceIdentity(env, gens[6], 1)}), datagen.GeneratorBinding{Type: "f5", Ordinal: 1, Workers: 5, Rate: time.Second})
-	require.Contains(t, env.GeneratorsOn(datagen.Machine{Identity: hostIdentity(env, gens[7], 2)}), datagen.GeneratorBinding{Type: "f5", Ordinal: 2, Application: datagen.AppNginx, Workers: 6, Rate: time.Second})
+	require.Contains(t, env.GeneratorsOn(datagen.Machine{Identity: hostIdentity(env, gens[7], 2)}), datagen.GeneratorBinding{Type: "f5", Ordinal: 2, Application: datagen.AppNginx, Program: datagen.AppNginx, Workers: 6, Rate: time.Second})
 	require.Contains(t, env.GeneratorsOn(datagen.Machine{Identity: applianceIdentity(env, gens[8], 0)}), datagen.GeneratorBinding{Type: "palo-alto", Workers: 1, Rate: time.Second})
 	require.Contains(t, env.GeneratorsOn(datagen.Machine{Identity: flowExporter(env, gens[9], 0)}), datagen.GeneratorBinding{Type: "flow", Workers: 1, Rate: time.Second})
 	require.Contains(t, env.GeneratorsOn(datagen.Machine{Identity: flowExporter(env, gens[10], 1)}), datagen.GeneratorBinding{Type: "flow", Ordinal: 1, Workers: 3, Rate: time.Second})

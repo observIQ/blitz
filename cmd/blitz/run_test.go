@@ -257,3 +257,208 @@ metrics: {port: %d}
 	require.Len(t, lines, 200)
 	require.Len(t, seen, 1)
 }
+
+// TestRunWithFailures runs the CLI through a failure of the generator's machine.
+// The count of json is delivered in full, since what the failure prevents comes later.
+func TestRunWithFailures(t *testing.T) {
+	outPath := filepath.Join(t.TempDir(), "out.log")
+	origFile := configFile
+	t.Cleanup(func() { configFile = origFile })
+	configFile = writeConfig(t, fmt.Sprintf(`environment:
+  counts: {systems: 6}
+  seed_config: {shared: 953} # its machine is down for two seconds
+  change_events: {duration: 8s}
+  failures: {enabled: true, count: 2}
+generators:
+  - {type: json, count: 500, json: {workers: 1, rate: 10ms}}
+  - {type: nginx, nginx: {workers: 1, rate: 10ms}}
+output: {type: file, file: {path: %s}}
+metrics: {port: %d}
+`, outPath, freePort(t)))
+	start := time.Now()
+	require.NoError(t, run(nil, nil))
+	require.Greater(t, time.Since(start), 6500*time.Millisecond, "it takes 5s without the failure")
+	data, err := os.ReadFile(outPath) // #nosec G304 -- test temp file
+	require.NoError(t, err)
+	records := 0
+	for line := range bytes.Lines(data) {
+		if line[0] == '{' { // those of nginx, which has no count, are text
+			records++
+		}
+	}
+	require.Equal(t, 500, records)
+}
+
+// TestRunWithFailingHardware runs the CLI with hostmetrics and hardware on one
+// machine, and compares what both write with the failures in the log.
+func TestRunWithFailingHardware(t *testing.T) {
+	// Each seed has the failures of the machine within the first five seconds.
+	for name, tc := range map[string]struct {
+		seed int
+		// status is the hw.status of a component between the times that the log
+		// has for the failure of a kind. It is ok before and after.
+		status map[string]string
+		// offline and silent tell whether hostmetrics and hardware pause.
+		offline, silent bool
+	}{
+		"a component":           {48, map[string]string{"power_supply": "failed"}, false, false},
+		"a feed":                {150, map[string]string{"power_feed": "degraded"}, false, false},
+		"a memory module":       {34, map[string]string{"memory": "failed"}, true, false},
+		"a supply and the feed": {33143, map[string]string{"power_supply": "failed", "power_feed": "degraded"}, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			lines := runToStdout(t, fmt.Sprintf(`environment:
+  counts: {systems: 6}
+  seed_config: {shared: %d}
+  change_events: {duration: 8s}
+  failures: {enabled: true, count: 2}
+generators:
+  - {type: hostmetrics, machine: m, count: 120, hostmetrics: {rate: 100ms, scrapers: [cpu]}}
+  - {type: hardware, machine: m, count: 120, hardware: {rate: 100ms}}
+output: {type: stdout}
+metrics: {port: %d}
+`, tc.seed, freePort(t)))
+
+			type entry struct {
+				Message, ID, Kind, State, Component, Requirement, Machine, Software string
+				Feeds, Parts, Causes                                                []string
+				Combined                                                            bool
+				PowerLost                                                           bool `json:"power_lost"`
+				Start, End                                                          logTime
+				Targets                                                             []struct{ Machine, Software string }
+			}
+			type point struct {
+				Name        string
+				IntValue    *int64
+				DoubleValue *float64
+				Metadata    struct {
+					Timestamp            time.Time
+					Attributes, Resource map[string]any
+				}
+			}
+			var entries []entry
+			var points []point
+			for _, line := range lines {
+				var e entry
+				var p point
+				if json.Unmarshal(line, &e) == nil && e.Message != "" {
+					entries = append(entries, e)
+				} else if json.Unmarshal(line, &p) == nil && p.Name != "" {
+					points = append(points, p)
+				}
+			}
+			require.NotEmpty(t, points)
+			machine := "system/" + points[0].Metadata.Resource["host.name"].(string)
+
+			// Down is when the machine is, by the log.
+			const slack = 150 * time.Millisecond
+			var downs, failures []entry
+			for _, e := range entries {
+				switch {
+				case e.Message == "failure consequence" && e.Machine == machine && e.Software == "":
+					downs = append(downs, e)
+				case e.Message == "failure" && tc.status[e.Kind] != "":
+					failures = append(failures, e)
+					if e.State == "down" {
+						downs = append(downs, e)
+					}
+				}
+			}
+			require.Len(t, failures, len(tc.status))
+			if len(tc.status) > 1 {
+				require.Len(t, downs, 1)
+				require.True(t, downs[0].Combined && downs[0].PowerLost)
+				require.Len(t, downs[0].Causes, 2)
+				require.Len(t, downs[0].Parts, 2)
+			}
+			require.Equal(t, tc.offline, len(downs) > 0)
+			in := func(at time.Time, e entry, margin time.Duration) bool {
+				return at.After(e.Start.Add(margin)) && at.Before(e.End.Add(-margin))
+			}
+
+			hosts, hardware, whileDown := 0, 0, 0
+			seen := map[string]int{}
+			for _, p := range points {
+				at := p.Metadata.Timestamp
+				isHardware := p.Name[:3] == "hw."
+				for _, d := range downs {
+					if d.Kind != "" { // a failure that has a lead before the machine goes down
+						d.Start.Time = d.End.Add(-2 * time.Second)
+					}
+					if in(at, d, slack) {
+						require.True(t, isHardware && !tc.silent, "%s from a machine that is down", p.Name)
+						whileDown++
+					}
+				}
+				if !isHardware {
+					hosts++
+					continue
+				}
+				hardware++
+				if p.Name != "hw.status" || *p.IntValue != 1 {
+					continue
+				}
+				id, state := p.Metadata.Attributes["hw.id"].(string), p.Metadata.Attributes["hw.state"].(string)
+				for _, f := range failures {
+					if f.Component != id {
+						continue
+					}
+					begin := f
+					if f.Kind == "memory" {
+						begin.Start.Time = f.End.Add(-2 * time.Second)
+						if at.After(f.Start.Add(slack)) && at.Before(begin.Start.Add(-slack)) {
+							require.Equal(t, "predicted_failure", state)
+							seen["predicted"]++
+						}
+					}
+					if in(at, begin, slack) {
+						require.Equal(t, tc.status[f.Kind], state)
+						seen[f.Kind]++
+					} else if at.Before(f.Start.Add(-slack)) || at.After(f.End.Add(slack)) {
+						require.Equal(t, "ok", state)
+						seen["ok"]++
+					}
+				}
+				if p.Metadata.Attributes["hw.type"] == "power_supply" && state == "degraded" {
+					require.NotEmpty(t, tc.status["power_feed"])
+					seen["power_feed"]++
+				}
+			}
+			require.Positive(t, hosts)
+			require.Positive(t, hardware)
+			for kind := range tc.status {
+				require.Positive(t, seen[kind], "%s does not show", kind)
+			}
+			if tc.status["power_feed"] == "" {
+				require.Positive(t, seen["ok"])
+			}
+			require.Equal(t, tc.offline && !tc.silent, whileDown > 0, "the management controller goes on without the system")
+			require.Equal(t, tc.status["memory"] != "", seen["predicted"] > 0)
+		})
+	}
+}
+
+// logTime is a time as the log writes it.
+type logTime struct{ time.Time }
+
+func (l *logTime) UnmarshalJSON(b []byte) error {
+	at, err := time.Parse(`"2006-01-02T15:04:05.000Z0700"`, string(b))
+	l.Time = at
+	return err
+}
+
+// runToStdout runs the CLI and returns the lines it writes, records and log.
+func runToStdout(t *testing.T, yaml string) [][]byte {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "stdout")
+	f, err := os.Create(path) // #nosec G304 -- test temp file
+	require.NoError(t, err)
+	origFile, origOut := configFile, os.Stdout
+	configFile, os.Stdout = writeConfig(t, yaml), f
+	defer func() { configFile, os.Stdout = origFile, origOut }()
+	require.NoError(t, run(nil, nil))
+	require.NoError(t, f.Close())
+	data, err := os.ReadFile(path) // #nosec G304 -- test temp file
+	require.NoError(t, err)
+	return bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+}

@@ -675,3 +675,100 @@ metrics: {port: 19000}
 		require.Positive(t, compared[what], "no records %s: %v", what, compared)
 	}
 }
+
+// TestLoadModules_Failures compares the failures and what follows from them, as
+// the log tells it, with what the generators send: nothing from what is down or
+// cut off, only errors from what lost something it needs.
+func TestLoadModules_Failures(t *testing.T) {
+	core, logs := observer.New(zapcore.InfoLevel)
+	consumer := &recordingConsumer{}
+	modules, err := config.LoadModules([]byte(`
+environment:
+  counts: {systems: 6}
+  seed_config: {shared: 23} # a host is silent, and the web server fails at another time
+  change_events: {duration: 12s}
+  failures: {enabled: true}
+generators:
+  - {type: json, json: {workers: 1, rate: 5ms}}
+  - {type: nginx, nginx: {workers: 1, rate: 5ms}}
+output: {type: nop}
+metrics: {port: 19000}
+`), config.EmbedOpts{Logger: zap.New(core), LogConsumer: consumer})
+	require.NoError(t, err)
+	for _, m := range modules {
+		require.NoError(t, m.Start(context.Background()))
+		t.Cleanup(func() { require.NoError(t, m.Stop(context.Background())) })
+	}
+	planned := logs.FilterMessage("failures planned").All()
+	require.Len(t, planned, 1)
+	last := planned[0].ContextMap()["last_end"].(time.Time)
+	require.Eventually(t, func() bool { return time.Now().After(last.Add(2 * time.Second)) }, 30*time.Second, 50*time.Millisecond)
+	consumer.mu.Lock()
+	defer consumer.mu.Unlock()
+
+	// One entry for each machine or program that a line names.
+	type hit struct {
+		machine, software, state string
+		from, until              time.Time
+	}
+	var hits []hit
+	ids := map[any]bool{}
+	for _, entry := range logs.FilterMessage("failure").All() {
+		f := entry.ContextMap()
+		ids[f["id"]] = true
+		for _, target := range f["targets"].([]any) {
+			on := target.(map[string]any)
+			software, _ := on["software"].(string)
+			lead, _ := f["lead"].(time.Duration)
+			hits = append(hits, hit{on["machine"].(string), software, f["state"].(string), f["start"].(time.Time).Add(lead), f["end"].(time.Time)})
+		}
+	}
+	for _, entry := range logs.FilterMessage("failure consequence").All() {
+		c := entry.ContextMap()
+		for _, id := range c["causes"].([]any) {
+			require.True(t, ids[id], "%v is no failure", id)
+		}
+		software, _ := c["software"].(string)
+		hits = append(hits, hit{c["machine"].(string), software, c["state"].(string), c["start"].(time.Time), c["end"].(time.Time)})
+	}
+
+	// Records are stamped just before or after the state is read.
+	const slack = 200 * time.Millisecond
+	silent, errors, healthy := 0, 0, 0
+	for _, r := range consumer.recs {
+		on, isNginx, at := "system/"+r.Metadata.Resource["host.name"].(string), r.Metadata.Resource["telemetry.source"] == "nginx", r.Metadata.Timestamp
+		program := "Node.js" // what the json generator speaks for on its host
+		if isNginx {
+			program = "nginx"
+		}
+		undisturbed := true
+		for _, h := range hits {
+			if h.machine != on || h.software != "" && h.software != program || at.Before(h.from.Add(-slack)) || at.After(h.until.Add(slack)) {
+				continue
+			}
+			undisturbed = false
+			if at.Before(h.from.Add(slack)) || at.After(h.until.Add(-slack)) {
+				continue
+			}
+			require.False(t, h.state == "down" || h.state == "unreachable", "a record from %v, which is %s", on, h.state)
+			if h.state == "failing" && isNginx {
+				require.Contains(t, []string{"ERROR", "FATAL"}, r.Metadata.Severity)
+				errors++
+			}
+		}
+		if undisturbed && isNginx && r.Metadata.Severity == "INFO" {
+			healthy++
+		}
+	}
+	for _, h := range hits {
+		for _, r := range consumer.recs {
+			if h.software == "" && h.machine == "system/"+r.Metadata.Resource["host.name"].(string) && (h.state == "down" || h.state == "unreachable") {
+				silent++
+				break
+			}
+		}
+	}
+	require.Positive(t, silent, "no host of a generator was down")
+	require.Positive(t, errors)
+	require.Positive(t, healthy)
+}

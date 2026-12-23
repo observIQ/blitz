@@ -221,6 +221,15 @@ func filledEnvironment(t *testing.T, bit int) *datagen.Environment {
 			}
 		}
 	}
+	// Failures have a known state as well.
+	for i, f := range env.Failures {
+		f.State, f.ErrorShare = []datagen.FailureState{datagen.FailureDown, datagen.FailureDegraded}[i], 0.25+float64(i)/2
+		f.Rate, f.Latency = f.Rate/100, f.Latency/100
+		f.Targets, f.Component = []datagen.Endpoint{env.Relationships[i].From, env.Relationships[1-i].To}, ""
+		if i == 1 {
+			f.Targets, f.Component = []datagen.Endpoint{{MachineID: env.Machines()[0].ID}}, env.Systems[0].Hardware.Components[0].ID
+		}
+	}
 	return env
 }
 

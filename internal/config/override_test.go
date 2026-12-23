@@ -222,6 +222,9 @@ func getTestOverrideFlagsArgs() []string {
 		"--environment-change-events-enabled=true",
 		"--environment-change-events-duration=20m",
 		"--environment-change-events-period=100h",
+		"--environment-seed-config-failures=17",
+		"--environment-failures-enabled=true",
+		"--environment-failures-count=7",
 	}
 }
 
@@ -434,6 +437,9 @@ func getTestOverrideEnvs() map[string]string {
 		"BLITZ_ENVIRONMENT_CHANGE_EVENTS_ENABLED":                "true",
 		"BLITZ_ENVIRONMENT_CHANGE_EVENTS_DURATION":               "30m",
 		"BLITZ_ENVIRONMENT_CHANGE_EVENTS_PERIOD":                 "200h",
+		"BLITZ_ENVIRONMENT_SEED_CONFIG_FAILURES":                 "27",
+		"BLITZ_ENVIRONMENT_FAILURES_ENABLED":                     "true",
+		"BLITZ_ENVIRONMENT_FAILURES_COUNT":                       "8",
 	}
 }
 
@@ -978,7 +984,9 @@ func TestOverrideFlags(t *testing.T) {
 			Relationships:     i64(14),
 			ChangeEvents:      i64(15),
 			Hardware:          i64(16),
-		}, ChangeEvents: EnvironmentChangeEvents{Enabled: true, Duration: 20 * time.Minute, Period: 100 * time.Hour}},
+			Failures:          i64(17),
+		}, ChangeEvents: EnvironmentChangeEvents{Enabled: true, Duration: 20 * time.Minute, Period: 100 * time.Hour},
+			Failures: EnvironmentFailures{Enabled: true, Count: 7}},
 		Metrics: Metrics{
 			Port: 8080,
 		},
@@ -1288,7 +1296,9 @@ func TestOverrideEnvs(t *testing.T) {
 			Relationships:     i64(24),
 			ChangeEvents:      i64(25),
 			Hardware:          i64(26),
-		}, ChangeEvents: EnvironmentChangeEvents{Enabled: true, Duration: 30 * time.Minute, Period: 200 * time.Hour}},
+			Failures:          i64(27),
+		}, ChangeEvents: EnvironmentChangeEvents{Enabled: true, Duration: 30 * time.Minute, Period: 200 * time.Hour},
+			Failures: EnvironmentFailures{Enabled: true, Count: 8}},
 		Metrics: Metrics{
 			Port: 9100,
 		},

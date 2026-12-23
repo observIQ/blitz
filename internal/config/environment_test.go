@@ -270,7 +270,8 @@ func TestEnvironmentConfig_ChangeEvents(t *testing.T) {
 		err  string
 	}{
 		"off":                   {EnvironmentChangeEvents{}, datagen.ChangeOpts{}, ""},
-		"off, with a duration":  {EnvironmentChangeEvents{Duration: time.Minute}, datagen.ChangeOpts{}, ""},
+		"off, with a duration":  {EnvironmentChangeEvents{Duration: time.Minute}, datagen.ChangeOpts{}, "duration is set but neither change_events nor failures are enabled"},
+		"off, with a period":    {EnvironmentChangeEvents{Period: month}, datagen.ChangeOpts{}, "period is set but neither change_events nor failures are enabled"},
 		"defaults":              {EnvironmentChangeEvents{Enabled: true}, datagen.ChangeOpts{Duration: 10 * time.Minute, Period: month}, ""},
 		"set":                   {EnvironmentChangeEvents{Enabled: true, Duration: time.Hour, Period: 2 * time.Hour}, datagen.ChangeOpts{Duration: time.Hour, Period: 2 * time.Hour}, ""},
 		"real time":             {EnvironmentChangeEvents{Enabled: true, Duration: time.Hour, Period: time.Hour}, datagen.ChangeOpts{Duration: time.Hour, Period: time.Hour}, ""},
@@ -293,4 +294,38 @@ func TestEnvironmentConfig_ChangeEvents(t *testing.T) {
 	env, err := EnvironmentConfig{SeedConfig: EnvironmentSeedConfig{Shared: i64(3)}, ChangeEvents: EnvironmentChangeEvents{Enabled: true}}.Build(nil, nil, nil, 0)
 	require.NoError(t, err)
 	require.NotEmpty(t, env.ChangeEvents)
+}
+
+// The failures share the time of the change events, which need not be on.
+func TestEnvironmentConfig_Failures(t *testing.T) {
+	month := 30 * 24 * time.Hour
+	for name, tc := range map[string]struct {
+		cfg     EnvironmentFailures
+		changes EnvironmentChangeEvents
+		want    datagen.FailureOpts
+		err     string
+	}{
+		"off":            {EnvironmentFailures{}, EnvironmentChangeEvents{Enabled: true}, datagen.FailureOpts{}, ""},
+		"off, count":     {EnvironmentFailures{Count: 3}, EnvironmentChangeEvents{Enabled: true}, datagen.FailureOpts{}, "failures count is set but failures are not enabled"},
+		"defaults":       {EnvironmentFailures{Enabled: true}, EnvironmentChangeEvents{}, datagen.FailureOpts{Count: 4, Duration: 10 * time.Minute, Period: month}, ""},
+		"set":            {EnvironmentFailures{Enabled: true, Count: 9}, EnvironmentChangeEvents{Duration: time.Hour, Period: 2 * time.Hour}, datagen.FailureOpts{Count: 9, Duration: time.Hour, Period: 2 * time.Hour}, ""},
+		"with changes":   {EnvironmentFailures{Enabled: true}, EnvironmentChangeEvents{Enabled: true, Duration: 2 * month}, datagen.FailureOpts{Count: 4, Duration: 2 * month, Period: 2 * month}, ""},
+		"negative count": {EnvironmentFailures{Count: -1}, EnvironmentChangeEvents{}, datagen.FailureOpts{}, "failures count must be between 0 and 1000, got -1"},
+		"huge count":     {EnvironmentFailures{Count: 1001}, EnvironmentChangeEvents{}, datagen.FailureOpts{}, "failures count must be between 0 and 1000, got 1001"},
+		"bad duration":   {EnvironmentFailures{Enabled: true}, EnvironmentChangeEvents{Duration: -1}, datagen.FailureOpts{}, "change_events duration must not be negative"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := EnvironmentConfig{ChangeEvents: tc.changes, Failures: tc.cfg}.Validate()
+			if tc.err != "" {
+				require.ErrorContains(t, err, "environment "+tc.err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, tc.cfg.opts(tc.changes))
+		})
+	}
+	env, err := EnvironmentConfig{SeedConfig: EnvironmentSeedConfig{Shared: i64(3)}, Failures: EnvironmentFailures{Enabled: true}}.Build(nil, nil, nil, 0)
+	require.NoError(t, err)
+	require.NotEmpty(t, env.Failures)
+	require.Empty(t, env.ChangeEvents)
 }

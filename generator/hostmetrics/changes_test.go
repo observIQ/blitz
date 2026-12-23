@@ -148,6 +148,55 @@ func TestIsolationLeavesTheMachineRunning(t *testing.T) {
 	require.InDelta(t, 10*minute, total(readings(again), reading.cpu)-total(readings(first), reading.cpu), 5*minute)
 }
 
+// While nothing comes from the machine, its programs go on, each in its own way.
+// The counters tell afterwards.
+func TestCountersShowWhatHappenedDuringAnIsolation(t *testing.T) {
+	cut := condition.Effect{From: after(30 * time.Second), Until: after(20*time.Minute + 30*time.Second), Absent: true, Isolated: true}
+	idle, restart := cut, cut
+	idle.Absent, idle.Isolated, idle.Rate = false, false, 0.1
+	restart.Isolated, restart.Until = false, after(10*time.Minute)
+	used := func(effects ...condition.Effect) (nginx float64, postgres reading) {
+		r, clock := changingRig(t, append(effects, onMachine(cut))...)
+		before := total(named(r.processes(), "nginx"), reading.cpu)
+		clock.Advance(21 * time.Minute)
+		ps := r.processes()
+		return total(named(ps, "nginx"), reading.cpu) - before, only(t, ps, "/usr/pgsql-16")
+	}
+	busy, whole := used()
+	starved, _ := used(onSoftware(datagen.AppNginx, idle))
+	require.InEpsilon(t, 0.15, starved/busy, 0.3, "a tenth of the work for 20 of 21 minutes")
+	_, restarted := used(onSoftware(datagen.AppPostgreSQL, restart))
+	require.NotEqual(t, whole.pid(), restarted.pid())
+	require.Equal(t, after(10*time.Minute), restarted.start)
+	require.Less(t, restarted.cpu(), whole.cpu())
+}
+
+// A late scrape leaves the uptime behind the clock. A restart in a gap after that
+// still has its own time.
+func TestARestartInAGapAfterALateScrape(t *testing.T) {
+	r, clock := changingRig(t, onSoftware(datagen.AppPostgreSQL, condition.Effect{From: after(190 * time.Second), Until: after(195 * time.Second), Absent: true}))
+	r.next()
+	clock.Advance(80 * time.Second)
+	r.next()
+	clock.Advance(10 * time.Minute)
+	require.Equal(t, after(195*time.Second), only(t, r.processes(), "/usr/pgsql-16").start)
+}
+
+// A program that hangs keeps its processes, which do nothing any more. A crashed
+// one has none. That is the difference between the two.
+func TestAHangLeavesTheProcesses(t *testing.T) {
+	r, clock := changingRig(t, onSoftware(datagen.AppNginx, condition.Effect{From: after(30 * time.Second), Absent: true, Isolated: true, Rate: 0.001}))
+	first := named(r.processes(), "nginx")
+	clock.Advance(time.Minute)
+	r.next()
+	hung := named(r.processes(), "nginx")
+	clock.Advance(time.Minute)
+	later := named(r.processes(), "nginx")
+	require.Equal(t, pids(first), pids(hung))
+	require.Equal(t, pids(first), pids(later))
+	require.Less(t, total(later, reading.cpu)-total(hung, reading.cpu), 0.01*(total(hung, reading.cpu)-total(first, reading.cpu)))
+}
+
 func TestAProgramRestartsAlone(t *testing.T) {
 	r, clock := changingRig(t,
 		onSoftware(datagen.AppPostgreSQL, condition.Effect{From: after(50 * time.Second), Until: after(70 * time.Second), Absent: true}),

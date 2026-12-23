@@ -391,6 +391,7 @@ func TestMachinesRunOnTheSuppliesTheyHave(t *testing.T) {
 	single := hardware(1, "a", "a") // a rack with one feed
 	cpus := hardware(1, "a", "b")
 	cpus.Components = append(cpus.Components, Component{ID: "cpu-1", Type: ComponentCPU}, Component{ID: "cpu-2", Type: ComponentCPU}, Component{ID: "dimm-1", Type: ComponentMemory})
+	disks := &Hardware{Components: []Component{{ID: "raid-1", Type: ComponentDiskController}, {ID: "disk-1", Type: ComponentPhysicalDisk}, {ID: "disk-2", Type: ComponentPhysicalDisk}}}
 	for name, tc := range map[string]struct {
 		h             *Hardware
 		failed        []string
@@ -415,6 +416,9 @@ func TestMachinesRunOnTheSuppliesTheyHave(t *testing.T) {
 		"a processor":                      {cpus, []string{"cpu-1"}, true, true},
 		"every processor":                  {cpus, []string{"cpu-1", "cpu-2"}, false, true},
 		"every memory module":              {cpus, []string{"dimm-1"}, false, true},
+		"one disk of a mirror":             {disks, []string{"disk-1"}, true, true},
+		"both disks of a mirror":           {disks, []string{"disk-1", "disk-2"}, false, true},
+		"the only disk controller":         {disks, []string{"raid-1"}, false, true},
 		"no supplies of its own":           {&Hardware{}, []string{"a"}, true, true},
 		"nothing is known":                 {nil, []string{"a"}, true, true},
 	} {
