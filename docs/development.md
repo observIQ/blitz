@@ -30,6 +30,9 @@ lists the steps. After editing a `.proto` file, regenerate the Go code:
 make proto
 ```
 
+The same command covers the gRPC interface between Blitz and its plugins, which
+[plugin-interface.md](plugin-interface.md) describes.
+
 ## Updating the OS Releases
 
 The operating system releases of simulated machines are data that somebody updates by hand.

@@ -1,0 +1,379 @@
+// The contract between Blitz (the host) and a plugin, a separate process that
+// the host starts and calls over gRPC. The plugin is the gRPC server.
+//
+// docs/plugin-interface.md is the rest of the contract: call order, version
+// negotiation, determinism, errors, size limits, and how each signal travels.
+syntax = "proto3";
+
+package blitz.plugin.v1;
+
+import "blitz/environment/v1/environment.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/observiq/blitz/proto/blitz/plugin/v1;pluginv1";
+
+// PluginService is what a plugin serves. Every plugin serves Describe,
+// Initialize and OnEnvironmentChange. The other methods belong to the
+// capabilities the plugin declares in Describe, and the host calls no others.
+service PluginService {
+  // Describe reports what the plugin is and can do. It is the first call, and
+  // the answer never depends on configuration. Plugins built for later
+  // interface versions serve this method too, because it is where the version
+  // is negotiated.
+  rpc Describe(DescribeRequest) returns (DescribeResponse);
+
+  // Contribute returns the plugin's part of the simulated environment
+  // (DatagenProvider). The host calls it before Initialize, since the
+  // environment does not exist yet, and may call it several times.
+  rpc Contribute(ContributeRequest) returns (ContributeResponse);
+
+  // Initialize hands over the plugin's configuration, seed and first
+  // environment snapshot. It is called once in the life of the process.
+  rpc Initialize(InitializeRequest) returns (InitializeResponse);
+
+  // OnEnvironmentChange replaces the environment snapshot. No other call is in
+  // flight, so the next Generate or Consume sees the new snapshot.
+  rpc OnEnvironmentChange(OnEnvironmentChangeRequest) returns (OnEnvironmentChangeResponse);
+
+  // Generate returns the records of one tick (Producer), or the results of the
+  // last batch sent for translation (Translator). The plugin splits them over
+  // as many messages as it needs and closes the stream after the last one.
+  rpc Generate(GenerateRequest) returns (stream GenerateResponse);
+
+  // Consume takes a batch of records to deliver (Output) or to translate
+  // (Translator). It returns when the plugin is done with them, which is what
+  // slows the host down to the plugin's pace.
+  rpc Consume(ConsumeRequest) returns (ConsumeResponse);
+
+  // Start begins the plugin's side effects (Effector) and returns once they are
+  // running.
+  rpc Start(StartRequest) returns (StartResponse);
+
+  // Stop ends the side effects (Effector) and returns once they have ended. It
+  // succeeds when nothing is running.
+  rpc Stop(StopRequest) returns (StopResponse);
+}
+
+// Record is one item of telemetry: one log record, one metric data point, one
+// span, one flow, or one item of a type only plugins know.
+message Record {
+  // The item. Its type URL is the signal type, always written
+  // "type.googleapis.com/" plus the full message name, and compared as a whole
+  // string. The host routes on the type URL alone, and forwards the bytes of a
+  // payload untouched.
+  google.protobuf.Any payload = 1;
+}
+
+// EnvironmentContext is everything a plugin knows about the simulation around
+// it. Each one is complete and replaces the one before.
+message EnvironmentContext {
+  // The simulated environment. Always set.
+  blitz.environment.v1.Environment environment = 1;
+  // Starts at 1 and grows with every change.
+  uint64 revision = 2;
+  // Identities that DatagenProvider plugins contributed and that Environment
+  // has no message for. A plugin skips the types it does not know.
+  repeated google.protobuf.Any extra_identities = 3;
+  // Name of the Blitz instance that runs this plugin. Empty when the
+  // environment is not shared between instances.
+  string instance = 4;
+  // Names of the other instances that share the environment, sorted.
+  repeated string peer_instances = 5;
+}
+
+// DescribeRequest is empty.
+message DescribeRequest {}
+
+// DescribeResponse describes a plugin. A capability is declared by setting its
+// field, even to an empty message, and a plugin may declare several.
+message DescribeResponse {
+  // Every interface version the plugin serves. 1 is the package
+  // blitz.plugin.v1. The host picks the highest one both sides know.
+  repeated uint32 interface_versions = 1;
+  // Name of the plugin: lowercase letters, digits and hyphens, such as
+  // "naming-override". Error messages use it.
+  string name = 2;
+  // The plugin's own version, such as "1.4.0". Informational.
+  string version = 3;
+
+  // Declares that the plugin makes records.
+  ProducerCapability producer = 10;
+  // Declares that the plugin delivers records.
+  OutputCapability output = 11;
+  // Declares that the plugin turns records of one type into another.
+  TranslatorCapability translator = 12;
+  // Declares that the plugin acts outside of Blitz.
+  EffectorCapability effector = 13;
+  // Declares that the plugin contributes to the simulated environment.
+  DatagenProviderCapability datagen_provider = 14;
+}
+
+// ProducerCapability is declared by a plugin that serves Generate for ticks.
+message ProducerCapability {
+  // The signal types the plugin emits, at least one. It emits no others.
+  repeated string type_urls = 1;
+}
+
+// OutputCapability is declared by a plugin that serves Consume for delivery.
+message OutputCapability {
+  // The signal types the plugin delivers, at least one. It is sent no others.
+  repeated string type_urls = 1;
+}
+
+// TranslatorCapability is declared by a plugin that serves Consume and Generate
+// for translation.
+message TranslatorCapability {
+  // The translations the plugin does, at least one.
+  repeated Translation translations = 1;
+}
+
+// Translation is one direction of translation between two signal types.
+message Translation {
+  // The signal type that goes in.
+  string from_type_url = 1;
+  // The signal type that comes out. Differs from from_type_url.
+  string to_type_url = 2;
+}
+
+// EffectorCapability is declared by a plugin that serves Start and Stop. It has
+// no settings, because what the plugin does outside of Blitz is its own affair.
+message EffectorCapability {}
+
+// DatagenProviderCapability is declared by a plugin that serves Contribute.
+message DatagenProviderCapability {
+  // What the plugin can contribute, at least one entry. The host decides which
+  // claims it uses.
+  repeated SurfaceClaim claims = 1;
+}
+
+// ContributionMode is how a contribution relates to what Blitz has built in.
+enum ContributionMode {
+  // Not set. Not valid.
+  CONTRIBUTION_MODE_UNSPECIFIED = 0;
+  // The contribution is added, and everything built in stays.
+  CONTRIBUTION_MODE_ADD = 1;
+  // The contribution takes the place of what is built in.
+  CONTRIBUTION_MODE_OVERRIDE = 2;
+}
+
+// SurfaceClaim says that a plugin can contribute to one surface, a named part of
+// how Blitz builds the environment.
+message SurfaceClaim {
+  // Name of the surface: a family, a dot, and a member, such as
+  // "naming.hostname". docs/plugin-interface.md lists the families.
+  string surface = 1;
+  // Whether the plugin adds to the surface or overrides it. A plugin that can
+  // do both makes two claims.
+  ContributionMode mode = 2;
+  // Rank among plugins that override the same surface. The highest wins. The
+  // user can set another rank, or assign the surface to a plugin outright.
+  int32 priority = 3;
+}
+
+// ContributeRequest asks for contributions to one or more surfaces. The answer
+// depends on nothing but the request: the same request gets the same answer.
+message ContributeRequest {
+  // The claims the host uses in this call, at least one. The plugin contributes
+  // to these surfaces and no others.
+  repeated SurfaceGrant grants = 1;
+  // Seed for every random choice. Any value is valid, 0 and negative included.
+  int64 seed = 2;
+  // The time to use as "now", such as for the dates of a certificate.
+  google.protobuf.Timestamp now = 3;
+  // The plugin's configuration, the same as in InitializeRequest.
+  google.protobuf.Struct config = 4;
+  // What has been built so far, for "environment" and "identity" surfaces, so
+  // that a contribution can refer to it.
+  blitz.environment.v1.Environment base = 5;
+  // What needs a name, for "naming" surfaces.
+  repeated NameSubject name_subjects = 6;
+}
+
+// SurfaceGrant is a claim the host has decided to use.
+message SurfaceGrant {
+  // The surface, as in the claim.
+  string surface = 1;
+  // The mode, as in the claim.
+  ContributionMode mode = 2;
+}
+
+// NameSubject is one thing that needs a name.
+message NameSubject {
+  // The naming surface that asks, such as "naming.hostname".
+  string surface = 1;
+  // Position among everything this surface names, from 0. The host may split
+  // the subjects over calls in any way, so a name follows from the seed and the
+  // subject, never from the call it arrived in.
+  uint64 index = 2;
+  // The name Blitz gives it otherwise.
+  string default_name = 3;
+  // What is being named, as far as Blitz has decided on it. Fields that depend
+  // on the name still hold values made from default_name, or are not set.
+  oneof subject {
+    // A machine with a general-purpose operating system.
+    blitz.environment.v1.System system = 10;
+    // A storage array.
+    blitz.environment.v1.StorageSystem storage_system = 11;
+    // A network device.
+    blitz.environment.v1.NetworkSystem network_system = 12;
+    // A user.
+    blitz.environment.v1.User user = 13;
+    // A group.
+    blitz.environment.v1.Group group = 14;
+    // A subnet.
+    blitz.environment.v1.Network network = 15;
+  }
+}
+
+// ContributeResponse holds the contributions. Each family of surfaces has its
+// own field, and a field that was not asked for stays empty.
+message ContributeResponse {
+  // For "seed" surfaces: one entry for each granted surface.
+  repeated SeedContribution seeds = 1;
+  // For "value" surfaces: one entry for each granted surface.
+  repeated ValueContribution values = 2;
+  // For "naming" surfaces: one name for each entry of name_subjects, in the
+  // same order. An empty name keeps the default name.
+  repeated string names = 3;
+  // For "environment" surfaces: an Environment with only the granted fields and
+  // schema_version set. In ADD mode a list holds only the new entries. In
+  // OVERRIDE mode it holds the complete list.
+  blitz.environment.v1.Environment environment = 4;
+  // For "identity" surfaces: identities of the granted types.
+  repeated google.protobuf.Any identities = 5;
+  // Reserved for "profile" surfaces. Blitz has none yet and refuses a plugin that
+  // claims one, so leave this empty.
+  repeated ProfileContribution profiles = 6;
+}
+
+// SeedContribution sets one of the seeds the environment is built from.
+message SeedContribution {
+  // The granted surface, such as "seed.users".
+  string surface = 1;
+  // The seed. Any value is valid, 0 and negative included.
+  int64 seed = 2;
+}
+
+// ValueContribution is a set of values that Blitz draws from with its own
+// seeded random numbers. A plugin with its own way to make values runs it here
+// and returns as many results as it wants in circulation.
+message ValueContribution {
+  // The granted surface, such as "value.department".
+  string surface = 1;
+  // The values. Order is significant, since a seeded draw picks by position.
+  repeated WeightedValue values = 2;
+}
+
+// WeightedValue is a value and how often it is drawn.
+message WeightedValue {
+  // The value as text, whatever its type is, such as "Engineering" or "404".
+  string value = 1;
+  // Share of the draws, relative to the other values. 0 (not set) counts as 1.
+  uint32 weight = 2;
+}
+
+// ProfileContribution is a named way for something in the simulation to behave.
+// It is reserved: Blitz has no behavior profiles yet and refuses a plugin that
+// claims a "profile" surface. The comments below say what the fields are meant for.
+message ProfileContribution {
+  // The granted surface.
+  string surface = 1;
+  // Name of the profile. In OVERRIDE mode it is to replace the built-in profile of
+  // the same name.
+  string name = 2;
+  // The settings. The surface is to define which there are.
+  google.protobuf.Struct settings = 3;
+}
+
+// InitializeRequest gives a plugin everything it needs to run.
+message InitializeRequest {
+  // The first environment snapshot.
+  EnvironmentContext environment_context = 1;
+  // The plugin's own section of the Blitz configuration, not interpreted by the
+  // host. Not set when there is none. All numbers are doubles, so an integer
+  // beyond 2^53 has to be configured as text.
+  google.protobuf.Struct config = 2;
+  // Seed for every random choice. The host has already replaced "random" with
+  // an actual seed, so any value is valid, 0 and negative included.
+  int64 seed = 3;
+}
+
+// InitializeResponse is empty.
+message InitializeResponse {}
+
+// OnEnvironmentChangeRequest carries the new snapshot.
+message OnEnvironmentChangeRequest {
+  // The complete new snapshot.
+  EnvironmentContext environment_context = 1;
+}
+
+// OnEnvironmentChangeResponse is empty.
+message OnEnvironmentChangeResponse {}
+
+// GenerateRequest says which records to return. It never carries the
+// environment, which the plugin keeps from Initialize and OnEnvironmentChange.
+message GenerateRequest {
+  // What the records are for. Always set.
+  oneof purpose {
+    // Producer: make the records of this tick.
+    Tick tick = 1;
+    // Translator: return the results of the last batch sent for this
+    // translation, all of them of type to_type_url.
+    Translation translation = 2;
+  }
+}
+
+// Tick is one step of a Producer's schedule. Together with the seed, the
+// configuration and the environment, it decides the records.
+message Tick {
+  // Number of the tick, from 0. It keeps counting when a tick fails and when
+  // the plugin restarts.
+  uint64 index = 1;
+  // The simulated time of the tick. Records take their timestamps from it, not
+  // from the plugin's clock.
+  google.protobuf.Timestamp time = 2;
+}
+
+// GenerateResponse is one part of the records.
+message GenerateResponse {
+  // The records, in order. May be empty.
+  repeated Record records = 1;
+}
+
+// ConsumeRequest is a batch of records.
+message ConsumeRequest {
+  // The records, at least one.
+  repeated Record records = 1;
+  // Set when the records are to be translated: they are all of type
+  // from_type_url. Not set when they are to be delivered.
+  Translation translation = 2;
+}
+
+// ConsumeResponse reports on a batch.
+message ConsumeResponse {
+  // The records the plugin gave up on. The plugin took care of all others.
+  repeated RejectedRecord rejected = 1;
+}
+
+// RejectedRecord is a record that will never succeed, so the host does not send
+// it again.
+message RejectedRecord {
+  // Position of the record in ConsumeRequest.records, from 0.
+  uint32 index = 1;
+  // Why, for a person to read.
+  string reason = 2;
+}
+
+// StartRequest is empty.
+message StartRequest {}
+
+// StartResponse is empty.
+message StartResponse {}
+
+// StopRequest is empty.
+message StopRequest {}
+
+// StopResponse is empty.
+message StopResponse {}

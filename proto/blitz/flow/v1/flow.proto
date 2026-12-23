@@ -1,0 +1,97 @@
+// The wire form of a network flow record, the one native Blitz signal that
+// OTLP has no message for.
+//
+// It has its own package, so its type URL stays the same when the plugin
+// interface gets a new version. docs/plugin-interface.md explains how records
+// travel.
+syntax = "proto3";
+
+package blitz.flow.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/observiq/blitz/proto/blitz/flow/v1;flowv1";
+
+// FlowRecord is one observed network conversation in one direction, as a
+// router or firewall exports it. IP addresses are 4 bytes for IPv4 or 16 bytes
+// for IPv6, in network order, and empty when unknown.
+message FlowRecord {
+  // Source address.
+  bytes src_ip = 1;
+  // Destination address.
+  bytes dst_ip = 2;
+  // Source transport port, 0 to 65535. 0 for a protocol without ports.
+  uint32 src_port = 3;
+  // Destination transport port, 0 to 65535. For ICMP it is type * 256 + code.
+  // 0 for any other protocol without ports.
+  uint32 dst_port = 4;
+  // IP protocol number, 0 to 255, such as 6 for TCP.
+  uint32 protocol = 5;
+  // IP type-of-service byte, 0 to 255.
+  uint32 tos = 6;
+  // Every TCP flag seen during the flow, combined with OR. 0 to 255.
+  uint32 tcp_flags = 7;
+  // Address of the next-hop router.
+  bytes next_hop = 8;
+  // SNMP ifIndex of the interface the flow came in on.
+  uint32 input_iface = 9;
+  // SNMP ifIndex of the interface the flow went out on.
+  uint32 output_iface = 10;
+  // Number of packets.
+  uint64 packets = 11;
+  // Number of bytes.
+  uint64 bytes = 12;
+  // Time of the first packet.
+  google.protobuf.Timestamp start_time = 13;
+  // Time of the last packet.
+  google.protobuf.Timestamp end_time = 14;
+  // Autonomous system number of the source.
+  uint32 src_as = 15;
+  // Autonomous system number of the destination.
+  uint32 dst_as = 16;
+  // Prefix length of the source address, 0 to 128.
+  uint32 src_mask = 17;
+  // Prefix length of the destination address, 0 to 128.
+  uint32 dst_mask = 18;
+  // Address of the device that exported the flow.
+  bytes exporter_ip = 19;
+  // The device samples 1 in this many packets. 0 when it does not sample.
+  uint32 sampling_rate = 20;
+  // When that device last booted. NetFlow v5/v9 and sFlow count their times from
+  // it. Unset when unknown, which counts from the launch of Blitz.
+  google.protobuf.Timestamp exporter_boot_time = 21;
+
+  // When the record was made.
+  google.protobuf.Timestamp timestamp = 30;
+  // Details of this record, by OpenTelemetry semantic conventions. Each key
+  // appears once.
+  repeated Attribute attributes = 31;
+  // Identity of the device or host the record comes from, by OpenTelemetry
+  // semantic conventions. Each key appears once.
+  repeated Attribute resource = 32;
+}
+
+// Attribute is a named value.
+message Attribute {
+  // Name, such as "host.name".
+  string key = 1;
+  // The value.
+  oneof value {
+    // Text.
+    string string_value = 2;
+    // True or false.
+    bool bool_value = 3;
+    // Whole number.
+    int64 int_value = 4;
+    // Floating-point number.
+    double double_value = 5;
+    // List of texts, such as every address of a host.
+    StringList string_list = 6;
+  }
+}
+
+// StringList is a list of texts.
+message StringList {
+  // The texts, in order.
+  repeated string values = 1;
+}

@@ -1,0 +1,335 @@
+# Plugin Interface
+
+A Blitz plugin is a separate program that Blitz starts and calls over gRPC. This
+page is the contract between the two. It holds for every language with a gRPC
+library, and together with two `.proto` files it is all a plugin author needs:
+
+- [`plugin.proto`](../proto/blitz/plugin/v1/plugin.proto): the service and its
+  messages. The comments describe each method and field.
+- [`environment.proto`](../proto/blitz/environment/v1/environment.proto): the
+  simulated environment, explained in
+  [environment-schema.md](environment-schema.md).
+
+A plugin that handles network flows also needs
+[`flow.proto`](../proto/blitz/flow/v1/flow.proto). Go code can import the
+generated packages under `github.com/observiq/blitz/proto/blitz`. In this page,
+the *host* is Blitz.
+
+The interface is defined, but Blitz does not load plugins yet.
+
+## Capabilities
+
+A plugin declares what it can do by setting fields in its `Describe` response.
+There are five capabilities, a plugin may have several, and version 1 will not
+gain others.
+
+| Capability | It | Must declare | Must serve |
+|------------|----|--------------|------------|
+| Producer | makes records | the signal types it emits | `Generate` with a `tick` |
+| Output | delivers records | the signal types it accepts | `Consume` without a `translation` |
+| Translator | turns one signal type into another | its (from, to) pairs | `Consume` and `Generate` with a `translation` |
+| Effector | acts outside of Blitz, such as running a server | nothing more | `Start` and `Stop` |
+| DatagenProvider | adds to the simulated environment, or overrides parts of it | the surfaces it can contribute to | `Contribute` |
+
+Every plugin also serves `Describe`, `Initialize` and `OnEnvironmentChange`,
+even if it ignores the environment. A capability without settings is declared by
+setting its empty message. In Python that takes
+`response.effector.SetInParent()`.
+
+These declarations are errors that stop Blitz at startup: no capability at all,
+an empty list where the table asks for something, a type URL in another form than
+[Records](#records) describes, a contribution mode that is not set or not known,
+and a surface that Blitz does not have.
+
+## Starting a plugin
+
+Blitz starts plugins with
+[hashicorp/go-plugin](https://github.com/hashicorp/go-plugin), whose
+[guide for other languages](https://github.com/hashicorp/go-plugin/blob/main/docs/guide-plugin-write-non-go.md)
+describes the process side: the handshake line on standard output and the
+standard gRPC health service. The handshake's application protocol version is
+always `1`. It says nothing about the version of this interface, which is
+negotiated in `Describe`.
+
+## Version negotiation
+
+The version is in the protobuf package name: version 1 is `blitz.plugin.v1`.
+
+1. The host calls `blitz.plugin.v1.PluginService/Describe`, whatever versions the
+   two sides support. Every plugin serves this method, even one built only for a
+   later version, so it never changes in an incompatible way.
+2. The plugin returns every version it serves in `interface_versions`.
+3. The host picks the highest version both sides support, and uses only that
+   package from then on. If that is a later version than 1, it calls that
+   version's own `Describe` for the capabilities.
+4. With no version in common, Blitz stops at startup with an error that names the
+   plugin and the versions of both sides.
+
+Blitz keeps supporting every version it has shipped, so an upgrade of Blitz does
+not break a plugin.
+
+Within version 1, new fields, messages and methods may be added at any time.
+Both sides ignore fields they do not know. Removing or renumbering a field,
+changing what it means, or adding something that an older plugin must understand
+takes a new version. `make proto-breaking` guards the first two. The
+environment has its own `schema_version`, and a plugin that cannot read it fails
+`Initialize` with `FAILED_PRECONDITION`.
+
+## Order of calls
+
+| Step | Call | When |
+|------|------|------|
+| 1 | `Describe` | First, and again after a restart |
+| 2 | `Contribute` | While Blitz builds the environment, any number of times |
+| 3 | `Initialize` | Once, after the environment is complete |
+| 4 | `Start` | Once, after `Initialize` |
+| 5 | `Generate`, `Consume`, `OnEnvironmentChange` | While Blitz runs |
+| 6 | `Stop` | Once, before the process is told to exit |
+
+- **At most one call per capability is in flight.** Different capabilities do run
+  at the same time, so a slow Output does not hold up the Producer in the same
+  plugin. Protect state they share.
+- **`Contribute`, `Initialize` and `OnEnvironmentChange` run alone.** No other
+  call is in flight, apart from `Describe`. Every record is therefore made with a
+  known snapshot.
+- **After a crash**, Blitz starts the plugin again and runs steps 1, 3 and 4 with
+  the current environment. It does not call `Contribute` again, because the
+  environment already holds the contributions.
+- **Every call has a deadline.** Stop working when the call is canceled.
+
+`Initialize` and `OnEnvironmentChange` carry a complete `EnvironmentContext`.
+Keep what you need from it. `Generate` and `Consume` never carry it, so its cost
+depends on how often the environment changes, not on how fast records flow. When
+several Blitz instances share an environment, each plugin still talks only to its
+own host. `instance` and `peer_instances` say who else takes part.
+
+The environment also tells what happens during the run: `change_events`,
+`failures`, `traffic`, and the `hardware` of each machine. A plugin that describes
+machines should read them, or its records contradict those of the built-in
+generators. With `partitions`, speak only for the machines in the entry whose
+`instance` is your own. [What a reader can
+rely on](environment-schema.md#what-a-reader-can-rely-on) tells what each of them
+leaves for the reader to work out.
+
+## Configuration
+
+`config` is the plugin's own section of the Blitz configuration. Blitz passes it
+on without looking inside, so the plugin validates it and answers
+`INVALID_ARGUMENT` with a message that tells the user what to fix. It is a
+`google.protobuf.Struct`, which has the types of JSON. Every number is a double,
+so an integer beyond 2^53 has to be written as text in the configuration.
+
+`Contribute` gets the same `config`, since it runs before `Initialize`.
+
+## Determinism
+
+The same configuration and seeds give the same telemetry on every run. A plugin
+does its part by using only what it is given:
+
+| Result | Depends only on |
+|--------|-----------------|
+| `Generate` for a tick | `config`, `seed`, the latest environment, `tick.index` and `tick.time` |
+| `Contribute` | its request |
+
+- Derive the random numbers of a tick from `seed` and `tick.index`, rather than
+  from one generator that runs on from tick to tick. Then a restarted plugin,
+  which continues at the next index, gives the same records as one that never
+  stopped.
+- Take timestamps from `tick.time` and `now`, not from the clock.
+- The seed is a signed 64-bit integer. Where the language has only doubles, as
+  Lua does, handle it as text or in two halves, because rounding it would give
+  different output.
+- Random number libraries differ between languages. For the same output from two
+  languages, use an algorithm with a published definition, such as SplitMix64.
+- Compare decoded messages, not bytes. Protobuf does not promise the same bytes
+  from every library.
+
+Effectors run on their own schedule and have no ticks. They get the seed in
+`Initialize`.
+
+## Records
+
+A `Record` is one item of telemetry in a `google.protobuf.Any`. The type URL of
+the `Any` is the signal type:
+
+```text
+type.googleapis.com/acme.medical.v1.InfusionPump
+```
+
+It is always `type.googleapis.com/` and the full name of the message, which is
+what the `Pack` functions of the protobuf libraries write. Blitz compares the
+whole string, so another prefix would be another type.
+
+The type URL is all Blitz needs to route a record. It never decodes a payload
+that it does not have to, and passes the bytes on as they are. So a new signal
+type needs no change to Blitz or to this interface: define a message in your own
+package, and declare its type URL in the Producer and in the Output or Translator
+that takes it. Changing the message incompatibly takes a new name, such as
+`acme.medical.v2`.
+
+- A Producer emits only the types it declared, and an Output receives only the
+  types it declared. Blitz drops a record of an undeclared type and reports it.
+- One record is one item, so that Blitz can count records without decoding them.
+
+### Native signals
+
+| Signal | Message | One item is |
+|--------|---------|-------------|
+| Logs | `opentelemetry.proto.logs.v1.ResourceLogs` | one log record |
+| Metrics | `opentelemetry.proto.metrics.v1.ResourceMetrics` | one metric with one data point |
+| Traces | `opentelemetry.proto.trace.v1.ResourceSpans` | one span |
+| Flows | `blitz.flow.v1.FlowRecord` | one flow |
+
+The first three are [OTLP](https://github.com/open-telemetry/opentelemetry-proto)
+messages, and published packages exist for most languages. Each one holds exactly
+one scope with one item, next to the resource it comes from. Flows have their own
+message, because OTLP has none: as a log record, a flow could no longer be told
+apart from a log by its type, or be exported as NetFlow without guessing.
+
+Resource and attributes follow the OpenTelemetry semantic conventions. Set at
+least `host.name` and `telemetry.source` in the resource. Within each list, a key
+appears once.
+
+**Logs**
+
+- `body` is the raw line as text. When the producer of the log also has it in
+  parsed form, `body` is the parsed form, a key-value list, and the attribute
+  `log.record.original` is the raw line. Without that attribute, an output that
+  needs a line writes a body that is not text as JSON.
+- `severity_text` is the severity as the source writes it, such as `WARN`.
+- The attribute `blitz.log.syslog_framed`, set to `true`, marks a line that
+  already has its syslog header, so a syslog output adds none. It is an
+  instruction to the output and not part of the telemetry.
+
+**Metrics**
+
+- A gauge is a `gauge`. A counter is a `sum` with `is_monotonic`, and a sum that
+  can fall is one without. A histogram is a `histogram` with explicit bounds.
+  Sums and histograms are cumulative.
+- `start_time_unix_nano` of a sum is when the counting began. Leave it out if that is
+  not known.
+- The built-in outputs handle these kinds, with text attributes. Other kinds,
+  such as exponential histograms, reach only an Output plugin.
+
+**Traces**
+
+- The built-in outputs handle the IDs, name, kind, times, status and attributes
+  of a span. Links and events reach only an Output plugin.
+
+## Generate and Consume
+
+`Generate` answers with a stream. Send the records of a tick in as many messages
+as needed and close the stream after the last one. A tick without records closes
+it at once. Blitz may cancel the stream when it has enough, such as at the end of
+a finite run.
+
+`Consume` takes a batch and returns when the plugin is done with it. An Output
+answers only after the records have reached their destination, because Blitz then
+counts them as delivered and may shut down.
+
+Both slow the other side down without further messages. A plugin that sends
+faster than Blitz reads has to wait in its send call, and Blitz has at most one
+batch waiting in `Consume`.
+
+To translate, Blitz sends a batch with `Consume`, with `translation` set to one of
+the declared pairs. Then it calls `Generate` with the same `translation` and reads
+the results to the end before it sends the next batch. A record may give no
+result or several. The results of a batch are all returned at that point: a
+Translator holds nothing back for a later batch.
+
+## Contributing to the environment
+
+A DatagenProvider contributes to *surfaces*. A surface is a named part of how
+Blitz builds its simulated environment. Its name is a family, a dot, and a
+member:
+
+| Family | Member | The plugin returns |
+|--------|--------|--------------------|
+| `seed` | a key of `environment.seed_config`, such as `seed.users` | the seed |
+| `value` | a kind of value, such as `value.department` | the values Blitz draws from, with weights |
+| `naming` | a kind of name, such as `naming.hostname` | a name for each thing Blitz lists |
+| `environment` | a field of `Environment`, such as `environment.networks` | an `Environment` with only the granted fields, for users, machines and whole topologies |
+| `identity` | the full name of a message, such as `identity.acme.medical.v1.InfusionPump` | identities of a type `Environment` has no message for |
+| `profile` | a kind of behavior | named sets of settings |
+
+The families are part of this contract. The members of `seed`, `value`, `naming`
+and `profile` depend on what the environment generator of a Blitz version has.
+
+A claim is a surface with a mode:
+
+- **ADD** puts new entries next to the built-in ones, which all stay. Several
+  plugins can add to one surface. An entry that clashes with an existing one,
+  such as a second user with the same username, is a startup error.
+- **OVERRIDE** replaces what is built in. Only one plugin can override a surface,
+  and only when the user configured it. `priority` ranks the candidates.
+
+A claim is an offer. The `grants` in a `ContributeRequest` say which claims Blitz
+uses, and the plugin contributes to those alone. An `environment.domain` or a
+`naming` or `seed` surface holds one answer, so it can only be overridden.
+An `identity` surface has nothing built in, so it can only be added to.
+
+What a contribution has to satisfy:
+
+- **The same request gives the same response.** Every request has the seed, the
+  time and the configuration. Values are fetched once, before generation starts,
+  so a contribution never costs a call per record.
+- **Names** come back in the order of `name_subjects`, one for each. An empty name
+  keeps the default. Blitz may ask for all names at once or one at a time, so
+  derive a name from the seed and the subject, and use `index` to make it unique.
+  A name that is used twice or is not valid is a startup error.
+- **Environment lists** must refer only to things that exist in `base` or in the
+  same response. Set `schema_version`, as in every `Environment`.
+- **Identities** of plugin types are passed on to every plugin in
+  `EnvironmentContext.extra_identities`, unopened.
+
+## Errors
+
+An error is a gRPC status. Its message is shown to the user, so say what is wrong
+and do not include secrets.
+
+| Status | Meaning |
+|--------|---------|
+| `INVALID_ARGUMENT` | The configuration or the request is wrong. Trying again does not help. |
+| `FAILED_PRECONDITION` | The call came at the wrong time, or the environment's `schema_version` is not supported. |
+| `UNIMPLEMENTED` | The plugin does not serve the method. For a declared capability this is a bug in the plugin. |
+| `RESOURCE_EXHAUSTED` | A message is over the size limit. gRPC returns it by itself, so do not use it for "try again later". |
+| `UNAVAILABLE` | It did not work this time. The only status after which Blitz may send the same batch again. |
+| Any other | The call failed. |
+
+| Failed call | Effect |
+|-------------|--------|
+| `Describe`, `Contribute`, `Initialize`, `Start` | Blitz does not start. |
+| `Generate` | The records received before the error count. The tick is not repeated, and the next one has the next index. |
+| `Consume` | The whole batch counts as not delivered. After `UNAVAILABLE` Blitz may repeat it, so a record can arrive twice. |
+
+If only some records of a batch can never be delivered, answer without an error
+and list them in `rejected`. Blitz does not send those again.
+
+A failing plugin does not stop Blitz once it runs.
+
+## Message size
+
+gRPC libraries refuse to receive more than 4 MiB by default. An environment can be
+larger, so both sides **raise the limit for received messages to 64 MiB**. A
+plugin that does not works with small environments and fails with
+`RESOURCE_EXHAUSTED` on large ones:
+
+```go
+grpc.NewServer(grpc.MaxRecvMsgSize(64 << 20))
+```
+
+```python
+grpc.server(executor, options=[("grpc.max_receive_message_length", 64 << 20)])
+```
+
+Keep each message with records below 4 MiB. `Generate` can send any number of
+them, and Blitz splits batches for `Consume` in the same way. Blitz reports an
+environment over 64 MiB as an error instead of sending it.
+
+## Changing the interface
+
+Edit the `.proto` files, then run `make proto`, which lints them and regenerates
+the Go code. `make proto-check` and `make proto-breaking` run in CI. The tests in
+`proto/blitz/plugin/v1` run every method and capability against an in-memory
+plugin. One of them fails when a native record type gains a field, until
+[Native signals](#native-signals) has a place for it.

@@ -5,3 +5,8 @@ plugins:
   - local: ["go", "run", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12"]
     out: proto
     opt: paths=source_relative
+  # Versioned apart from google.golang.org/grpc. The generated code fails to
+  # compile when the grpc version in go.mod is too old for it.
+  - local: ["go", "run", "google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2"]
+    out: proto
+    opt: paths=source_relative

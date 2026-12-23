@@ -4,7 +4,8 @@ When a [simulated environment](environment.md) leaves the Blitz process, it
 travels as one protobuf message: `blitz.environment.v1.Environment`, defined in
 [`environment.proto`](../proto/blitz/environment/v1/environment.proto). Every
 process boundary uses this message, so there is one shape to learn and one to
-keep stable. The comments in the `.proto` file describe each field.
+keep stable. The comments in the `.proto` file describe each field. The
+[plugin interface](plugin-interface.md) carries it to plugins.
 
 - **Go**: import `github.com/observiq/blitz/proto/blitz/environment/v1`. The
   generated code is committed.
