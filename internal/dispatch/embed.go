@@ -30,6 +30,7 @@ import (
 	tracesgen "github.com/observiq/blitz/generator/traces"
 	"github.com/observiq/blitz/generator/wel"
 	welcatalog "github.com/observiq/blitz/generator/wel/catalog"
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/config"
 	"github.com/observiq/blitz/internal/datagen"
 	"go.uber.org/zap"
@@ -94,13 +95,14 @@ func (c EmbedConsumers) requireFlow(typ config.GeneratorType) error {
 // MetricConsumer, traces without a TraceConsumer), and for generator
 // types that are not embed-eligible at all (nop, winevt).
 func ForEmbed(logger *zap.Logger, genCfg config.Generator, consumers EmbedConsumers, fileGenLibrary fs.FS, env *datagen.Environment, tel embed.TelemetrySettings) (embed.ProducerModule, error) {
-	return ForEmbedAt(logger, genCfg, 0, consumers, fileGenLibrary, env, tel)
+	return ForEmbedAt(logger, genCfg, 0, consumers, fileGenLibrary, env, nil, tel)
 }
 
 // ForEmbedAt is ForEmbed for the entry at ordinal among the configured
 // generators of its type (0 for the first), so same-type entries in a
-// generators: list describe distinct hosts.
-func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consumers EmbedConsumers, fileGenLibrary fs.FS, env *datagen.Environment, tel embed.TelemetrySettings) (embed.ProducerModule, error) {
+// generators: list describe distinct hosts. conds tells what happens to those
+// hosts while Blitz runs, and may be nil.
+func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consumers EmbedConsumers, fileGenLibrary fs.FS, env *datagen.Environment, conds *Conditions, tel embed.TelemetrySettings) (embed.ProducerModule, error) {
 	if logger == nil {
 		return nil, fmt.Errorf("logger cannot be nil")
 	}
@@ -109,55 +111,55 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := jsongen.New(logger, genCfg.JSON.Workers, genCfg.JSON.Rate, genCfg.JSON.Type, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)))
+		mod, err := jsongen.New(logger, genCfg.JSON.Workers, genCfg.JSON.Rate, genCfg.JSON.Type, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)))
 		return module(mod, err)
 	case config.GeneratorTypePaloAlto:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := paloalto.New(logger, genCfg.PaloAlto.Workers, genCfg.PaloAlto.Rate, consumers.LogConsumer, tel, generator.WithAppliance(applianceIdentity(env, genCfg, ordinal)))
+		mod, err := paloalto.New(logger, genCfg.PaloAlto.Workers, genCfg.PaloAlto.Rate, consumers.LogConsumer, tel, generator.WithAppliance(applianceIdentity(env, genCfg, ordinal)), generator.WithApplianceHook(conds.device(genCfg, ordinal)), generator.WithLaunched(env.Booted()))
 		return module(mod, err)
 	case config.GeneratorTypeApache:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := apachegen.New(logger, genCfg.Apache.Workers, genCfg.Apache.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)))
+		mod, err := apachegen.New(logger, genCfg.Apache.Workers, genCfg.Apache.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)))
 		return module(mod, err)
 	case config.GeneratorTypeApacheCombined:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := apachecombinedgen.New(logger, genCfg.ApacheCombined.Workers, genCfg.ApacheCombined.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)))
+		mod, err := apachecombinedgen.New(logger, genCfg.ApacheCombined.Workers, genCfg.ApacheCombined.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)))
 		return module(mod, err)
 	case config.GeneratorTypeApacheError:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := apacheerrorgen.New(logger, genCfg.ApacheError.Workers, genCfg.ApacheError.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)))
+		mod, err := apacheerrorgen.New(logger, genCfg.ApacheError.Workers, genCfg.ApacheError.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)))
 		return module(mod, err)
 	case config.GeneratorTypeNginx:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := nginx.New(logger, genCfg.Nginx.Workers, genCfg.Nginx.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)))
+		mod, err := nginx.New(logger, genCfg.Nginx.Workers, genCfg.Nginx.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)))
 		return module(mod, err)
 	case config.GeneratorTypePostgres:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := postgres.New(logger, genCfg.Postgres.Workers, genCfg.Postgres.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)))
+		mod, err := postgres.New(logger, genCfg.Postgres.Workers, genCfg.Postgres.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)), generator.WithLaunched(env.Booted()))
 		return module(mod, err)
 	case config.GeneratorTypeKubernetes:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := kubernetes.New(logger, genCfg.Kubernetes.Workers, genCfg.Kubernetes.Rate, genCfg.Kubernetes.Format, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)))
+		mod, err := kubernetes.New(logger, genCfg.Kubernetes.Workers, genCfg.Kubernetes.Rate, genCfg.Kubernetes.Format, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)))
 		return module(mod, err)
 	case config.GeneratorTypeFile:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := filegen.New(logger, genCfg.Filegen.Workers, genCfg.Filegen.Rate, genCfg.Filegen.Source, genCfg.Filegen.CacheEnabled, genCfg.Filegen.CacheTTL, consumers.LogConsumer, fileGenLibrary, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)))
+		mod, err := filegen.New(logger, genCfg.Filegen.Workers, genCfg.Filegen.Rate, genCfg.Filegen.Source, genCfg.Filegen.CacheEnabled, genCfg.Filegen.CacheTTL, consumers.LogConsumer, fileGenLibrary, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)))
 		if err == nil {
 			mod.SetSeed(genCfg.Filegen.Seed)
 			if genCfg.Filegen.Mode == config.FileModeReplay {
@@ -169,7 +171,7 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := okta.New(logger, genCfg.Okta.Workers, genCfg.Okta.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)))
+		mod, err := okta.New(logger, genCfg.Okta.Workers, genCfg.Okta.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)))
 		return module(mod, err)
 	case config.GeneratorTypeWel:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
@@ -187,6 +189,8 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 			Channels:  genCfg.Wel.Channels,
 			Consumer:  consumers.LogConsumer,
 			Identity:  hostIdentity(env, genCfg, ordinal),
+			Hook:      conds.host(genCfg, ordinal),
+			Launched:  env.Booted(),
 			Telemetry: tel,
 		})
 		return module(mod, err)
@@ -194,14 +198,14 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := newFIX(logger, genCfg.FIX, consumers.LogConsumer, hostIdentity(env, genCfg, ordinal), tel)
+		mod, err := newFIX(logger, genCfg.FIX, consumers.LogConsumer, hostIdentity(env, genCfg, ordinal), conds.host(genCfg, ordinal), tel)
 		return module(mod, err)
 	case config.GeneratorTypeFlow:
 		if err := consumers.requireFlow(genCfg.Type); err != nil {
 			return nil, err
 		}
 		mod, err := flowgen.New(logger, genCfg.Flow.Workers, genCfg.Flow.Rate, flowgen.Scenario(genCfg.Flow.Scenario), genCfg.Flow.Seed, consumers.FlowConsumer, tel,
-			generator.WithAppliance(flowExporter(env, genCfg, ordinal)))
+			generator.WithAppliance(flowExporter(env, genCfg, ordinal)), generator.WithApplianceHook(conds.device(genCfg, ordinal)), generator.WithLaunched(env.Booted()))
 		return module(mod, err)
 	case config.GeneratorTypeF5:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
@@ -217,8 +221,8 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 		}, consumers.LogConsumer, tel,
 			// BIG-IP modules describe the F5 appliance; NGINX Plus and App
 			// Protect describe the server host.
-			generator.WithAppliance(applianceIdentity(env, genCfg, ordinal)),
-			generator.WithIdentity(hostIdentity(env, genCfg, ordinal)))
+			generator.WithAppliance(applianceIdentity(env, genCfg, ordinal)), generator.WithApplianceHook(conds.device(genCfg, ordinal)),
+			generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)), generator.WithLaunched(env.Booted()))
 		return module(mod, err)
 	case config.GeneratorTypeHostMetrics:
 		if err := consumers.requireMetric(genCfg.Type); err != nil {
@@ -234,7 +238,8 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 			Seed:         genCfg.HostMetrics.Seed,
 			Identity:     hostIdentity(env, genCfg, ordinal),
 			Environment:  env,
-			Launched:     env.Launched(),
+			Hook:         conds.host(genCfg, ordinal),
+			Launched:     env.Booted(),
 			Telemetry:    tel,
 		})
 		return module(mod, err)
@@ -250,6 +255,9 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 			Consumer:  consumers.TraceConsumer,
 			Seed:      genCfg.Traces.Seed,
 			Identity:  hostIdentity(env, genCfg, ordinal),
+			Hook:      conds.host(genCfg, ordinal),
+			Database:  conds.peers(genCfg, ordinal, datagen.RequirementDatabase),
+			Cache:     conds.peers(genCfg, ordinal, datagen.RequirementCache),
 			Telemetry: tel,
 		})
 		return module(mod, err)
@@ -512,7 +520,7 @@ func RequiredHosts(gens []config.Generator, placements []config.Placement) []dat
 // catalog-typed fix.Config and constructs a FIX generator. Version and
 // EnabledCategories strings are validated; an empty version defaults to
 // FIX 4.4 and an empty EnabledCategories means "all 10 categories".
-func newFIX(logger *zap.Logger, cfg config.FIXGeneratorConfig, consumer embed.LogConsumer, id *datagen.SystemIdentity, tel embed.TelemetrySettings) (embed.ProducerModule, error) {
+func newFIX(logger *zap.Logger, cfg config.FIXGeneratorConfig, consumer embed.LogConsumer, id *datagen.SystemIdentity, hook *condition.Hook, tel embed.TelemetrySettings) (embed.ProducerModule, error) {
 	fc := fixgen.Config{
 		Workers:      cfg.Workers,
 		Rate:         cfg.Rate,
@@ -520,6 +528,7 @@ func newFIX(logger *zap.Logger, cfg config.FIXGeneratorConfig, consumer embed.Lo
 		TargetCompID: cfg.TargetCompID,
 		Seed:         cfg.Seed,
 		Identity:     id,
+		Hook:         hook,
 	}
 	if cfg.Version != "" {
 		v, err := catalog.VersionFromString(cfg.Version)

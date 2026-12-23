@@ -109,9 +109,14 @@ func UptimeMS(boot, t time.Time) uint32 {
 // ExporterUptime is how long the simulated exporter has been up when a stream
 // starts: a realistic uptime, far longer than any flow's back-dated start
 // (the flow generator back-dates by at most its 60 s active timeout).
+//
+// Deprecated: Blitz no longer makes up an uptime. Use Exporters, whose Launched is
+// when the exporter booted.
 const ExporterUptime = 72 * time.Hour
 
 // Boot is the simulated exporter's boot time for a stream starting at now.
+//
+// Deprecated: Use Exporters.Boot, which returns when the exporter of a record booted.
 func Boot(now time.Time) time.Time { return now.Add(-ExporterUptime) }
 
 // MaxPayload is the largest UDP payload an encoder emits: a 1500-byte MTU less

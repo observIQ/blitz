@@ -1,6 +1,11 @@
 package generator
 
-import "github.com/observiq/blitz/internal/datagen"
+import (
+	"time"
+
+	"github.com/observiq/blitz/internal/condition"
+	"github.com/observiq/blitz/internal/datagen"
+)
 
 // Option configures a log generator at construction.
 type Option func(*Options)
@@ -13,6 +18,13 @@ type Options struct {
 	// Appliance is the simulated network device an appliance generator (Palo
 	// Alto) describes. Nil falls back to the generator's own device name.
 	Appliance *datagen.NetworkSystemIdentity
+	// Hook tells the state of the host that Identity is, or of the program on it
+	// that the generator speaks for. ApplianceHook is the one for Appliance. Nil
+	// means that nothing ever happens to them.
+	Hook, ApplianceHook *condition.Hook
+	// Launched is when Blitz was launched, which is when a machine booted that has
+	// not rebooted since.
+	Launched time.Time
 }
 
 // WithIdentity sets the simulated host identity. A generator resolves its one
@@ -28,11 +40,31 @@ func WithAppliance(n *datagen.NetworkSystemIdentity) Option {
 	return func(o *Options) { o.Appliance = n }
 }
 
+// WithHook sets the hook that tells the state of the generator's host, or of its
+// program there.
+func WithHook(h *condition.Hook) Option {
+	return func(o *Options) { o.Hook = h }
+}
+
+// WithApplianceHook sets the hook that tells the state of the appliance.
+func WithApplianceHook(h *condition.Hook) Option {
+	return func(o *Options) { o.ApplianceHook = h }
+}
+
+// WithLaunched sets when Blitz was launched. Zero, or no call, means when the
+// generator was made.
+func WithLaunched(t time.Time) Option {
+	return func(o *Options) { o.Launched = t }
+}
+
 // NewOptions applies opts over the zero Options.
 func NewOptions(opts ...Option) Options {
 	var o Options
 	for _, opt := range opts {
 		opt(&o)
+	}
+	if o.Launched.IsZero() {
+		o.Launched = time.Now()
 	}
 	return o
 }

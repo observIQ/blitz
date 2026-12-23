@@ -54,6 +54,11 @@ type Endpoint struct {
 	Software string
 }
 
+// MaxFactor is the most that something can multiply how often the records of an
+// Endpoint come, or how long its work takes. More makes no sense for a machine, and
+// would let a generator send without a pause.
+const MaxFactor = 1000
+
 // Relationship is a typed, directed relationship between two machines, or
 // between software on the same one.
 type Relationship struct {

@@ -13,6 +13,7 @@ import (
 	"github.com/observiq/blitz/generator"
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/generator/resource"
+	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/generator/pacing"
 	"github.com/observiq/blitz/internal/generator/security"
 	"github.com/observiq/blitz/telemetry"
@@ -70,12 +71,13 @@ func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.Log
 		return nil, fmt.Errorf("build generator metrics: %w", err)
 	}
 
+	o := generator.NewOptions(opts...)
 	return &ApacheLogGenerator{
 		logger:   logger,
 		workers:  workers,
 		rate:     rate,
 		consumer: consumer,
-		static:   resource.FromIdentity(generator.NewOptions(opts...).Identity, componentName, "apache.format", "common"),
+		static:   resource.FromIdentity(o.Identity, componentName, "apache.format", "common").Under(o.Hook),
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
 	}, nil
@@ -138,7 +140,7 @@ func (g *ApacheLogGenerator) worker(workerID int) {
 
 	g.logger.Debug("Starting worker", zap.Int("worker_id", workerID))
 
-	backoffConfig := pacing.NewWriteBackoff(g.rate)
+	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -152,6 +154,9 @@ func (g *ApacheLogGenerator) worker(workerID int) {
 			g.logger.Debug("Worker stopping", zap.Int("worker_id", workerID))
 			return
 		case <-timer.C:
+			if backoffConfig.Hold(timer) {
+				continue
+			}
 			permit, wait, ok := g.tracker.Acquire()
 			if !ok {
 				if !pacing.AwaitWake(g.stopCh, wait, backoffConfig, timer) {
@@ -232,6 +237,9 @@ func (g *ApacheLogGenerator) generateApacheLogData() (*apacheLogData, error) {
 
 	// Generate status code and severity
 	data.statusCode, data.severity = generateStatusAndSeverity(r)
+	if g.static.Hook().Now().Fails(r) {
+		data.statusCode, data.severity = datagen.Status5xx.Random(r), "ERROR"
+	}
 
 	// Generate response size (100 bytes to 10MB)
 	data.size = r.Intn(10000000) + 100 // #nosec G404

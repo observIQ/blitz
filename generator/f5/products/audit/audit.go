@@ -70,7 +70,11 @@ func build(r *rand.Rand, c *catalog.Ctx) string {
 		if daemon == "httpd" {
 			pid = c.Device.PID("httpd")
 		}
-		return renderPAM(c.Now, c.Hostname, daemon, pid, user, from, c.Now.Add(-time.Duration(r.Intn(3600))*time.Second))
+		start := c.Now.Add(-time.Duration(r.Intn(3600)) * time.Second)
+		if start.Before(c.Booted) {
+			start = c.Booted
+		}
+		return renderPAM(c.Now, c.Hostname, daemon, pid, user, from, start)
 	}
 }
 

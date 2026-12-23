@@ -33,9 +33,29 @@ that uses it, even with several generator workers. After a failed send, the
 next packet carries the templates again, so a collector that missed them does
 not drop data until the next scheduled resend.
 
-The simulated exporter booted 72 hours before the stream starts, so NetFlow
-v5/v9 and sFlow switch-uptime timestamps are realistic and every flow starts
-after boot. A time before boot clamps to 0 instead of wrapping.
+The simulated exporter boots when Blitz is launched, and again when a
+[change event or failure](../architecture.md#machine-state) restarts it. The uptime in
+NetFlow v5/v9 and sFlow headers starts near 0 then, and so do the start and end times of
+NetFlow records, which count from the boot. No flow of the generator starts before it,
+and a time before boot clamps to 0 instead of wrapping.
+
+What the exporter had in its memory is lost in a reboot, so its counters start again:
+
+| Format     | After a reboot |
+|------------|----------------|
+| NetFlow v5 | The flow sequence starts at 0. |
+| NetFlow v9 | The packet sequence starts at 0, and the templates and the sampling option come first again ([RFC 3954](https://www.rfc-editor.org/rfc/rfc3954) section 7). |
+| IPFIX      | The same, with its sequence of data records. All its times are absolute, so it has no uptime. |
+| sFlow v5   | The datagram sequence, and the `sequence_number` and `sample_pool` of each source, start at 0. The [specification](https://sflow.org/sflow_version_5.txt) wants the last two reset together. |
+
+RFC 3954 and RFC 7011 do not say what happens to the sequence in a restart. That it
+starts at 0 is an assumption.
+
+An embedding program says when an exporter booted with `FlowRecord.ExporterBootTime`.
+Without it, the exporter booted when Blitz was launched. A datagram has one uptime, so
+records of exporters that booted at different times never share one. A collector takes all
+exporters behind one flow output for one device, apart from sFlow without an `agentIP`.
+Their sequence goes on when only one of several reboots.
 
 ### Sampling
 

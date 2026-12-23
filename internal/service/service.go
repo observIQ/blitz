@@ -11,21 +11,16 @@ import (
 	"go.uber.org/zap"
 )
 
-// Service manages generators and an output. It delegates orchestration
-// of migrated ProducerModule generators to internal/runtime.Runtime and
-// keeps the type-switch dispatch only for legacy generators that still
-// use the writer-based Start signature.
+// Service manages generators and an output. It delegates orchestration of the
+// generators to internal/runtime.Runtime.
 type Service struct {
-	Logger     *zap.Logger
-	Generators []any
-	Output     output.Output
+	Output output.Output
 
 	runtime *runtime.Runtime
-	legacy  []any
 }
 
 // New creates a new service with multiple generators and a single output.
-func New(logger *zap.Logger, generators []any, output output.Output, tel embed.TelemetrySettings) (*Service, error) {
+func New(logger *zap.Logger, generators []embed.ProducerModule, output output.Output, tel embed.TelemetrySettings) (*Service, error) {
 	if logger == nil {
 		return nil, fmt.Errorf("logger cannot be nil")
 	}
@@ -36,18 +31,10 @@ func New(logger *zap.Logger, generators []any, output output.Output, tel embed.T
 		return nil, fmt.Errorf("output cannot be nil")
 	}
 
-	// Partition generators by type: ProducerModules go to the shared
-	// Runtime; everything else stays on legacy writer-based dispatch.
-	// Runtime is decoupled from embed (import-cycle avoidance), so the
-	// embed.ProducerModule check happens here at the seam.
-	var modules []runtime.Module
-	var legacy []any
-	for _, gen := range generators {
-		if pm, ok := gen.(embed.ProducerModule); ok {
-			modules = append(modules, pm)
-		} else {
-			legacy = append(legacy, gen)
-		}
+	// Runtime is decoupled from embed (import-cycle avoidance).
+	modules := make([]runtime.Module, len(generators))
+	for i, gen := range generators {
+		modules[i] = gen
 	}
 
 	rt, err := runtime.New(logger, modules, tel.TracerProvider, tel.MeterProvider)
@@ -55,52 +42,13 @@ func New(logger *zap.Logger, generators []any, output output.Output, tel embed.T
 		return nil, err
 	}
 
-	return &Service{
-		Logger:     logger,
-		Generators: generators,
-		Output:     output,
-		runtime:    rt,
-		legacy:     legacy,
-	}, nil
+	return &Service{Output: output, runtime: rt}, nil
 }
 
-// Start starts all generators. ProducerModules run through Runtime; any
-// remaining legacy generator returns an unsupported-type error.
-//
-// If the type switch hits the default case, Start rolls back: legacy
-// generators already started are stopped in reverse order, then the
-// Runtime is stopped, then the original error is returned. This prevents
-// goroutine/worker leaks when Start aborts midway. Note that legacy
-// generators' Stop methods use close(stopCh) under the hood, which
-// panics on a second close — callers must NOT call Service.Stop after
-// Service.Start returned an error; the rollback already cleaned up.
+// Start starts all generators. When one fails to start, those already started
+// are stopped again. Callers must NOT call Stop after Start returned an error.
 func (s *Service) Start() error {
-	if err := s.runtime.Start(context.Background()); err != nil {
-		return err
-	}
-	started := make([]any, 0, len(s.legacy))
-	rollback := func() {
-		ctx := context.Background()
-		for i := len(started) - 1; i >= 0; i-- {
-			if stopper, ok := started[i].(interface {
-				Stop(context.Context) error
-			}); ok {
-				if err := stopper.Stop(ctx); err != nil {
-					s.Logger.Warn("legacy generator stop failed during Start rollback",
-						zap.Error(err))
-				}
-			}
-		}
-		if err := s.runtime.Stop(ctx); err != nil {
-			s.Logger.Warn("runtime stop failed during Start rollback",
-				zap.Error(err))
-		}
-	}
-	for i, gen := range s.legacy {
-		rollback()
-		return fmt.Errorf("generator %d has unsupported type %T", i, gen)
-	}
-	return nil
+	return s.runtime.Start(context.Background())
 }
 
 // Stop stops all generators and the output. Stop will block for up to 30 seconds.
@@ -108,7 +56,7 @@ func (s *Service) Stop() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	// Stop the Runtime which stops ProducerModules in reverse declared order.
+	// Stop the Runtime which stops the generators in reverse declared order.
 	var firstErr error
 	if err := s.runtime.Stop(ctx); err != nil && firstErr == nil {
 		firstErr = err

@@ -41,6 +41,23 @@ func (g Generator) Application() string {
 	return ""
 }
 
+// OwnProgram reports whether the generator speaks for a program of the user's own
+// rather than for a product. That program runs in one of the host's runtimes.
+func (g Generator) OwnProgram() bool {
+	switch g.Type {
+	case GeneratorTypeJSON, GeneratorTypeTraces, GeneratorTypeFIX:
+		return true
+	default:
+		return false
+	}
+}
+
+// DescribesPlatform reports whether some of the generator's records come from
+// the F5OS platform, which is not a machine of the environment.
+func (g Generator) DescribesPlatform() bool {
+	return g.Type == GeneratorTypeF5 && g.F5.LogsFrom(catalog.HostPlatform)
+}
+
 // HostRequirement is the host a generator can truthfully describe. Windows
 // Event Log only exists on Windows; CRI-O container logs come from Linux nodes;
 // hostmetrics emits the metric set of its configured OS. Server software runs

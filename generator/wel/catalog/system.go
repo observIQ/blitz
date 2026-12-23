@@ -3,6 +3,7 @@ package catalog
 import (
 	"fmt"
 	"math/rand"
+	"time"
 )
 
 func init() {
@@ -83,7 +84,6 @@ func init() {
 		{6005, LevelInformation, "The Event log service was started."},
 		{6006, LevelInformation, "The Event log service was stopped."},
 		{6008, LevelError, "The previous system shutdown was unexpected."},
-		{6013, LevelInformation, "The system uptime is 86400 seconds."},
 	} {
 		ev := ev
 		Register(EventDefinition{
@@ -97,6 +97,21 @@ func init() {
 			},
 		})
 	}
+
+	Register(EventDefinition{
+		Channel:  "System",
+		Provider: "EventLog",
+		EventID:  6013,
+		Level:    LevelInformation,
+		MinRole:  RoleWorkstation,
+		Generate: func(_ *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
+			var uptime time.Duration
+			if opts.Uptime != nil {
+				uptime = opts.Uptime()
+			}
+			return nil, fmt.Sprintf("The system uptime is %d seconds.", int64(uptime.Seconds()))
+		},
+	})
 
 	// Disk events
 	Register(EventDefinition{

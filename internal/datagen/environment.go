@@ -67,6 +67,8 @@ type Environment struct {
 
 	// mu guards the fields below, and Start.
 	mu sync.Mutex
+	// behind is what the clock said at SetLaunched when it was before Start.
+	behind time.Time
 	// hostPicks and devicePicks record pick's selections per key, so same-key
 	// entries never share one. They are separate because one generator (F5)
 	// describes both a host and a device.

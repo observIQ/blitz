@@ -40,7 +40,9 @@ import (
 	"github.com/observiq/blitz/generator/fix/catalog/v44/app"
 	"github.com/observiq/blitz/generator/fix/state"
 	"github.com/observiq/blitz/generator/resource"
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/datagen"
+	"github.com/observiq/blitz/internal/generator/pacing"
 
 	// Bring in per-category and per-version registrations.
 	_ "github.com/observiq/blitz/generator/fix/catalog/v42"
@@ -83,6 +85,9 @@ type Config struct {
 	// Identity is the simulated host every record describes.
 	// Nil falls back to the process hostname.
 	Identity *datagen.SystemIdentity
+	// Hook tells the state of that host, or of the program on it that sends the
+	// messages. Nil means that nothing happens to it.
+	Hook *condition.Hook
 	// Start, when set, pins every emitted timestamp: SendingTime (52) and
 	// TransactTime (60) advance from it by Rate per message, and trade
 	// dates (settlement, issue, maturity) derive from them. Same Seed +
@@ -162,7 +167,7 @@ func New(logger *zap.Logger, cfg Config, consumer embed.LogConsumer, tel embed.T
 		logger:   logger,
 		cfg:      cfg,
 		consumer: consumer,
-		static:   resource.FromIdentity(cfg.Identity, componentName, "fix.version", cfg.Version.String()),
+		static:   resource.FromIdentity(cfg.Identity, componentName, "fix.version", cfg.Version.String()).Under(cfg.Hook),
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
 		clock:    time.Now,
@@ -233,7 +238,7 @@ func (g *Generator) runWorker(workerIdx int) {
 	target := g.cfg.TargetCompID
 	sess := state.NewSession(sender, target)
 
-	ticker := time.NewTicker(g.cfg.Rate)
+	ticker := pacing.NewTicker(g.cfg.Rate, condition.Source{Hook: g.static.Hook(), Share: 1})
 	defer ticker.Stop()
 
 	for {
@@ -241,6 +246,9 @@ func (g *Generator) runWorker(workerIdx int) {
 		case <-g.stopCh:
 			return
 		case <-ticker.C:
+			if ticker.Hold() {
+				continue
+			}
 			// Acquire before building, so a spent count takes no sequence
 			// number or order.
 			permit, wait, ok := g.tracker.Acquire()

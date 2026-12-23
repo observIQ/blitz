@@ -153,6 +153,7 @@ type Encoder struct {
 	refreshRecords  int
 
 	mu            sync.Mutex
+	exporters     wire.Exporters
 	seq           uint32 // data records sent so far = next message's sequence number
 	sinceTemplate int    // flow records since the last template resend
 	lastTemplate  time.Time
@@ -201,11 +202,13 @@ func (e *Encoder) ResendTemplates() {
 }
 
 // Encode renders flows into IPFIX messages, each within wire.MaxPayload. A
-// message carries one address family at one sampling rate, so a batch splits
-// wherever either changes, keeping record order. Templates lead a message when
-// a resend is due (first message, interval elapsed, or refreshRecords flow
-// records since the last resend); the sampling option follows the templates
-// and is also resent whenever the rate changes. Returns nil for an empty batch.
+// message carries one address family at one sampling rate from exporters that
+// booted at one time, so a batch splits wherever any of these changes, keeping
+// record order. Templates lead a message when a resend is due (first message,
+// interval elapsed, or refreshRecords flow records since the last resend); the
+// sampling option follows the templates and is also resent whenever the rate
+// changes. When the exporter reboots, its exporting process starts anew: with
+// sequence number 0 and the templates. Returns nil for an empty batch.
 func (e *Encoder) Encode(now time.Time, flows []embed.FlowRecord) [][]byte {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -223,6 +226,9 @@ func (e *Encoder) Encode(now time.Time, flows []embed.FlowRecord) [][]byte {
 func (e *Encoder) message(now time.Time, flows []embed.FlowRecord) ([]byte, int) {
 	v6 := wire.IsIPv6(flows[0])
 	rate := wire.SamplingRate(flows[0].SamplingRate)
+	if e.exporters.Rebooted(flows[0]) {
+		e.seq, e.sentTemplate = 0, false
+	}
 	tmpl, tmplID := templateV4, templateIDv4
 	if v6 {
 		tmpl, tmplID = templateV6, templateIDv6
@@ -243,8 +249,9 @@ func (e *Encoder) message(now time.Time, flows []embed.FlowRecord) ([]byte, int)
 	}
 	n := 1
 	for n < len(flows) && wire.IsIPv6(flows[n]) == v6 &&
-		wire.SamplingRate(flows[n].SamplingRate) == rate &&
+		wire.SamplingRate(flows[n].SamplingRate) == rate && e.exporters.Boot(flows[n]).Equal(e.exporters.Boot(flows[0])) &&
 		head+wire.Pad4(4+(n+1)*recLen) <= wire.MaxPayload {
+		e.exporters.Rebooted(flows[n]) // takes note of another exporter
 		n++
 	}
 	dataSetLen := wire.Pad4(4 + n*recLen)

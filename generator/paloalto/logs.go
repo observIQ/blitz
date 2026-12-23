@@ -3,12 +3,15 @@ package paloalto
 import (
 	"fmt"
 	"hash/fnv"
+	"math"
 	"net"
 	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/observiq/blitz/internal/condition"
 )
 
 // logFieldNames is each log type's CSV field order as a PAN-OS 11.0.4-h6
@@ -344,6 +347,10 @@ type device struct {
 	userDomain string
 	// panDBBuild is the URL database build, which rises per upgrade.
 	panDBBuild *atomic.Uint64
+	// launched is when Blitz was launched, and hook tells what has happened to the
+	// device since then. Together they say when it booted.
+	launched time.Time
+	hook     *condition.Hook
 }
 
 // ruleNames are the security rules the simulated firewall matches.
@@ -634,6 +641,15 @@ var correlationObjects = []correlationObject{
 	{name: "Beacon Detection", id: "6005", category: "compromised-host", severity: "medium", evidence: "Host visited known malware URL"},
 }
 
+// uptime is for how many whole seconds the device has been up. A device that does not
+// say when it was launched has always been.
+func (c *recordCtx) uptime() int {
+	if c.dev.launched.IsZero() {
+		return math.MaxInt32
+	}
+	return int(c.now.Sub(c.dev.hook.Booted(c.now, c.dev.launched)) / time.Second)
+}
+
 func newCtx(logType string, dev device) *recordCtx {
 	c := &recordCtx{
 		logType: logType,
@@ -720,6 +736,10 @@ func newCtx(logType string, dev device) *recordCtx {
 // per-direction counters of the record's one session so they agree with its
 // subtype and protocol, as the device logs them.
 func (c *recordCtx) setSession() {
+	defer func() { // no session is older than the device's uptime
+		c.lag = min(c.lag, c.uptime())
+		c.elapsed = min(c.elapsed, c.uptime()-c.lag)
+	}()
 	c.action, c.endReason, c.category, c.flags = "allow", "n/a", "any", "0x0"
 	switch c.logType {
 	case "TRAFFIC":
@@ -872,9 +892,9 @@ func (c *recordCtx) valueFor(pos int, name string) string {
 		return ts(c.now)
 	case "Start Time":
 		if c.logType == "GTP" {
-			return ts(c.now.Add(-time.Duration(randInt(1, 5)) * time.Second))
+			return ts(c.now.Add(-time.Duration(min(randInt(1, 5), c.uptime())) * time.Second))
 		}
-		return ts(c.now.Add(-time.Duration(c.elapsed+c.lag) * time.Second))
+		return ts(c.now.Add(-time.Duration(c.elapsed+c.lag) * time.Second)) // setSession keeps to the uptime
 	case "Factor Completion Time":
 		return ts(c.now) // the factor completes in the second the record is written
 	case "High Resolution Timestamp", "High Res Timestamp":

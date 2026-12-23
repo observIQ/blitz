@@ -14,6 +14,7 @@ import (
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/generator/resource"
 	"github.com/observiq/blitz/generator/wel/catalog"
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/generator/pacing"
 	"github.com/observiq/blitz/telemetry"
@@ -75,6 +76,13 @@ type Config struct {
 	// <Computer> and its NetBIOS domain as the account domain unless Domain
 	// is set; otherwise <Computer> is the bare name and Domain WORKGROUP.
 	Identity *datagen.SystemIdentity
+
+	// Hook tells the state of that host. Nil means that nothing happens to it.
+	Hook *condition.Hook
+
+	// Launched is when Blitz was launched, which is when a host booted that has not
+	// rebooted since. Zero means now.
+	Launched time.Time
 
 	// Telemetry supplies the OTel providers blitz routes its own
 	// self-telemetry through. The zero value falls back to the process
@@ -170,7 +178,12 @@ func New(cfg Config) (*Generator, error) {
 	}
 
 	state := catalog.NewStateTracker(1000)
+	state.Rebooted = func() time.Time { return cfg.Hook.Booted(cfg.Hook.Time(), time.Time{}) }
 
+	launched := cfg.Launched
+	if launched.IsZero() {
+		launched = cfg.Hook.Time()
+	}
 	// Defensive clone of the caller-supplied slices. Workers read from
 	// these concurrently; a caller that retains its own reference and
 	// later mutates the slice would race with the workers otherwise.
@@ -183,6 +196,10 @@ func New(cfg Config) (*Generator, error) {
 		IPs:        cloneStrings(cfg.IPs),
 		Hostnames:  cloneStrings(cfg.Hostnames),
 		State:      state,
+		Uptime: func() time.Duration {
+			now := cfg.Hook.Time()
+			return now.Sub(cfg.Hook.Booted(now, launched))
+		},
 	}
 
 	return &Generator{
@@ -198,7 +215,7 @@ func New(cfg Config) (*Generator, error) {
 			"wel.computer", cfg.Computer,
 			"wel.domain", cfg.Domain,
 			"wel.role", string(cfg.Role),
-		),
+		).Under(cfg.Hook),
 		registry: reg,
 		state:    state,
 		opts:     opts,
@@ -270,7 +287,7 @@ func (g *Generator) worker(workerID int) {
 
 	rng := rand.New(rand.NewSource(time.Now().UnixNano() + int64(workerID))) // #nosec G404
 
-	backoffConfig := pacing.NewWriteBackoff(g.rate)
+	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -284,6 +301,9 @@ func (g *Generator) worker(workerID int) {
 			g.logger.Debug("WEL worker stopping", zap.Int("worker_id", workerID))
 			return
 		case <-timer.C:
+			if backoffConfig.Hold(timer) {
+				continue
+			}
 			// Honor the finite-count budget: when the tracker is exhausted,
 			// wait for a returned permit, a restart, or shutdown.
 			permit, wait, ok := g.tracker.Acquire()

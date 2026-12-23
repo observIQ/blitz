@@ -111,13 +111,14 @@ func New(logger *zap.Logger, workers int, rate time.Duration, logType string, co
 		return nil, fmt.Errorf("build generator metrics: %w", err)
 	}
 
+	o := generator.NewOptions(opts...)
 	return &JSONLogGenerator{
 		logger:   logger,
 		workers:  workers,
 		rate:     rate,
 		logType:  logType,
 		consumer: consumer,
-		static:   resource.FromIdentity(generator.NewOptions(opts...).Identity, componentName),
+		static:   resource.FromIdentity(o.Identity, componentName).Under(o.Hook),
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
 	}, nil
@@ -180,7 +181,8 @@ func (g *JSONLogGenerator) worker(workerID int) {
 
 	g.logger.Debug("Starting worker", zap.Int("worker_id", workerID))
 
-	backoffConfig := pacing.NewWriteBackoff(g.rate)
+	r := rand.New(rand.NewSource(time.Now().UnixNano() + int64(workerID))) // #nosec G404
+	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -194,6 +196,9 @@ func (g *JSONLogGenerator) worker(workerID int) {
 			g.logger.Debug("Worker stopping", zap.Int("worker_id", workerID))
 			return
 		case <-timer.C:
+			if backoffConfig.Hold(timer) {
+				continue
+			}
 			permit, wait, ok := g.tracker.Acquire()
 			if !ok {
 				if !pacing.AwaitWake(g.stopCh, wait, backoffConfig, timer) {
@@ -201,7 +206,7 @@ func (g *JSONLogGenerator) worker(workerID int) {
 				}
 				continue
 			}
-			err := g.generateAndWriteLog(count.WithPermit(context.Background(), permit), workerID)
+			err := g.generateAndWriteLog(count.WithPermit(context.Background(), permit), r)
 			if err != nil {
 				g.logger.Error("Failed to write log",
 					zap.Int("worker_id", workerID),
@@ -219,7 +224,7 @@ func (g *JSONLogGenerator) worker(workerID int) {
 
 // generateAndWriteLog generates a random log and pushes it as a
 // single-record batch to the configured consumer.
-func (g *JSONLogGenerator) generateAndWriteLog(ctx context.Context, _ int) error {
+func (g *JSONLogGenerator) generateAndWriteLog(ctx context.Context, r *rand.Rand) error {
 	var logData logtypes.LogData
 	var err error
 
@@ -242,6 +247,8 @@ func (g *JSONLogGenerator) generateAndWriteLog(ctx context.Context, _ int) error
 		g.recordWriteError("unknown", err)
 		return fmt.Errorf("generate random log: %w", err)
 	}
+
+	g.applyState(logData, r)
 
 	// Format log data as JSON
 	logRecord, err := formatAsJSON(logData, g.static)
@@ -268,6 +275,30 @@ func (g *JSONLogGenerator) generateAndWriteLog(ctx context.Context, _ int) error
 	}
 
 	return nil
+}
+
+// applyState makes a log what it is in the present state of its machine.
+func (g *JSONLogGenerator) applyState(data logtypes.LogData, r *rand.Rand) {
+	hook := g.static.Hook()
+	if hook == nil {
+		return
+	}
+	state := hook.Now()
+	failed := state.Fails(r)
+	switch d := data.(type) {
+	case *logtypes.DefaultLogData:
+		if failed {
+			d.LevelVal = "ERROR"
+		}
+		d.DurationMsVal = int(float64(d.DurationMsVal) * state.Latency)
+		if v, ok := g.static.Record()["service.version"].(string); ok {
+			d.VersionVal = v
+		}
+	case *logtypes.PIILogData:
+		if failed {
+			d.LevelVal = "ERROR"
+		}
+	}
 }
 
 // formatAsJSON converts LogData to a JSON-formatted LogRecord

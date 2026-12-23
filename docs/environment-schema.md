@@ -68,6 +68,8 @@ a writer always sets it. A reader follows two rules:
   uptime. A program that converts an environment it has built calls
   `Environment.SetLaunched` before. When `start` is not set, nobody knows. An older Blitz
   does not send it. Blitz refuses one outside the years 1970 to 2200.
+  A Blitz whose clock is still before `start` when it joins counts from that moment, so
+  that no uptime is negative.
 - **`relationships` is not the whole graph.** It lists only what no other field
   tells. Domain controller replication, for example, follows from `directory`.
   In Go, `datagen.NewRelationshipGraph` adds the rest.
@@ -175,6 +177,7 @@ Everything reachable from `datagen.Environment` is on the wire, except:
 | Field | Reason |
 |-------|--------|
 | `Environment.mu` | A lock, meaningless in another process. |
+| `Environment.behind` | When a process joined by its own clock, if that was before `start`. The reader finds its own. |
 | `Environment.hostPicks`, `Environment.devicePicks` | The machine each configured generator describes. The reader redoes it for its own generators. |
 | `Environment.graph` | A cache of what the rest tells. The reader builds its own. |
 | `Environment.bindings` | The generators each machine runs in the sending process. The reader records its own. |

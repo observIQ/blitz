@@ -11,7 +11,6 @@ import (
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/internal/generator/pacing"
 	"github.com/observiq/blitz/internal/generators/winevt/templates"
-	"github.com/observiq/blitz/output"
 	"github.com/observiq/blitz/telemetry"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -21,12 +20,14 @@ import (
 const componentName = "winevt"
 
 // WinevtGenerator generates Windows Event XML logs using templates.
+// It is deprecated, so config.LoadModules refuses it. Use generator/wel instead.
 type WinevtGenerator struct {
 	embed.ProducerMarker
 
-	logger  *zap.Logger
-	workers int
-	rate    time.Duration
+	logger   *zap.Logger
+	workers  int
+	rate     time.Duration
+	consumer embed.LogConsumer
 
 	wg      sync.WaitGroup
 	stopCh  chan struct{}
@@ -34,13 +35,17 @@ type WinevtGenerator struct {
 	metrics *generator.Metrics
 }
 
-// New creates a new Windows Event generator.
-func New(logger *zap.Logger, workers int, rate time.Duration, tel embed.TelemetrySettings) (*WinevtGenerator, error) {
+// New creates a new Windows Event generator. The consumer receives each
+// generated record as a size-1 batch via ConsumeLogs.
+func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.LogConsumer, tel embed.TelemetrySettings) (*WinevtGenerator, error) {
 	if logger == nil {
 		return nil, fmt.Errorf("logger cannot be nil")
 	}
 	if workers < 1 {
 		return nil, fmt.Errorf("workers must be 1 or greater, got %d", workers)
+	}
+	if consumer == nil {
+		return nil, fmt.Errorf("consumer cannot be nil")
 	}
 
 	metrics, err := generator.NewMetrics(tel.MeterProvider)
@@ -49,16 +54,20 @@ func New(logger *zap.Logger, workers int, rate time.Duration, tel embed.Telemetr
 	}
 
 	return &WinevtGenerator{
-		logger:  logger,
-		workers: workers,
-		rate:    rate,
-		metrics: metrics,
-		stopCh:  make(chan struct{}),
+		logger:   logger,
+		workers:  workers,
+		rate:     rate,
+		consumer: consumer,
+		metrics:  metrics,
+		stopCh:   make(chan struct{}),
 	}, nil
 }
 
+// Name returns the module identifier.
+func (g *WinevtGenerator) Name() string { return componentName }
+
 // Start starts the Windows Event generator.
-func (g *WinevtGenerator) Start(writer output.LogWriter) error {
+func (g *WinevtGenerator) Start(_ context.Context) error {
 	g.logger.Info("Starting Windows Event generator",
 		zap.Int("workers", g.workers),
 		zap.Duration("rate", g.rate),
@@ -68,7 +77,7 @@ func (g *WinevtGenerator) Start(writer output.LogWriter) error {
 
 	for i := 0; i < g.workers; i++ {
 		g.wg.Add(1)
-		go g.worker(i, writer)
+		go g.worker(i) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
 	}
 	return nil
 }
@@ -101,11 +110,11 @@ func (g *WinevtGenerator) SetCountTracker(t *count.Tracker) {
 	g.tracker = t
 }
 
-func (g *WinevtGenerator) worker(workerID int, writer output.LogWriter) {
+func (g *WinevtGenerator) worker(workerID int) {
 	defer g.wg.Done()
 	g.logger.Debug("Starting worker", zap.Int("worker_id", workerID))
 
-	backoffConfig := pacing.NewWriteBackoff(g.rate)
+	backoffConfig := pacing.NewWriteBackoff(g.rate, nil)
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -126,7 +135,7 @@ func (g *WinevtGenerator) worker(workerID int, writer output.LogWriter) {
 				}
 				continue
 			}
-			if err := g.generateAndWrite(count.WithPermit(context.Background(), permit), writer, workerID); err != nil {
+			if err := g.generateAndWrite(count.WithPermit(context.Background(), permit)); err != nil {
 				g.logger.Error("Failed to write log", zap.Int("worker_id", workerID), zap.Error(err))
 				permit.Release()
 				timer.Reset(backoffConfig.NextBackOff())
@@ -139,7 +148,7 @@ func (g *WinevtGenerator) worker(workerID int, writer output.LogWriter) {
 	}
 }
 
-func (g *WinevtGenerator) generateAndWrite(ctx context.Context, writer output.LogWriter, workerID int) error {
+func (g *WinevtGenerator) generateAndWrite(ctx context.Context) error {
 	data, err := templates.RenderTemplate(templates.RenderOptions{})
 	if err != nil {
 		g.recordWriteError("unknown", err)
@@ -151,14 +160,14 @@ func (g *WinevtGenerator) generateAndWrite(ctx context.Context, writer output.Lo
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	logRecord := output.LogRecord{
+	logRecord := embed.LogRecord{
 		Message: data,
-		Metadata: output.LogRecordMetadata{
+		Metadata: embed.LogRecordMetadata{
 			Severity: "WARN",
 		},
 	}
 
-	if err := writer.WriteLog(ctx, logRecord); err != nil {
+	if err := g.consumer.ConsumeLogs(ctx, []embed.LogRecord{logRecord}); err != nil {
 		errorType := "unknown"
 		if ctx.Err() == context.DeadlineExceeded {
 			errorType = "timeout"

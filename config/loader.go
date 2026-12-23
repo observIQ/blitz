@@ -239,7 +239,12 @@ func LoadModules(yamlBytes []byte, opts EmbedOpts) ([]embed.ProducerModule, erro
 	if err != nil {
 		return nil, fmt.Errorf("build environment: %w", err)
 	}
-	env.SetLaunched(launched)
+	dispatch.SetLaunched(env, opts.Coordination != nil, launched)
+
+	conds, err := dispatch.ConditionsOf(logger, env)
+	if err != nil { // safety net: building the environment checks the same
+		return nil, fmt.Errorf("follow the machines: %w", err)
+	}
 
 	consumers := dispatch.EmbedConsumers{
 		LogConsumer:    opts.LogConsumer,
@@ -251,7 +256,7 @@ func LoadModules(yamlBytes []byte, opts EmbedOpts) ([]embed.ProducerModule, erro
 	ordinals := map[internalconfig.GeneratorType]int{}
 	for i, gen := range gens {
 		// Same-type entries take successive ordinals so each describes its own host.
-		mod, err := dispatch.ForEmbedAt(logger, gen, ordinals[gen.Type], consumers, opts.FileGenLibrary, env, opts.Telemetry)
+		mod, err := dispatch.ForEmbedAt(logger, gen, ordinals[gen.Type], consumers, opts.FileGenLibrary, env, conds, opts.Telemetry)
 		ordinals[gen.Type]++
 		if err != nil {
 			return nil, fmt.Errorf("generator[%d] type=%q: %w", i, gen.Type, err)

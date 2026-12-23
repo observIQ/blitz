@@ -12,7 +12,9 @@ import (
 	"github.com/observiq/blitz/generator"
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/generator/resource"
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/datagen"
+	"github.com/observiq/blitz/internal/generator/pacing"
 	"github.com/observiq/blitz/telemetry"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -53,8 +55,11 @@ type Config struct {
 	// The process scraper reads there which generators run on the machine and
 	// which machines talk to it, so bind every generator first.
 	Environment *datagen.Environment
-	// Launched is when Blitz was launched, which is when the host booted. Zero means
-	// now.
+	// Hook tells the state of that host, and through it that of the programs on
+	// it. Nil means that nothing happens to them.
+	Hook *condition.Hook
+	// Launched is when Blitz was launched, which is when a host booted that has not
+	// rebooted since. Zero means now.
 	Launched time.Time
 	// ScraperNames restricts emission to a named subset. Empty selects every
 	// scraper except process, which has to be named.
@@ -136,10 +141,10 @@ func New(cfg Config) (*Generator, error) {
 		sys = syntheticIdentity(cfg)
 	}
 
-	static := resource.FromIdentity(sys, generatorType)
+	static := resource.FromIdentity(sys, generatorType).Under(cfg.Hook)
 	var m *machine
 	if slices.Contains(cfg.ScraperNames, processScraperName) {
-		if m, err = newMachine(sys, cfg.Identity, cfg.Environment, static.Record(), cfg.Launched, cfg.Seed); err != nil {
+		if m, err = newMachine(sys, cfg.Identity, cfg.Environment, static.Record(), cfg.Hook, cfg.Launched, cfg.Seed); err != nil {
 			return nil, err
 		}
 	}
@@ -259,7 +264,9 @@ func (g *Generator) worker() {
 	seed := g.seed
 	r := rand.New(rand.NewSource(seed)) // #nosec G404 -- seeded for determinism contract
 
-	ticker := time.NewTicker(g.rate)
+	// The interval belongs to the collector on the host, so it stops with the
+	// host but does not follow its load.
+	ticker := pacing.NewTicker(g.rate, condition.Source{Hook: g.static.Hook(), Share: 1, Steady: true})
 	defer ticker.Stop()
 
 	for {
@@ -267,6 +274,9 @@ func (g *Generator) worker() {
 		case <-g.stopCh:
 			return
 		case <-ticker.C:
+			if ticker.Hold() {
+				continue
+			}
 			g.scrape(r)
 		}
 	}
@@ -291,11 +301,15 @@ func (g *Generator) scrape(r *rand.Rand) {
 	if g.machine != nil {
 		g.machine.advance(g.rate)
 	}
+	latency := g.static.Hook().Now().Latency
 
 	for _, scraper := range g.scrapers {
 		points := scraper.Scrape(r, g.hostname, res)
 		if len(points) == 0 {
 			continue
+		}
+		if latency != 1 {
+			strain(points, latency, g.machine == nil)
 		}
 		if err := g.consumer.ConsumeMetrics(ctx, points); err != nil {
 			g.logger.Error("Consume metrics error",
@@ -315,6 +329,23 @@ func (g *Generator) scrape(r *rand.Rand) {
 		return
 	}
 	permit.Commit()
+}
+
+// strain raises the load of a host on which everything takes longer: work piles
+// up, so the load averages rise as much. The CPU utilization does too, until the
+// CPUs are full. When it is not drawn but that of the processes, the machine has
+// raised it there.
+func strain(points []embed.MetricPoint, latency float64, drawn bool) {
+	for _, p := range points {
+		switch p.Name {
+		case "system.cpu.load_average.1m", "system.cpu.load_average.5m", "system.cpu.load_average.15m":
+			*p.DoubleValue *= latency
+		case "system.cpu.utilization":
+			if drawn {
+				*p.DoubleValue = min(1, *p.DoubleValue*latency)
+			}
+		}
+	}
 }
 
 // buildScrapers creates the scrapers based on the provided names.

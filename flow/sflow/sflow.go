@@ -49,11 +49,12 @@ func sampleLen(v6 bool) int {
 	return 8 + sampleHdrLen + 8 + sampledIPv4Len
 }
 
-// sourceKey names a data source: sFlow v5 scopes source_id to its agent (the
-// sub-agent is fixed per Encoder).
-type sourceKey struct {
-	agent string
-	id    uint32
+// agent is what an exporter address has counted since it booted. sFlow v5 scopes
+// source_id to it (the sub-agent is fixed per Encoder).
+type agent struct {
+	exporters wire.Exporters
+	seq       uint32             // datagrams sent
+	sources   map[uint32]*source // by source_id
 }
 
 // source is a data source's counters.
@@ -66,21 +67,32 @@ type source struct {
 type Encoder struct {
 	agentIP    net.IP
 	subAgentID uint32
-	boot       time.Time
+	launched   time.Time
 
 	// Each agent's sequence numbers and counters must persist across
-	// datagrams, so these maps are never pruned: they grow with the distinct
-	// agent addresses and sources seen (the built-in generator uses one agent).
-	mu        sync.Mutex
-	datagrams map[string]uint32 // datagram sequence per agent
-	sources   map[sourceKey]*source
+	// datagrams, so this map is never pruned: it grows with the distinct
+	// agent addresses seen (the built-in generator uses one agent).
+	mu     sync.Mutex
+	agents map[string]*agent
 }
 
 // NewEncoder returns an sFlow encoder reporting agentIP (IPv4 or IPv6) as the
-// exporter address, with its uptime clock starting at boot. A nil agentIP
-// reports each record's ExporterIP (127.0.0.1 when a record has none).
+// exporter address. Its uptime clock starts at boot for a record without an
+// ExporterBootTime. A nil agentIP reports each record's ExporterIP (127.0.0.1 when a
+// record has none).
 func NewEncoder(agentIP net.IP, subAgentID uint32, boot time.Time) *Encoder {
-	return &Encoder{agentIP: agentIP, subAgentID: subAgentID, boot: boot, sources: map[sourceKey]*source{}, datagrams: map[string]uint32{}}
+	return &Encoder{agentIP: agentIP, subAgentID: subAgentID, launched: boot, agents: map[string]*agent{}}
+}
+
+// agent returns the counters of the agent at ip.
+func (e *Encoder) agent(ip net.IP) *agent {
+	key := ip.String()
+	a := e.agents[key]
+	if a == nil {
+		a = &agent{exporters: wire.Exporters{Launched: e.launched}, sources: map[uint32]*source{}}
+		e.agents[key] = a
+	}
+	return a
 }
 
 // agentFor is the agent address a record's samples are reported under.
@@ -111,7 +123,8 @@ type packet struct {
 
 // Encode renders flows as sFlow v5 datagrams, one flow sample per sampled
 // packet (a record's Packets, at least one), each datagram within
-// wire.MaxPayload, stamped with uptime = now-boot. A record's Packets are its
+// wire.MaxPayload, stamped with the uptime of its exporter. When an agent reboots, its
+// sequence numbers and sample pools start again. A record's Packets are its
 // sampled packets, as NetFlow/IPFIX count them, so a collector scaling samples
 // by sampling_rate totals what it totals from the same record over NetFlow.
 // Returns nil for an empty batch. EncodeTo streams the same datagrams without
@@ -134,7 +147,9 @@ func (e *Encoder) EncodeTo(ctx context.Context, now time.Time, flows []embed.Flo
 	defer e.mu.Unlock()
 	buf := make([]byte, wire.MaxPayload)
 	batch := make([]packet, 0, 32)
-	var agent net.IP
+	var ip net.IP
+	var from *agent
+	var boot time.Time
 	size := 0
 	flush := func() error {
 		if len(batch) == 0 {
@@ -144,17 +159,22 @@ func (e *Encoder) EncodeTo(ctx context.Context, now time.Time, flows []embed.Flo
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		d := e.datagramInto(buf[:size], now, agent, batch)
-		batch, size = batch[:0], headerLen(agent)
+		d := e.datagramInto(buf[:size], now, boot, ip, from, batch)
+		batch, size = batch[:0], headerLen(ip)
 		return send(d)
 	}
 	for _, f := range flows {
-		// A datagram carries one agent's samples.
-		if a := e.agentFor(f); !a.Equal(agent) {
+		// A datagram carries one agent's samples, with one uptime.
+		if a := e.agentFor(f); from == nil || !a.Equal(ip) || !from.exporters.Boot(f).Equal(boot) {
 			if err := flush(); err != nil {
 				return err
 			}
-			agent, size = a, headerLen(a)
+			ip, from, size = a, e.agent(a), headerLen(a)
+			boot = from.exporters.Boot(f)
+		}
+		if from.exporters.Rebooted(f) {
+			from.seq = 0
+			clear(from.sources)
 		}
 		l := sampleLen(wire.IsIPv6(f))
 		n := max(f.Packets, 1)
@@ -173,30 +193,29 @@ func (e *Encoder) EncodeTo(ctx context.Context, now time.Time, flows []embed.Flo
 
 // datagramInto writes one datagram of pkts into buf, which is exactly its
 // size, and returns it.
-func (e *Encoder) datagramInto(buf []byte, now time.Time, agent net.IP, pkts []packet) []byte {
+func (e *Encoder) datagramInto(buf []byte, now, boot time.Time, ip net.IP, from *agent, pkts []packet) []byte {
 	clear(buf)
 	binary.BigEndian.PutUint32(buf[0:4], 5) // version
 	var off int
-	if v4 := agent.To4(); v4 != nil {
+	if v4 := ip.To4(); v4 != nil {
 		binary.BigEndian.PutUint32(buf[4:8], addressTypeIPv4)
 		copy(buf[8:12], v4)
 		off = 12
 	} else {
 		binary.BigEndian.PutUint32(buf[4:8], addressTypeIPv6)
-		copy(buf[8:24], wire.IP16(agent))
+		copy(buf[8:24], wire.IP16(ip))
 		off = 24
 	}
 	binary.BigEndian.PutUint32(buf[off:], e.subAgentID)
 	// The datagram sequence number counts each agent's datagrams.
-	key := agent.String()
-	binary.BigEndian.PutUint32(buf[off+4:], e.datagrams[key])
-	binary.BigEndian.PutUint32(buf[off+8:], wire.UptimeMS(e.boot, now))
+	binary.BigEndian.PutUint32(buf[off+4:], from.seq)
+	binary.BigEndian.PutUint32(buf[off+8:], wire.UptimeMS(boot, now))
 	binary.BigEndian.PutUint32(buf[off+12:], wire.U32(len(pkts))) // num_samples
-	e.datagrams[key]++
+	from.seq++
 
 	off += 16
 	for _, p := range pkts {
-		off += e.putSample(buf[off:], key, p)
+		off += from.putSample(buf[off:], p)
 	}
 	return buf
 }
@@ -205,17 +224,16 @@ func (e *Encoder) datagramInto(buf []byte, now time.Time, agent net.IP, pkts []p
 // ingress ifIndex (type 0); its sequence_number and sample_pool advance per
 // source (agent plus source_id), the pool by the sampling rate (a 1-in-N sample stands for N
 // packets). Drops are always 0: the simulated agent never loses samples.
-func (e *Encoder) putSample(b []byte, agent string, p packet) int {
+func (a *agent) putSample(b []byte, p packet) int {
 	f := p.f
 	v6 := wire.IsIPv6(f)
 	total := sampleLen(v6)
 	rate := wire.SamplingRate(f.SamplingRate)
 	srcID := f.InputIface & sourceIndexMask
-	k := sourceKey{agent, srcID}
-	src := e.sources[k]
+	src := a.sources[srcID]
 	if src == nil {
 		src = &source{}
-		e.sources[k] = src
+		a.sources[srcID] = src
 	}
 	src.pool += rate
 

@@ -36,39 +36,39 @@ const (
 )
 
 // v9Field is one template field: a NetFlow v9 field type, its byte length,
-// and how to write it from a flow.
+// and how to write it from a flow of an exporter that booted at boot.
 type v9Field struct {
 	typ uint16
 	len uint16
-	put func(b []byte, e *V9Encoder, f embed.FlowRecord)
+	put func(b []byte, boot time.Time, f embed.FlowRecord)
 }
 
 // Fields shared by the IPv4 and IPv6 templates.
 var (
-	v9InBytes  = v9Field{1, 4, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { binary.BigEndian.PutUint32(b, wire.U32(f.Bytes)) }}
-	v9InPkts   = v9Field{2, 4, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { binary.BigEndian.PutUint32(b, wire.U32(f.Packets)) }}
-	v9Protocol = v9Field{4, 1, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { b[0] = f.Protocol }}
-	v9TOS      = v9Field{5, 1, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { b[0] = f.TOS }}
-	v9TCPFlags = v9Field{6, 1, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { b[0] = f.TCPFlags }}
-	v9SrcPort  = v9Field{7, 2, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { binary.BigEndian.PutUint16(b, f.SrcPort) }}
-	v9InSNMP   = v9Field{10, 2, func(b []byte, _ *V9Encoder, f embed.FlowRecord) {
+	v9InBytes  = v9Field{1, 4, func(b []byte, _ time.Time, f embed.FlowRecord) { binary.BigEndian.PutUint32(b, wire.U32(f.Bytes)) }}
+	v9InPkts   = v9Field{2, 4, func(b []byte, _ time.Time, f embed.FlowRecord) { binary.BigEndian.PutUint32(b, wire.U32(f.Packets)) }}
+	v9Protocol = v9Field{4, 1, func(b []byte, _ time.Time, f embed.FlowRecord) { b[0] = f.Protocol }}
+	v9TOS      = v9Field{5, 1, func(b []byte, _ time.Time, f embed.FlowRecord) { b[0] = f.TOS }}
+	v9TCPFlags = v9Field{6, 1, func(b []byte, _ time.Time, f embed.FlowRecord) { b[0] = f.TCPFlags }}
+	v9SrcPort  = v9Field{7, 2, func(b []byte, _ time.Time, f embed.FlowRecord) { binary.BigEndian.PutUint16(b, f.SrcPort) }}
+	v9InSNMP   = v9Field{10, 2, func(b []byte, _ time.Time, f embed.FlowRecord) {
 		binary.BigEndian.PutUint16(b, wire.U16(f.InputIface))
 	}}
-	v9DstPort = v9Field{11, 2, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { binary.BigEndian.PutUint16(b, f.DstPort) }}
-	v9OutSNMP = v9Field{14, 2, func(b []byte, _ *V9Encoder, f embed.FlowRecord) {
+	v9DstPort = v9Field{11, 2, func(b []byte, _ time.Time, f embed.FlowRecord) { binary.BigEndian.PutUint16(b, f.DstPort) }}
+	v9OutSNMP = v9Field{14, 2, func(b []byte, _ time.Time, f embed.FlowRecord) {
 		binary.BigEndian.PutUint16(b, wire.U16(f.OutputIface))
 	}}
 	// SRC_AS/DST_AS use the 4-byte width RFC 3954 allows, so 32-bit ASNs survive.
-	v9SrcAS  = v9Field{16, 4, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { binary.BigEndian.PutUint32(b, f.SrcAS) }}
-	v9DstAS  = v9Field{17, 4, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { binary.BigEndian.PutUint32(b, f.DstAS) }}
-	v9LastSw = v9Field{21, 4, func(b []byte, e *V9Encoder, f embed.FlowRecord) {
-		binary.BigEndian.PutUint32(b, wire.UptimeMS(e.boot, f.EndTime))
+	v9SrcAS  = v9Field{16, 4, func(b []byte, _ time.Time, f embed.FlowRecord) { binary.BigEndian.PutUint32(b, f.SrcAS) }}
+	v9DstAS  = v9Field{17, 4, func(b []byte, _ time.Time, f embed.FlowRecord) { binary.BigEndian.PutUint32(b, f.DstAS) }}
+	v9LastSw = v9Field{21, 4, func(b []byte, boot time.Time, f embed.FlowRecord) {
+		binary.BigEndian.PutUint32(b, wire.UptimeMS(boot, f.EndTime))
 	}}
-	v9FirstSw = v9Field{22, 4, func(b []byte, e *V9Encoder, f embed.FlowRecord) {
-		binary.BigEndian.PutUint32(b, wire.UptimeMS(e.boot, f.StartTime))
+	v9FirstSw = v9Field{22, 4, func(b []byte, boot time.Time, f embed.FlowRecord) {
+		binary.BigEndian.PutUint32(b, wire.UptimeMS(boot, f.StartTime))
 	}}
 	// ICMP_TYPE: type*256+code for ICMP/ICMPv6, 0 otherwise.
-	v9ICMPType = v9Field{32, 2, func(b []byte, _ *V9Encoder, f embed.FlowRecord) {
+	v9ICMPType = v9Field{32, 2, func(b []byte, _ time.Time, f embed.FlowRecord) {
 		binary.BigEndian.PutUint16(b, wire.ICMPTypeCode(f.Protocol, f.DstPort))
 	}}
 )
@@ -76,13 +76,13 @@ var (
 // v9TemplateV4 is the IPv4 template (id 256). Order defines the record layout.
 var v9TemplateV4 = []v9Field{
 	v9InBytes, v9InPkts, v9Protocol, v9TOS, v9TCPFlags, v9SrcPort,
-	{8, 4, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { copy(b, wire.IP4(f.SrcIP)) }}, // IPV4_SRC_ADDR
-	{9, 1, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { b[0] = f.SrcMask }},           // SRC_MASK
+	{8, 4, func(b []byte, _ time.Time, f embed.FlowRecord) { copy(b, wire.IP4(f.SrcIP)) }}, // IPV4_SRC_ADDR
+	{9, 1, func(b []byte, _ time.Time, f embed.FlowRecord) { b[0] = f.SrcMask }},           // SRC_MASK
 	v9InSNMP, v9DstPort,
-	{12, 4, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { copy(b, wire.IP4(f.DstIP)) }}, // IPV4_DST_ADDR
-	{13, 1, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { b[0] = f.DstMask }},           // DST_MASK
+	{12, 4, func(b []byte, _ time.Time, f embed.FlowRecord) { copy(b, wire.IP4(f.DstIP)) }}, // IPV4_DST_ADDR
+	{13, 1, func(b []byte, _ time.Time, f embed.FlowRecord) { b[0] = f.DstMask }},           // DST_MASK
 	v9OutSNMP,
-	{15, 4, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { copy(b, wire.IP4(f.NextHop)) }}, // IPV4_NEXT_HOP
+	{15, 4, func(b []byte, _ time.Time, f embed.FlowRecord) { copy(b, wire.IP4(f.NextHop)) }}, // IPV4_NEXT_HOP
 	v9SrcAS, v9DstAS, v9LastSw, v9FirstSw, v9ICMPType,
 }
 
@@ -90,13 +90,13 @@ var v9TemplateV4 = []v9Field{
 // IPv6 address, mask, and next-hop fields in place of the IPv4 ones.
 var v9TemplateV6 = []v9Field{
 	v9InBytes, v9InPkts, v9Protocol, v9TOS, v9TCPFlags, v9SrcPort,
-	{27, 16, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { copy(b, wire.IP16(f.SrcIP)) }}, // IPV6_SRC_ADDR
-	{29, 1, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { b[0] = f.SrcMask }},             // IPV6_SRC_MASK
+	{27, 16, func(b []byte, _ time.Time, f embed.FlowRecord) { copy(b, wire.IP16(f.SrcIP)) }}, // IPV6_SRC_ADDR
+	{29, 1, func(b []byte, _ time.Time, f embed.FlowRecord) { b[0] = f.SrcMask }},             // IPV6_SRC_MASK
 	v9InSNMP, v9DstPort,
-	{28, 16, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { copy(b, wire.IP16(f.DstIP)) }}, // IPV6_DST_ADDR
-	{30, 1, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { b[0] = f.DstMask }},             // IPV6_DST_MASK
+	{28, 16, func(b []byte, _ time.Time, f embed.FlowRecord) { copy(b, wire.IP16(f.DstIP)) }}, // IPV6_DST_ADDR
+	{30, 1, func(b []byte, _ time.Time, f embed.FlowRecord) { b[0] = f.DstMask }},             // IPV6_DST_MASK
 	v9OutSNMP,
-	{62, 16, func(b []byte, _ *V9Encoder, f embed.FlowRecord) { copy(b, wire.IP16(f.NextHop)) }}, // IPV6_NEXT_HOP
+	{62, 16, func(b []byte, _ time.Time, f embed.FlowRecord) { copy(b, wire.IP16(f.NextHop)) }}, // IPV6_NEXT_HOP
 	v9SrcAS, v9DstAS, v9LastSw, v9FirstSw, v9ICMPType,
 }
 
@@ -121,13 +121,13 @@ var (
 // template, an options template announcing the sampling rate, and data
 // flowsets split to fit wire.MaxPayload. Safe for concurrent Encode calls.
 type V9Encoder struct {
-	boot     time.Time
 	sourceID uint32
 
 	refreshInterval time.Duration
 	refreshRecords  int
 
 	mu            sync.Mutex
+	exporters     wire.Exporters
 	pktSeq        uint32
 	sinceTemplate int // data records since the last template resend
 	lastTemplate  time.Time
@@ -135,10 +135,11 @@ type V9Encoder struct {
 	rate          uint32 // sampling rate last announced
 }
 
-// NewV9Encoder returns a v9 encoder with the default template refresh cadence.
+// NewV9Encoder returns a v9 encoder with the default template refresh cadence. Its
+// uptime clock starts at boot for a record without an ExporterBootTime.
 func NewV9Encoder(boot time.Time, sourceID uint32) *V9Encoder {
 	return &V9Encoder{
-		boot:            boot,
+		exporters:       wire.Exporters{Launched: boot},
 		sourceID:        sourceID,
 		refreshInterval: wire.TemplateRefreshInterval,
 		refreshRecords:  wire.TemplateRefreshRecords,
@@ -154,11 +155,14 @@ func (e *V9Encoder) ResendTemplates() {
 }
 
 // Encode renders flows into NetFlow v9 packets, each within wire.MaxPayload.
-// A packet carries one address family at one sampling rate, so a batch splits
-// wherever either changes, keeping record order. Templates lead a packet when
-// a resend is due (first packet, interval elapsed, or refreshRecords data
-// records since the last resend); the sampling option follows the templates
-// and is also resent whenever the rate changes. Returns nil for an empty batch.
+// A packet carries one address family at one sampling rate from exporters that booted
+// at one time, so a batch splits wherever any of these changes, keeping record order.
+// When the exporter reboots, the sequence starts again and the templates are sent
+// again, as they are lost with the exporter's memory (RFC 3954 section 7).
+// Templates lead a packet when a resend is due (first packet, interval elapsed, or
+// refreshRecords data records since the last resend); the sampling option follows
+// the templates and is also resent whenever the rate changes. Returns nil for an
+// empty batch.
 func (e *V9Encoder) Encode(now time.Time, flows []embed.FlowRecord) [][]byte {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -176,6 +180,10 @@ func (e *V9Encoder) Encode(now time.Time, flows []embed.FlowRecord) [][]byte {
 func (e *V9Encoder) packet(now time.Time, flows []embed.FlowRecord) ([]byte, int) {
 	v6 := wire.IsIPv6(flows[0])
 	rate := wire.SamplingRate(flows[0].SamplingRate)
+	boot := e.exporters.Boot(flows[0])
+	if e.exporters.Rebooted(flows[0]) {
+		e.pktSeq, e.sentTemplate = 0, false
+	}
 	tmpl, recLen, tmplID := v9TemplateV4, v9RecLenV4, templateIDv4
 	if v6 {
 		tmpl, recLen, tmplID = v9TemplateV6, v9RecLenV6, templateIDv6
@@ -198,8 +206,9 @@ func (e *V9Encoder) packet(now time.Time, flows []embed.FlowRecord) ([]byte, int
 	}
 	n := 1
 	for n < len(flows) && wire.IsIPv6(flows[n]) == v6 &&
-		wire.SamplingRate(flows[n].SamplingRate) == rate &&
+		wire.SamplingRate(flows[n].SamplingRate) == rate && e.exporters.Boot(flows[n]).Equal(boot) &&
 		head+wire.Pad4(4+(n+1)*recLen) <= wire.MaxPayload {
+		e.exporters.Rebooted(flows[n]) // takes note of another exporter
 		n++
 	}
 	dataLen := wire.Pad4(4 + n*recLen)
@@ -207,7 +216,7 @@ func (e *V9Encoder) packet(now time.Time, flows []embed.FlowRecord) ([]byte, int
 
 	binary.BigEndian.PutUint16(buf[0:2], 9)
 	binary.BigEndian.PutUint16(buf[2:4], wire.U16(count+n))
-	binary.BigEndian.PutUint32(buf[4:8], wire.UptimeMS(e.boot, now))
+	binary.BigEndian.PutUint32(buf[4:8], wire.UptimeMS(boot, now))
 	binary.BigEndian.PutUint32(buf[8:12], wire.U32(now.Unix()))
 	binary.BigEndian.PutUint32(buf[12:16], e.pktSeq)
 	binary.BigEndian.PutUint32(buf[16:20], e.sourceID)
@@ -227,7 +236,7 @@ func (e *V9Encoder) packet(now time.Time, flows []embed.FlowRecord) ([]byte, int
 	rec := off + 4
 	for _, f := range flows[:n] {
 		for _, fl := range tmpl {
-			fl.put(buf[rec:rec+int(fl.len)], e, f)
+			fl.put(buf[rec:rec+int(fl.len)], boot, f)
 			rec += int(fl.len)
 		}
 	}

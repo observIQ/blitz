@@ -400,6 +400,15 @@ func (m *MultiOutput) ConsumeFlows(ctx context.Context, recs []embed.FlowRecord)
 	return m.enqueue(ctx, m.flows, multiItem{sig: telemetry.Flows, sc: trace.SpanContextFromContext(ctx), flows: slices.Clone(recs)})
 }
 
+// SetLaunched tells the children that want to know when Blitz was launched.
+func (m *MultiOutput) SetLaunched(t time.Time) {
+	for _, c := range m.children {
+		if out, ok := c.out.(interface{ SetLaunched(time.Time) }); ok {
+			out.SetLaunched(t)
+		}
+	}
+}
+
 // Stop closes every queue and lets the forwarders drain them, using at most
 // half of ctx's remaining time so the children keep budget for their own
 // drain. If that runs out, it cancels in-flight child writes. It then waits
