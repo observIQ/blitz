@@ -41,5 +41,5 @@ func TestEarlierIdentitiesKeepTheirSeededValues(t *testing.T) {
 		require.NoError(t, err)
 		_, _ = h.Write(laterFields.ReplaceAll(b, nil))
 	}
-	assert.Equal(t, "7f342096c0ba65f49390a51116c7ed0b7666583641805d35430eb46dceed408d", hex.EncodeToString(h.Sum(nil)))
+	assert.Equal(t, "3ddce64bfa7c8263638a2d256f4b0e70d244645225f62f71cff039bb8fdd2bcd", hex.EncodeToString(h.Sum(nil)))
 }

@@ -1,6 +1,7 @@
 package datagen
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,19 @@ func TestGenerateDomainIdentity(t *testing.T) {
 		if !strings.HasPrefix(d.DomainSID, "S-1-5-21-") {
 			t.Errorf("DomainSID %q should start with S-1-5-21-", d.DomainSID)
 		}
+		// Every part is an unsigned number of 32 bits.
+		for seed := range int64(1000) {
+			sid := GenerateDomainIdentity(seed, "", fixedNow).DomainSID
+			parts := strings.Split(strings.TrimPrefix(sid, "S-1-5-21-"), "-")
+			if len(parts) != 3 {
+				t.Fatalf("seed %d: DomainSID %q should have 3 parts after S-1-5-21-", seed, sid)
+			}
+			for _, part := range parts {
+				if n, err := strconv.ParseUint(part, 10, 32); err != nil || n < 1_000_000_000 {
+					t.Fatalf("seed %d: DomainSID %q has the part %q", seed, sid, part)
+				}
+			}
+		}
 	})
 
 	t.Run("has sites", func(t *testing.T) {
@@ -75,9 +89,9 @@ func TestGenerateDomainIdentity(t *testing.T) {
 
 	t.Run("CRL distribution point includes full DC chain", func(t *testing.T) {
 		d := GenerateDomainIdentity(42, "contoso.com", fixedNow)
-		want := "DC=contoso,DC=com"
-		if !strings.Contains(d.CA.CRLDistPoint, want) {
-			t.Errorf("CRLDistPoint %q should contain %q", d.CA.CRLDistPoint, want)
+		want := ",CN=CDP,CN=Public Key Services,CN=Services,CN=Configuration,DC=contoso,DC=com"
+		if !strings.HasSuffix(d.CA.CRLDistPoint, want) {
+			t.Errorf("CRLDistPoint %q should end in %q", d.CA.CRLDistPoint, want)
 		}
 	})
 

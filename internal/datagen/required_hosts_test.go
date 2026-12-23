@@ -9,6 +9,7 @@ import (
 // always holds one, deterministically, so the generator never falls back to
 // a synthetic identity. Systems the random draw produced stay unchanged.
 func TestRequiredHostsAlwaysPresent(t *testing.T) {
+	t.Parallel()
 	reqs := []HostRequirement{
 		{OS: OSWindows, Roles: []SystemRole{RoleDC}},
 		{OS: OSMacOS},

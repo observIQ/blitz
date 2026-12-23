@@ -187,8 +187,12 @@ func machineClocks(env *Environment) map[string]*MachineClock {
 func TestEveryMachineIsInTheHierarchy(t *testing.T) {
 	t.Parallel()
 	members, standalone := 0, 0
-	for seed := range int64(50) {
-		env := clockEnvironment(t, sharedSeed(seed), EnvironmentOpts{RequiredHosts: []HostRequirement{{OS: OSESXi}, {OS: OSAIX}}})
+	for seed := range int64(100) {
+		opts := EnvironmentOpts{RequiredHosts: []HostRequirement{{OS: OSESXi}, {OS: OSAIX}}}
+		if seed >= 50 {
+			opts.SystemCount = 2 // too few for a server that is the DC in each of them
+		}
+		env := clockEnvironment(t, sharedSeed(seed), opts)
 		_, err := NewTimeCoordinator(env)
 		require.NoError(t, err)
 
@@ -260,8 +264,12 @@ func TestEachKindOfMachineKeepsTimeItsOwnWay(t *testing.T) {
 		b.drift = max(b.drift, (max(clock.DriftPPB, -clock.DriftPPB)+999)/1000)
 		seen[kind] = b
 	}
-	for seed := range int64(50) {
-		env := clockEnvironment(t, sharedSeed(seed), EnvironmentOpts{RequiredHosts: []HostRequirement{{OS: OSESXi}, {OS: OSAIX}}})
+	for seed := range int64(100) {
+		opts := EnvironmentOpts{RequiredHosts: []HostRequirement{{OS: OSESXi}, {OS: OSAIX}}}
+		if seed >= 50 {
+			opts.SystemCount = 2 // too few for a server that is the DC in each of them
+		}
+		env := clockEnvironment(t, sharedSeed(seed), opts)
 		for _, s := range env.TimeServers {
 			add(fmt.Sprintf("time server of stratum %d", s.Clock.Stratum), s.Hostname, s.Clock)
 		}

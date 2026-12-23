@@ -179,6 +179,22 @@ func TestDecodedEnvironmentKeepsTheSameLocations(t *testing.T) {
 	}
 }
 
+// Processes that share an environment agree on its accounts and certificates.
+func TestDecodedEnvironmentKeepsTheSameSecurity(t *testing.T) {
+	want := generated(t)
+	require.NotNil(t, want.Directory)
+	require.NotEmpty(t, want.ServiceAccounts)
+	require.NotEmpty(t, want.Certificates)
+	got := fromBytes(t, toBytes(t, want))
+	require.NoError(t, datagen.ValidateSecurity(got))
+	assert.Equal(t, want.Directory, got.Directory)
+	assert.Equal(t, want.ServiceAccounts, got.ServiceAccounts)
+	assert.Equal(t, want.Credentials, got.Credentials)
+	assert.Equal(t, want.Certificates, got.Certificates)
+	assert.Equal(t, want.AccessRoles, got.AccessRoles)
+	assert.Equal(t, want.AccessPolicies, got.AccessPolicies)
+}
+
 // Generators look hosts up while a snapshot is taken. Run with -race.
 func TestToProtoWhileHostsAreSelected(t *testing.T) {
 	env := generated(t)
@@ -290,6 +306,10 @@ func TestToProtoRejects(t *testing.T) {
 		"nil site":             {&datagen.Environment{Sites: []*datagen.Site{nil}}, "sites[0] is nil"},
 		"nil rack":             {&datagen.Environment{Sites: []*datagen.Site{{Rooms: []*datagen.Room{{Rows: []*datagen.Row{{Racks: []*datagen.Rack{nil}}}}}}}}, "racks[0] is nil"},
 		"unknown place":        {&datagen.Environment{Systems: []*datagen.SystemIdentity{{Hostname: "web-01", Location: &datagen.PhysicalLocation{Site: "nowhere"}}}}, `"nowhere"`},
+		"nil credential":       {&datagen.Environment{Credentials: []*datagen.Credential{nil}}, "credentials[0] is nil"},
+		"nil computer account": {&datagen.Environment{Directory: &datagen.Directory{ComputerAccounts: []*datagen.ComputerAccount{nil}}}, "computer_accounts[0] is nil"},
+		"credential time":      {&datagen.Environment{Credentials: []*datagen.Credential{{DueAt: year10000}}}, "credentials.due_at"},
+		"account on no system": {&datagen.Environment{ServiceAccounts: []*datagen.ServiceAccount{{Name: "svc-web", Hosts: []string{"nowhere"}}}}, `"nowhere"`},
 		"network device admin": {&datagen.Environment{NetworkSystems: []*datagen.NetworkSystemIdentity{{AdminUserRef: alice}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -312,6 +332,9 @@ func TestFromProtoRejects(t *testing.T) {
 		"impossible clock":  {&environmentv1.Environment{NetworkSystems: []*environmentv1.NetworkSystem{{Hostname: "sw-01", Clock: &environmentv1.MachineClock{Upstream: "nobody"}}}}, `"nobody"`},
 		"nil datacenter":    {&environmentv1.Environment{Sites: []*environmentv1.Site{{Datacenters: []*environmentv1.Datacenter{nil}}}}, "datacenters[0] is nil"},
 		"unknown place":     {&environmentv1.Environment{NetworkSystems: []*environmentv1.NetworkSystem{{Hostname: "sw-01", Location: &environmentv1.PhysicalLocation{Site: "nowhere"}}}}, `"nowhere"`},
+		"nil role":          {&environmentv1.Environment{AccessRoles: []*environmentv1.AccessRole{nil}}, "access_roles[0] is nil"},
+		"credential time":   {&environmentv1.Environment{Credentials: []*environmentv1.Credential{{SetAt: &timestamppb.Timestamp{Nanos: -1}}}}, "credentials.set_at"},
+		"role of nobody":    {&environmentv1.Environment{ObjectStores: []*environmentv1.ObjectStore{{Hostname: "s"}}, AccessRoles: []*environmentv1.AccessRole{{ObjectStore: "s", Members: []string{"nobody"}}}}, `"nobody"`},
 		"unknown admin":     {&environmentv1.Environment{NetworkSystems: []*environmentv1.NetworkSystem{{AdminUsername: "alice"}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {

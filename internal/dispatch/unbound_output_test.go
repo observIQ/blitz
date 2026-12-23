@@ -55,15 +55,16 @@ func namesApplication(t config.GeneratorType) bool {
 // application holds the same fleet, and resolves every entry to the same
 // machine or device, as before generators were bound to applications, and that
 // such entries keep their machines beside application generators too. The
-// digests were recorded from that earlier code.
+// digests are those of that earlier code, with a domain controller in every fleet
+// that has a Windows server, and the software of the CA on the first one only.
 func TestUnboundConfigsKeepTheirHosts(t *testing.T) {
 	want := map[string]string{
-		besideApplications: "f15135fe58aacedb1ebb159e032c47055ca8621c4cf4713928cb3af2288f9251",
-		"servers":          "6e07552d13bd9b8a929123c41fdb82721fa5707baa8c70c3a1ccaca23feb2d50",
-		"any host":         "05c5c2e6b54bb56bda2e459e668820606cb6f117ea556a3498f25895d9870a0c",
-		"os":               "fa2dccceb68f8bba16f05b8bf3b65098cdca8e986922100af571c65db9a50f83",
-		"wel":              "951d512888d603d33775d2677d10ae81972d426422c5391492a794dd5bb2f0bf",
-		"appliances":       "efa1ddd10bbdfb30fa69a58e752aeaba638a166f2ceab30d317ac8c293ec7988",
+		besideApplications: "1fd4d18da7ba72cbbd91ed638f188e2d43472209ed6fa5f85d7cc81192d7de06",
+		"servers":          "60507ad79bed92e92efa83b69898cc8dc87e6edbf3c8727c804612d232f1f460",
+		"any host":         "f06e929c939893da202b454510c4a7494b36a57fcedb64b0001b28d8db7d4156",
+		"os":               "b9a909fe6e4e091e7fbf9e3e492a4e93e49eed006770770fbd66494b0f62d509",
+		"wel":              "875912e3e089815275b9849f93247c41657241eab7a75b11615c03299b2a7e0b",
+		"appliances":       "b767b974a46c63cf8ef0246b81d194693a21c8b55cc8900fc73bf0b303523530",
 	}
 	for name, gens := range unboundConfigs() {
 		t.Run(name, func(t *testing.T) {
