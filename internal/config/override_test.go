@@ -212,6 +212,7 @@ func getTestOverrideFlagsArgs() []string {
 		"--environment-seed-config-network-systems=9",
 		"--environment-seed-config-machine-types=10",
 		"--environment-seed-config-time=11",
+		"--environment-seed-config-physical-locations=12",
 	}
 }
 
@@ -414,6 +415,7 @@ func getTestOverrideEnvs() map[string]string {
 		"BLITZ_ENVIRONMENT_SEED_CONFIG_NETWORK_SYSTEMS":          "19",
 		"BLITZ_ENVIRONMENT_SEED_CONFIG_MACHINE_TYPES":            "20",
 		"BLITZ_ENVIRONMENT_SEED_CONFIG_TIME":                     "21",
+		"BLITZ_ENVIRONMENT_SEED_CONFIG_PHYSICAL_LOCATIONS":       "22",
 	}
 }
 
@@ -950,6 +952,8 @@ func TestOverrideFlags(t *testing.T) {
 			NetworkSystems: i64(9),
 			MachineTypes:   i64(10),
 			Time:           i64(11),
+
+			PhysicalLocations: i64(12),
 		}},
 		Metrics: Metrics{
 			Port: 8080,
@@ -1253,6 +1257,8 @@ func TestOverrideEnvs(t *testing.T) {
 			NetworkSystems: i64(19),
 			MachineTypes:   i64(20),
 			Time:           i64(21),
+
+			PhysicalLocations: i64(22),
 		}},
 		Metrics: Metrics{
 			Port: 9100,

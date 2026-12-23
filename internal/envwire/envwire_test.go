@@ -158,6 +158,27 @@ func TestDecodedEnvironmentKeepsTheSameTime(t *testing.T) {
 	}
 }
 
+// Processes that share an environment agree on where its machines are.
+func TestDecodedEnvironmentKeepsTheSameLocations(t *testing.T) {
+	want := generated(t)
+	require.NotEmpty(t, want.Sites)
+	got := fromBytes(t, toBytes(t, want))
+	sender, err := datagen.NewPhysicalLayout(want)
+	require.NoError(t, err)
+	reader, err := datagen.NewPhysicalLayout(got)
+	require.NoError(t, err)
+	for i, s := range want.Systems {
+		require.NotNil(t, got.Systems[i].Location)
+		w, g := sender.MachinesIn(*s.Location), reader.MachinesIn(*got.Systems[i].Location)
+		require.NotEmpty(t, w)
+		require.Len(t, g, len(w))
+		for j := range w {
+			require.Equal(t, w[j].ID, g[j].ID)
+		}
+		require.Equal(t, sender.PowerFeeds(*s.Location), reader.PowerFeeds(*got.Systems[i].Location))
+	}
+}
+
 // Generators look hosts up while a snapshot is taken. Run with -race.
 func TestToProtoWhileHostsAreSelected(t *testing.T) {
 	env := generated(t)
@@ -266,6 +287,9 @@ func TestToProtoRejects(t *testing.T) {
 		"admin has no name":    {storage([]*datagen.UserIdentity{unnamed}, unnamed), `""`},
 		"nil time server":      {&datagen.Environment{TimeServers: []*datagen.TimeServer{nil}}, "time_servers[0] is nil"},
 		"impossible clock":     {&datagen.Environment{Systems: []*datagen.SystemIdentity{{Hostname: "web-01", Clock: &datagen.MachineClock{Upstream: "nobody"}}}}, `"nobody"`},
+		"nil site":             {&datagen.Environment{Sites: []*datagen.Site{nil}}, "sites[0] is nil"},
+		"nil rack":             {&datagen.Environment{Sites: []*datagen.Site{{Rooms: []*datagen.Room{{Rows: []*datagen.Row{{Racks: []*datagen.Rack{nil}}}}}}}}, "racks[0] is nil"},
+		"unknown place":        {&datagen.Environment{Systems: []*datagen.SystemIdentity{{Hostname: "web-01", Location: &datagen.PhysicalLocation{Site: "nowhere"}}}}, `"nowhere"`},
 		"network device admin": {&datagen.Environment{NetworkSystems: []*datagen.NetworkSystemIdentity{{AdminUserRef: alice}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -286,6 +310,8 @@ func TestFromProtoRejects(t *testing.T) {
 		"nil interface":     {&environmentv1.Environment{Systems: []*environmentv1.System{{Interfaces: []*environmentv1.NetworkInterface{nil}}}}, "interfaces[0] is nil"},
 		"time out of range": {&environmentv1.Environment{Systems: []*environmentv1.System{{Cert: &environmentv1.Certificate{ValidFrom: &timestamppb.Timestamp{Nanos: -1}}}}}, "cert.valid_from"},
 		"impossible clock":  {&environmentv1.Environment{NetworkSystems: []*environmentv1.NetworkSystem{{Hostname: "sw-01", Clock: &environmentv1.MachineClock{Upstream: "nobody"}}}}, `"nobody"`},
+		"nil datacenter":    {&environmentv1.Environment{Sites: []*environmentv1.Site{{Datacenters: []*environmentv1.Datacenter{nil}}}}, "datacenters[0] is nil"},
+		"unknown place":     {&environmentv1.Environment{NetworkSystems: []*environmentv1.NetworkSystem{{Hostname: "sw-01", Location: &environmentv1.PhysicalLocation{Site: "nowhere"}}}}, `"nowhere"`},
 		"unknown admin":     {&environmentv1.Environment{NetworkSystems: []*environmentv1.NetworkSystem{{AdminUsername: "alice"}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {
