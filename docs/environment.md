@@ -45,6 +45,7 @@ environment:
     time: 110           # NTP servers and every machine's clock
     physical_locations: 111 # the rack or other place every machine is in
     security: 112       # accounts, credentials, certificates and access rights
+    relationships: 113  # what depends on, talks to, replicates to and backs up to what
 
   # How many of each identity type to generate. A zero (omitted) count uses the
   # datagen default shown below.
@@ -351,6 +352,85 @@ agree on all of it.
 > Generators do not use these identities yet.
 
 In Go, see [Security identities](datagen.md#security-identities).
+
+## Relationships
+
+The environment knows how its machines relate. A relationship leads from one
+machine, or software on it, to another:
+
+| Type | Meaning |
+|------|---------|
+| `depends_on` | The first needs the second to work. |
+| `talks_to` | The first, as the client, opens connections to the second. |
+| `replicates_to` | The second keeps a copy of the first's data. |
+| `backs_up_to` | The second stores the backups of the first. |
+
+Only `depends_on` passes a failure on. Each one is about a requirement, such as
+the database of a program. A requirement can have several targets, and says how
+many of them have to work. When too few do, the machine or program with the
+requirement is either `down`, and what depends on it loses it too, or `degraded`,
+and still serves the others.
+
+| Who | Needs | Enough | Otherwise |
+|-----|-------|--------|-----------|
+| Every host except domain controllers | A domain controller, for DNS and sign-in | One of two | Degraded |
+| Exchange | A domain controller | One of two | Down |
+| IIS, .NET and SharePoint | SQL Server | The primary or its standby | Down |
+| Node.js | PostgreSQL or MySQL | The primary or its standby | Down |
+| Java | PostgreSQL, MySQL or Oracle Database, or Db2 for IBM Java | The primary or its standby | Down |
+| Node.js and Java | Redis | The primary or its standby | Degraded |
+| nginx and Apache | A Node.js or Java program | One of up to two | Down |
+| Each server pool of a load balancer | The web servers of one kind and tier | One | Degraded |
+| Databases, and ESXi, Xen and OpenStack hosts | The storage array with their data | That one | Down |
+| Node.js and Java programs with an object store account | The object store | That one | Degraded |
+| Hosts | The switch at the top of their rack, or else a core switch. For workstations, an access switch. | That one, since a host has one network interface | Down |
+| Appliances, mainframes and other switches | A core switch | One of two | Down |
+| Hyperconverged nodes | The other nodes of the cluster | All but the number that [the type of the cluster](environment-schema.md#types-of-hyperconverged-clusters) can lose | Down, or degraded with vSAN |
+| Edge gateways | A VPN gateway | One of two | Down |
+
+Programs and their databases are in the same tier. A program uses a database on
+its own host if there is one, and all SharePoint hosts of a tier share theirs. A
+standby has the same product, tier, processor architecture and operating system
+as its primary, and its data is on another array if there is one. HPE 3PAR arrays
+also replicate in pairs. Domain controllers, production servers and all database
+servers back up to a backup appliance or an HPE StoreOnce, over SMB from Windows
+and NFS from the others.
+
+How many nodes a hyperconverged cluster can lose is what its vendor documents for a cluster
+of that type and size with the default settings. The clusters that Blitz generates run
+HyperFlex. One of three or four nodes goes on without one of them, and a larger one without
+two. If it loses more, it shuts down. A vSAN cluster that loses more has some objects that
+nobody can reach, but its hosts go on, so they are degraded.
+
+A relationship that takes a conversation has its protocol and port, which is the
+one the product uses by default or in its documentation. When two programs of a
+machine have the same one, the second listens on another: Apache on 8443 beside
+nginx, and Java on 8081 beside Node.js.
+
+A fleet without a database, a domain controller or a switch has no relationship
+that would need one. Some things are not covered:
+
+- **Power.** [Physical locations](#physical-locations) tell which feeds supply a
+  rack. A machine loses power only when all of its rack's feeds do.
+- **The four `ntp` servers.** They are not machines of the fleet, so no
+  relationship leads to them.
+- **The certificate authority.** Windows hosts talk to it, but nothing stops when
+  it does.
+- **What runs in a mainframe or a virtual machine**, and routing between network
+  devices.
+- **Ports between hyperconverged nodes**, so those nodes have no conversations
+  with each other.
+- **Which side connects when SQL Server replicates**, so that replication has no
+  conversation.
+
+The `relationships` seed decides who uses what where there is a choice. A machine
+added to the fleet changes only the choices that now fall on it. Instances that
+share an environment agree on all relationships.
+
+> Generators do not use the relationships yet.
+
+In Go, a `datagen.RelationshipGraph` answers who relates to whom and what a
+failure affects. See [Machine relationships](datagen.md#machine-relationships).
 
 ## Projected resource attributes
 

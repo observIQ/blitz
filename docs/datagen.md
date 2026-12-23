@@ -19,6 +19,7 @@ DomainIdentity (1 per run)
 ├── Directory (OUs, domain controllers, computer accounts)
 ├── ServiceAccount[], Credential[], ServerCertificate[]
 ├── AccessRole[], AccessPolicy[] (object store administration and vaults)
+├── Relationship[] (which machines depend on, talk to, replicate to and back up to which)
 └── SystemIdentity[] (machines in the domain)
     ├── CertInfo (TLS cert issued by domain CA)
     ├── ServiceIdentity[] (services running on this system)
@@ -51,9 +52,9 @@ environment:
     systems: 99999               # per-type overrides (optional)
     users: 88888
     # groups, services, applications, networks, domains, storage_systems,
-    # network_systems, machine_types, time, physical_locations, and security fall
-    # back to shared when omitted or set to -1; setting any of them to 0 or a
-    # positive int gives that type its own deterministic seed.
+    # network_systems, machine_types, time, physical_locations, security, and
+    # relationships fall back to shared when omitted or set to -1; setting any of
+    # them to 0 or a positive int gives that type its own deterministic seed.
 ```
 
 Each key also has a CLI flag and an environment variable named after its YAML
@@ -400,7 +401,7 @@ random stream, so the count of one never changes another.
 |------|------|--------|--------------------|
 | `ObjectStoreIdentity` | `object_store.go` | IBM Cloud Object Storage (Slicestor 2212A) | Twelve storage nodes behind one S3 endpoint. No serial number, since IBM does not publish its form. |
 | `BackupApplianceIdentity` | `backup_appliance.go` | Quantum DXi4800, DXi9000, DXi T10 | Backup protocols and a high data reduction ratio. The raw capacity is 0 on the DXi4800 and DXi9000, where Quantum publishes only the usable one. HPE StoreOnce stays with the storage arrays. |
-| `HCINodeIdentity` | `hci.go` | Cisco HyperFlex HX220c and HX240c M5 | Nodes with the same `ClusterName` form a cluster of up to 32, with the same hardware and software, on a hypervisor release that the software supports. |
+| `HCINodeIdentity` | `hci.go` | Cisco HyperFlex HX220c and HX240c M5 | Nodes with the same `ClusterName` form a cluster of 3 to 32, with the same hardware and software, on a hypervisor release that the software supports. |
 | `MainframeIdentity` | `mainframe.go` | IBM z15, z16 | Processors by type, and partitions that each run z/OS or z/VM. |
 | `EdgeGatewayIdentity` | `edge_gateway.go` | Cisco IR1101 | The protocols it speaks to field devices, and its uplink. |
 
@@ -458,7 +459,9 @@ for _, m := range env.Machines() {
 A new kind of machine needs a line in `Machines()`. It also needs a `Clock` and a
 `Location` field, a case in `Machine.clock()` and `Machine.location()`, and a
 place in `assignLocations`. A new model of an existing kind needs its height in
-`modelMounts` (`rack_units.go`). A test fails until it has one.
+`modelMounts` (`rack_units.go`). A test fails until it has one. Decide too what
+the kind [relates to](#machine-relationships). `network` connects it to a switch
+without further work.
 
 ## Machine clocks
 
@@ -535,7 +538,7 @@ the hosts and devices added for the configured generators.
 
 ## Security identities
 
-The last stage of `GenerateEnvironment` gives the environment its `Directory`,
+Near its end, `GenerateEnvironment` gives the environment its `Directory`,
 `ServiceAccounts`, `Credentials`, `Certificates`, `AccessRoles` and
 `AccessPolicies`. [environment.md](environment.md#security-identities) describes
 what they hold. They are plain lists that refer to the other identities by name:
@@ -578,3 +581,75 @@ others, except that the accounts of its tier list it too.
 Never add a field for a secret value, a simulated one included. Snapshots of the
 environment reach other processes, and a value that looks like a leaked secret
 sets off scanners.
+
+## Machine relationships
+
+The last stage of `GenerateEnvironment` fills `Relationships`.
+[environment.md](environment.md#relationships) describes what they are. The list
+holds only the ones that were drawn. Do not read it directly:
+`NewRelationshipGraph` adds the ones that the environment tells in another way.
+
+| Drawn, in `Environment.Relationships` | Derived by the graph, from |
+|---------------------------------------|----------------------------|
+| Programs to databases, caches and other programs | Object store use, from `ServiceAccounts` and `AccessPolicies` |
+| Load balancers to web servers, users to either | Domain controller replication, from `Directory` |
+| Hosts to domain controllers | DNS, Kerberos, LDAP and SMB to the domain controller in use, from those |
+| Database and array replication, and which array holds what | Hyperconverged clusters, from `ClusterName` |
+| Backups | Time synchronization, from `Clock.Upstream`, and certificate enrollment, from `CAHost` |
+| Core and access switches, and VPN gateways | Top-of-rack switches, from `Location` |
+| | A `TalksTo` for every other relationship with a protocol, except to a standby |
+
+```go
+graph, err := datagen.NewRelationshipGraph(env)
+if err != nil {
+    return err
+}
+for r := range graph.From("system/thor-web-01", datagen.DependsOn) {
+    fmt.Println(r.From.Software, r.Requirement, r.To.MachineID) // "Node.js database system/odin-db-02"
+}
+for _, impact := range graph.Affected(datagen.Endpoint{MachineID: "storage_system/HPE-B9E1CE56E9"}) {
+    fmt.Println(impact.On, impact.Requirement, impact.Effect)
+}
+```
+
+A graph does not change, and any number of goroutines can use it. Build it once
+and keep it: on 1,000 hosts that takes tens of milliseconds, while a lookup takes
+well under a microsecond and `Affected` a few microseconds for most machines.
+
+- **Direction.** `From` lists what a machine depends on or talks to, and `To`
+  what depends on it or talks to it. In a `TalksTo`, `From` is always the client.
+  In the others, `OpenedByTarget` tells when the target connects to the source,
+  as a PostgreSQL standby does to its primary.
+- **Traffic.** `TalksTo` is complete, so a consumer of conversations needs no
+  other type. Both ends can be on one machine, and then nothing crosses the
+  network. A standby gets no traffic from those that would fall back on it. When
+  the target in use fails, take the `DependsOn` with `Standby` from the same
+  `From` and `Requirement`.
+- **Alternatives.** `DependsOn` relationships with the same `From` and
+  `Requirement` are alternatives, and `Needed` of them have to work. Different
+  requirements must each be met. Do not follow single relationships to find out
+  what fails. Use `Affected`, which counts.
+- **Failures.** `Affected` takes everything that has failed at once, so it knows
+  when both of a pair are gone. It returns every requirement that is unmet as a
+  result, including those of machines further along. A failed machine takes its
+  software along. Failed software leaves the machine working.
+- **Circles.** Two machines can depend on each other, as can hyperconverged
+  nodes. Domain controllers replicate both ways. `Affected` handles circles. A
+  walk of your own needs to remember where it was.
+- **Power.** A power feed is not a machine. Get the machines from
+  `PhysicalLayout`, leave out those whose rack has another working feed, and pass
+  the rest to `Affected`.
+
+`NewRelationshipGraph` fails when a relationship names a machine or software that
+is not there, or has a machine without a clock ask for the time over NTP. It also
+fails on a hyperconverged cluster that is larger than
+[its type](environment-schema.md#types-of-hyperconverged-clusters) allows or of a type
+that Blitz does not know. A
+generated or decoded environment always passes. It keeps a type it does not know,
+so a later build can add one.
+
+To add a relationship, first check whether the environment already implies it. If
+so, derive it in `relationship_graph.go`. Otherwise draw it in
+`relationship_assign.go` with `choose`, which keeps the other choices when a
+machine is added. Give it a port only from the vendor's documentation or the IANA
+registry.

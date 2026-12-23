@@ -52,16 +52,25 @@ a writer always sets it. A reader follows two rules:
 - **References are names.** `username` refers to a `User`, `sid` to a `User`,
   `Group` or `ComputerAccount`, `subnet_id` to a `Network`, `system_ref` to a `System` by hostname,
   a clock's `upstream` to a `TimeServer` or `System` by hostname, and a
-  `location` to the `Site` and what is in it. The security messages refer to users by
+  `location` to the `Site` and what is in it, and a relationship's `machine_id`
+  to a machine of any kind by kind and name. The security messages refer to users by
   `username`. The field's comment says which.
   Blitz refuses to encode or decode an `admin_username` that names no user in the
   message, a clock whose `upstream` has no clock or whose `stratum` is not one
   more than its upstream's, a `location` in a place that is not in `sites`, that
-  does not fit in its rack or that another machine fills, or an account,
-  credential, certificate, role or vault that refers to something missing.
+  does not fit in its rack or that another machine fills, an account,
+  credential, certificate, role or vault that refers to something missing, or a
+  relationship with a machine or software that is not there.
+  It also refuses more than 100 top-of-rack switches in one rack, and a hyperconverged
+  cluster that [its type](#types-of-hyperconverged-clusters) does not allow.
+- **`relationships` is not the whole graph.** It lists only what no other field
+  tells. Domain controller replication, for example, follows from `directory`.
+  In Go, `datagen.NewRelationshipGraph` adds the rest.
+  [environment.md](environment.md#relationships) tells which are which.
 - **Vocabularies are open.** Values such as `role`, `arch` and `vendor` are
   strings, not enums, so a new operating system or vendor is not a schema
-  change. Expect values you do not know.
+  change. Expect values you do not know. Only the type of a hyperconverged cluster has
+  to be one that Blitz knows.
 - **Empty and missing lists are the same.** Both read back as `nil` in Go. A
   message that is not set does differ from an empty one: a network device
   without `firewall` has no firewall.
@@ -75,9 +84,47 @@ With a fixed seed and a fixed `EnvironmentOpts.Now`, so does a regenerated one.
 Protobuf does not promise the same bytes across library versions or languages,
 so compare decoded messages, not bytes, between processes.
 
-A default environment is about 92 KB. One with 1,000 systems and 5,000 users is
-about 4.5 MB. Check that against the message size limit of the transport: by
+A default environment is about 104 KB. One with 1,000 systems and 5,000 users is
+about 5.5 MB. Check that against the message size limit of the transport: by
 default 1 MB for NATS and 4 MB for a gRPC receiver.
+
+## Types of hyperconverged clusters
+
+The `hci_nodes` with one `cluster_name` form a cluster. Its software, the `os` of the
+nodes, and their `hypervisor` together are its type, which decides how many nodes it can
+have and how many of them it can lose. The versions of the two do not matter. Write the
+values as they are here:
+
+| `os.vendor` | `os.family` | `hypervisor.type` | Most nodes | Source |
+|-------------|-------------|-------------------|------------|--------|
+| `Cisco` | `HX Data Platform` | `esxi` | 32, without compute-only nodes | [HX Data Platform 5.5](https://www.cisco.com/c/en/us/td/docs/hyperconverged_systems/HyperFlex_HX_DataPlatformSoftware/release-guidelines-and-support-timeline/b-recommended-hx-data-platform-sw-releases/m-software-requirements-5-5.html) |
+| `Nutanix` | `AOS` | `nutanix-ahv` | 32 | [AOS 6.8](https://www.nutanixbible.com/5a-book-of-ahv-architecture.html) |
+| `Nutanix` | `AOS` | `esxi` | 48 | [AOS 6.8](https://www.nutanixbible.com/6a-book-of-vsphere-architecture.html) |
+| `VMware` | `vSAN` | `esxi` | 64 | [vSAN 9.1](https://www.vmware.com/docs/vmw-vsan-design-large-vs-small) |
+
+The vendors document how many nodes a cluster can lose and still serve its data. Where the
+administrator can choose, this is the default. A cluster of one node can lose none:
+
+| Type | Two nodes | Three or four | Five or more | With more lost | Source |
+|------|-----------|---------------|--------------|----------------|--------|
+| HyperFlex | 1 | 1 | 2 | The cluster shuts down | [Administration guide 6.0](https://www.cisco.com/c/en/us/td/docs/hyperconverged_systems/HyperFlex_HX_DataPlatformSoftware/AdminGuide/6-0/b-hxdp-admin-guide-6-0/m_hxcluster_overview.html), [shutdown](https://www.cisco.com/c/en/us/support/docs/hyperconverged-infrastructure/hyperflex-hx-data-platform/214512-handy-hyperflex-tidbits-you-would-want-t.html), [two nodes](https://www.cisco.com/c/en/us/products/collateral/hyperconverged-infrastructure/hyperflex-hx-series/whitepaper-c11-741999.html) |
+| Nutanix, with either hypervisor | 1 | 1 | 1 | The cluster is down, which has no source | [Default](https://portal.nutanix.com/page/documents/details?targetId=Prism-Central-Guide-vpc_2024_3_1:mul-create-cluster-pc-t.html), [sizes](https://portal.nutanix.com/page/documents/details?targetId=Web-Console-Guide-Prism-v7_6%3Awc-1nor1d-cft-c.html) |
+| vSAN | 1 | 1 | 1 | Some objects are inaccessible, and the nodes are degraded | [Default policies](https://techdocs.broadcom.com/us/en/vmware-cis/vsan/vsan/8-0/vsan-administration/using-vsan-policies/about-the-vsan-default-storage-policy.html), [vSAN FAQ](https://www.vmware.com/docs/vmw-vsan-faqs) |
+
+- **Two nodes** need a witness outside of the cluster with all three vendors. The
+  environment does not have it, and Blitz takes it as there.
+- **HyperFlex** has this with the replication factor 3, which Cisco recommends for
+  production, and its default access policy, lenient.
+- **vSAN** has two documented defaults for the Express Storage Architecture: one failure,
+  and two from six hosts on. The environment does not say which one a cluster has, so
+  Blitz takes the lower one, which is also the default of the Original Storage Architecture.
+
+Blitz refuses to encode or decode an environment with a cluster of another type
+or of none, with nodes of different types in one cluster, or with more nodes than the
+type allows. That holds for a document written by hand as well as for one from Blitz.
+
+To add a type, add it to `hciClusterRules` in `internal/datagen/hci.go` with its sources,
+and to these tables. A Blitz without it refuses environments that have such a cluster.
 
 ## Generators and their machines
 

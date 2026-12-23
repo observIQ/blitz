@@ -301,6 +301,7 @@ deterministic only within the same Blitz version, see the
 | `environment.seed_config.time` | `--environment-seed-config-time` | `BLITZ_ENVIRONMENT_SEED_CONFIG_TIME` | unset | Seed for the NTP servers and every machine's clock |
 | `environment.seed_config.physical_locations` | `--environment-seed-config-physical-locations` | `BLITZ_ENVIRONMENT_SEED_CONFIG_PHYSICAL_LOCATIONS` | unset | Seed for the rack or other place every machine is in |
 | `environment.seed_config.security` | `--environment-seed-config-security` | `BLITZ_ENVIRONMENT_SEED_CONFIG_SECURITY` | unset | Seed for accounts, credentials, certificates and access rights |
+| `environment.seed_config.relationships` | `--environment-seed-config-relationships` | `BLITZ_ENVIRONMENT_SEED_CONFIG_RELATIONSHIPS` | unset | Seed for which machines depend on, talk to, replicate to and back up to which |
 
 ### Run Configuration
 
