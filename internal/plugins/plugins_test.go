@@ -157,6 +157,49 @@ func TestLaunchReportsEveryFailureAndStopsTheRest(t *testing.T) {
 	require.Equal(t, 1, logs.FilterMessage("plugin stopped").FilterField(zap.String("plugin", "acme")).Len())
 }
 
+// TestLaunchReportsAllConflictsTheSameWayEveryTime launches real plugins, which
+// answer in any order.
+func TestLaunchReportsAllConflictsTheSameWayEveryTime(t *testing.T) {
+	const host = "naming.hostname"
+	entries := []config.Plugin{
+		entry(t, "tie-a", plugintest.Plugin{Description: provider("tie-a", claim(host, override, 4))}),
+		entry(t, "old", plugintest.Plugin{Description: effector("old", 7, 8)}),
+		entry(t, "tie-b", plugintest.Plugin{Description: provider("tie-b", claim(host, override, 4))}),
+		entry(t, "copy", plugintest.Plugin{Description: provider("tie-a", claim("seed.dogs", override, 0))}),
+		entry(t, "none", plugintest.Plugin{Description: effector("none")}),
+	}
+	entries[4].Datagen = []string{"seed.users"}
+	want := strings.Join([]string{
+		`plugins[1] "old": plugin "old" (` + entries[1].Path + `): the plugin supports interface versions 7, 8 and this Blitz supports interface version 1: use a newer Blitz`,
+		`plugins[3] "copy": the program calls itself "tie-a". Use that as the name, and path if its file is called otherwise`,
+		`plugins[3] "copy": Blitz has no surface "seed.dogs"`,
+		`plugins[4] "none": datagen: lists "seed.users", but the plugin does not offer to override it. It offers none`,
+		`surface "naming.hostname": plugins "tie-a" and "tie-b" both override it with priority 4. List the surface under datagen: of one of them, or give them different priorities`,
+	}, "\n")
+	for range 5 {
+		core, logs := observer.New(zap.InfoLevel)
+		set, err := Launch(t.Context(), entries, Options{Logger: zap.New(core)})
+		require.EqualError(t, err, want)
+		require.Nil(t, set)
+		for _, name := range []string{"tie-a", "tie-b", "none"} {
+			require.NotZero(t, logs.FilterMessage("plugin stopped").FilterField(zap.String("plugin", name)).Len(), name)
+		}
+		require.Zero(t, logs.FilterMessage("plugin loaded").Len())
+	}
+}
+
+func TestLaunchResolvesSurfaces(t *testing.T) {
+	a := entry(t, "a", plugintest.Plugin{Description: provider("a", claim("naming.hostname", override, 1), claim("value.department", add, 0))})
+	b := entry(t, "b", plugintest.Plugin{Description: provider("b", claim("naming.hostname", override, 1))})
+	b.Datagen = []string{"naming.hostname"}
+	set := launch(t, Options{}, a, b)
+	plugins := set.Plugins()
+	require.Equal(t, []Surface{
+		{Name: "naming.hostname", Override: plugins[1], Assigned: true},
+		{Name: "value.department", Add: []*Plugin{plugins[0]}},
+	}, set.Surfaces())
+}
+
 func TestLaunchEndsWithItsContext(t *testing.T) {
 	journal := filepath.Join(t.TempDir(), "journal")
 	ctx, cancel := context.WithCancel(t.Context())

@@ -344,3 +344,11 @@ func TestEnvironmentConfig_Traffic(t *testing.T) {
 		require.Equal(t, off.Systems[i].Hostname, on.Systems[i].Hostname)
 	}
 }
+
+func TestSeedKeys(t *testing.T) {
+	require.Equal(t, []string{
+		"shared", "systems", "users", "groups", "services", "applications", "networks", "domains",
+		"storage_systems", "network_systems", "machine_types", "time", "physical_locations", "security", "relationships",
+		"change_events", "hardware", "failures", "traffic",
+	}, SeedKeys())
+}

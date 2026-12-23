@@ -196,6 +196,26 @@ func TestRunStopsWhenAPluginFails(t *testing.T) {
 	})
 }
 
+// TestRunChecksAssignments covers the priority: and datagen: keys on their way from
+// the file to the check.
+func TestRunChecksAssignments(t *testing.T) {
+	provider := func() *pluginv1.DescribeResponse {
+		return &pluginv1.DescribeResponse{
+			Name: "acme", InterfaceVersions: []uint32{1},
+			DatagenProvider: &pluginv1.DatagenProviderCapability{Claims: []*pluginv1.SurfaceClaim{
+				{Surface: "naming.hostname", Mode: pluginv1.ContributionMode_CONTRIBUTION_MODE_OVERRIDE},
+			}},
+		}
+	}
+	good := pluginRun{plugin: plugintest.Plugin{Description: provider()}, entry: "    priority: 3\n    datagen: [naming.hostname]"}
+	require.NoError(t, good.start(t))
+
+	bad := pluginRun{plugin: plugintest.Plugin{Description: provider()}, entry: "    datagen: [seed.users]"}
+	require.EqualError(t, bad.start(t), `start plugins: plugins[0] "acme": datagen: lists "seed.users", `+
+		`but the plugin does not offer to override it. It offers "naming.hostname"`)
+	require.Equal(t, []string{"describe"}, plugintest.Journal(t, bad.journal))
+}
+
 // TestRunStopsPluginsWhenAnotherStepFails pins that a plugin does not outlive a
 // start that fails for another reason: here an output for another signal.
 func TestRunStopsPluginsWhenAnotherStepFails(t *testing.T) {
