@@ -34,8 +34,8 @@ stops, it stops the plugins last.
 **What works so far:** Blitz starts and stops plugins, which is all that plugins with
 the Effector capability need. It does not yet exchange telemetry with plugins, or let
 them change the simulated environment. For a plugin that has such a capability, Blitz
-logs a warning that this part of it does nothing. `priority` and `datagen` have no
-effect until then.
+logs a warning that this part of it does nothing. `priority` and `datagen` are
+checked, but change nothing until then.
 
 A Blitz that is [embedded](embed.md) in another program does not run plugins. It
 refuses a configuration that lists any.
@@ -80,6 +80,32 @@ what a plugin does.
 - **Settings in `config` are not logged** by Blitz. A plugin gets them over a private
   connection and not as arguments or environment variables. What the plugin itself
   prints does go to Blitz's log.
+
+## When plugins compete
+
+A plugin can offer to override a part of the simulated environment, a *surface* such
+as `naming.hostname`. Only one plugin can override a surface. Blitz decides like this:
+
+1. The plugin that lists the surface under `datagen` overrides it.
+2. Otherwise, the plugin with the highest priority does. That is the `priority` of its
+   entry, or without one, the priority that the plugin gives itself.
+3. If two plugins share the highest priority, Blitz does not start.
+
+For example, this settles a tie between two plugins that both offer host names:
+
+```yaml
+plugins:
+  - name: hospital-names
+    datagen: [naming.hostname]
+  - name: factory-names
+```
+
+Any number of plugins can add to a surface without replacing what is there.
+
+Blitz does not start either if a surface is listed under `datagen` of two plugins, or
+of a plugin that does not offer to override it, or if an entry has a `priority` and its
+plugin overrides nothing. The error lists all such problems at once, with the plugins
+and surfaces they are about.
 
 ## Settings
 

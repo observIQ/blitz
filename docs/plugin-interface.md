@@ -38,10 +38,15 @@ even if it ignores the environment. A capability without settings is declared by
 setting its empty message. In Python that takes
 `response.effector.SetInParent()`.
 
-These declarations are errors that stop Blitz at startup: no capability at all,
-an empty list where the table asks for something, a type URL in another form than
-[Records](#records) describes, a contribution mode that is not set or not known,
-and a surface that Blitz does not have.
+These declarations are errors that stop Blitz at startup:
+
+- a `name` that differs from the one in the user's configuration
+- no capability at all, or an empty list where the table asks for something
+- a type URL in another form than [Records](#records) describes, or a translation of
+  a type into itself
+- a [surface](#contributing-to-the-environment) that Blitz does not have, or one
+  that is there twice with the same mode
+- a contribution mode that is not set, not known, or not possible for the surface
 
 ## Starting a plugin
 

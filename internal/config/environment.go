@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/observiq/blitz/internal/datagen"
@@ -201,6 +203,16 @@ func (c EnvironmentChangeEvents) validate(used bool) error {
 		return errors.New("environment change_events period is set but neither change_events nor failures are enabled")
 	}
 	return nil
+}
+
+// SeedKeys returns the keys of environment.seed_config.
+func SeedKeys() []string {
+	t := reflect.TypeFor[EnvironmentSeedConfig]()
+	keys := make([]string, t.NumField())
+	for i := range keys {
+		keys[i], _, _ = strings.Cut(t.Field(i).Tag.Get("mapstructure"), ",")
+	}
+	return keys
 }
 
 // ResolveShared replaces a shared seed that is omitted or negative with a random

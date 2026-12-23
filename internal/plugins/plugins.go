@@ -54,13 +54,15 @@ type Plugin struct {
 
 // Set is the plugins of a run, in the order of the configuration.
 type Set struct {
-	host    *pluginhost.Host // nil without plugins
-	plugins []*Plugin
+	host     *pluginhost.Host // nil without plugins
+	plugins  []*Plugin
+	surfaces []Surface
 }
 
 // Launch finds and starts the plugins of a validated configuration and has each
 // one describe itself. It returns once all of them have answered. When it fails,
-// nothing keeps running, and the error covers every plugin that has a problem.
+// nothing keeps running, and the error covers every plugin that has a problem and
+// every conflict between plugins. The same problems always give the same text.
 //
 // Between Launch and Run, the caller collects contributions to the environment.
 func Launch(ctx context.Context, entries []config.Plugin, opts Options) (*Set, error) {
@@ -105,7 +107,18 @@ func Launch(ctx context.Context, entries []config.Plugin, opts Options) (*Set, e
 		}
 		return nil
 	})
-	if err != nil {
+	// The surfaces are settled even after a failure, so that the user sees all
+	// problems at once.
+	candidates := make([]candidate, len(entries))
+	for i, p := range s.plugins {
+		candidates[i] = candidate{config: entries[i], plugin: p}
+		if p != nil {
+			candidates[i].desc = p.Description()
+		}
+	}
+	surfaces, conflicts := resolve(candidates)
+	s.surfaces = surfaces
+	if err = errors.Join(err, conflicts); err != nil {
 		// Errors of this Stop would only hide why the launch failed.
 		_ = host.Stop(context.WithoutCancel(ctx))
 		return nil, err
@@ -139,6 +152,10 @@ func each(entries []config.Plugin, do func(i int) error) error {
 	wg.Wait()
 	return errors.Join(errs...)
 }
+
+// Surfaces returns who contributes to which surface of the simulated environment,
+// sorted by name. Surfaces that no plugin claims are not there.
+func (s *Set) Surfaces() []Surface { return s.surfaces }
 
 // Plugins returns the plugins in the order of the configuration.
 func (s *Set) Plugins() []*Plugin { return s.plugins }

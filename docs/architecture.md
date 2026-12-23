@@ -328,7 +328,9 @@ The workermanager package provides a robust worker management system for handlin
 
 Loads the [plugins](plugins.md) that the configuration lists. It finds their programs,
 refuses those that another user could have put there, agrees on an interface version,
-and gives each plugin its seed and settings. `internal/pluginhost` runs the processes.
+and gives each plugin its seed and settings. It also decides which plugin contributes
+to which part of the simulated environment, and refuses plugins that conflict.
+`internal/pluginhost` runs the processes.
 `cmd/blitz` launches plugins before it builds the environment, starts them right
 before the generators, and stops them after the outputs.
 
