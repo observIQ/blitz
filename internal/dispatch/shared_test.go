@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -35,6 +36,9 @@ func allGenerators() []config.Generator {
 	for _, os := range []string{"linux", "windows", "macos", "esxi", "xen-dom0", "nutanix-ahv", "openstack-kvm", "aix", "solaris", "freebsd", "openbsd"} {
 		gens = append(gens, config.Generator{Type: config.GeneratorTypeHostMetrics, HostMetrics: config.HostMetricsGeneratorConfig{OS: os}})
 	}
+	for _, products := range [][]string{{"asm"}, {"nginx-plus"}, {"f5os"}} {
+		gens = append(gens, config.Generator{Type: config.GeneratorTypeF5, F5: config.F5GeneratorConfig{EnabledProducts: products}})
+	}
 	for _, vendor := range []string{"cisco", "arista", "juniper", "f5", "palo-alto", "fortinet"} {
 		gens = append(gens, config.Generator{Type: config.GeneratorTypeFlow, Flow: config.FlowGeneratorConfig{ExporterVendor: vendor}})
 	}
@@ -49,7 +53,96 @@ func TestSharedEnvironmentSuitsAnyInstance(t *testing.T) {
 		envCfg := config.EnvironmentConfig{SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Counts: config.EnvironmentCounts{Systems: 1, NetworkSystems: 1}}
 		env, err := buildSharedEnvironment(zap.NewNop(), envCfg, []config.Generator{{Type: config.GeneratorTypeJSON}})
 		require.NoError(t, err)
-		require.NoError(t, checkEnvironment(env, allGenerators()))
+		gens := allGenerators()
+		require.NoError(t, BindGenerators(env, gens))
+		ordinals := map[config.GeneratorType]int{}
+		for _, g := range gens {
+			if g.DescribesHost() {
+				host := hostIdentity(env, g, ordinals[g.Type])
+				require.NotNil(t, host)
+				if app := g.Application(); app != "" {
+					require.True(t, runsApp(host, app), "seed %d: %s describes %s, which does not run %s", seed, g.Type, host.Hostname, app)
+				}
+			}
+			ordinals[g.Type]++
+		}
+	}
+}
+
+// sharedWith returns the environment another instance gets from a provider
+// that runs only a json generator on a fleet of one system.
+func sharedWith(t *testing.T, seed int64) *datagen.Environment {
+	t.Helper()
+	env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{
+		SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Counts: config.EnvironmentCounts{Systems: 1},
+	}, []config.Generator{{Type: config.GeneratorTypeJSON}})
+	require.NoError(t, err)
+	return overTheWire(t, env)
+}
+
+// TestPlacementInASharedEnvironment pins that an instance other than the
+// provider can place the generators of one application with those of its host,
+// and that a group no single shared host suits stops it from starting.
+func TestPlacementInASharedEnvironment(t *testing.T) {
+	for seed := range int64(200) {
+		for _, app := range []config.GeneratorType{
+			config.GeneratorTypeNginx, config.GeneratorTypeApache, config.GeneratorTypeApacheCombined,
+			config.GeneratorTypeApacheError, config.GeneratorTypePostgres, config.GeneratorTypeF5,
+		} {
+			env := sharedWith(t, seed)
+			gens := []config.Generator{
+				{Type: config.GeneratorTypeHostMetrics},
+				{Type: app, Machine: "m"},
+				{Type: config.GeneratorTypeHostMetrics, Machine: "m"},
+				{Type: config.GeneratorTypeJSON, Machine: "m"},
+				{Type: config.GeneratorTypeKubernetes, Machine: "m"},
+			}
+			require.NoError(t, BindGenerators(env, gens), "seed %d: %s", seed, app)
+			host := hostIdentity(env, gens[1], 0)
+			require.Same(t, host, hostIdentity(env, gens[2], 1))
+			require.Same(t, host, hostIdentity(env, gens[3], 0))
+			require.Same(t, host, hostIdentity(env, gens[4], 0))
+		}
+	}
+
+	// Few seeds lack such hosts by chance, so check what is asked for too.
+	others := otherGenerators()
+	placements, err := config.Placements(others)
+	require.NoError(t, err)
+	for _, app := range []string{datagen.AppNginx, datagen.AppApacheHTTPServer, datagen.AppPostgreSQL} {
+		require.Contains(t, RequiredHosts(others, placements), datagen.HostRequirement{
+			OS: datagen.OSLinux, Roles: []datagen.SystemRole{datagen.RoleServer}, Apps: true, Applications: []string{app},
+		})
+	}
+
+	dc := config.Generator{Type: config.GeneratorTypeWel, Wel: config.WelGeneratorConfig{Role: "dc"}}
+	first, second := dc, dc
+	first.Machine, second.Machine = "dc1", "dc2"
+	gens := []config.Generator{first, second}
+	require.ErrorContains(t, BindGenerators(sharedWith(t, 1), gens), `machine "dc2"`)
+
+	// The provider's own placements always fit.
+	env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{Counts: config.EnvironmentCounts{Systems: 1}}, gens)
+	require.NoError(t, err)
+	require.NoError(t, BindGenerators(env, gens))
+	_, err = buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{}, append(gens, config.Generator{Type: config.GeneratorTypeNop, Machine: "x"}))
+	require.ErrorContains(t, err, "does not describe a host")
+}
+
+// TestPlacementsLeaveScarceHosts pins that a placement any host suits does not
+// take the only host another placement can use, whichever it would pick first.
+func TestPlacementsLeaveScarceHosts(t *testing.T) {
+	linux := &datagen.SystemIdentity{Hostname: "linux", Role: datagen.RoleServer, OSInfo: datagen.OSInfo{Type: datagen.OSLinux}}
+	aix := &datagen.SystemIdentity{Hostname: "aix", Role: datagen.RoleServer, OSInfo: datagen.OSInfo{Type: datagen.OSAIX}}
+	gens := []config.Generator{
+		{Type: config.GeneratorTypeFile, Machine: "any"},
+		{Type: config.GeneratorTypeHostMetrics, Machine: "aix", HostMetrics: config.HostMetricsGeneratorConfig{OS: "aix"}},
+	}
+	for _, systems := range [][]*datagen.SystemIdentity{{linux, aix}, {aix, linux}} {
+		env := &datagen.Environment{Systems: systems}
+		require.NoError(t, BindGenerators(env, gens))
+		require.Same(t, linux, hostIdentity(env, gens[0], 0))
+		require.Same(t, aix, hostIdentity(env, gens[1], 0))
 	}
 }
 
@@ -64,7 +157,7 @@ func TestSharedEnvironmentHoldsTheProvidersOwnNeeds(t *testing.T) {
 	require.Len(t, hosts, 3, "one host per entry")
 }
 
-func TestCheckEnvironmentNamesWhatIsMissing(t *testing.T) {
+func TestBindGeneratorsNamesWhatIsMissing(t *testing.T) {
 	empty := &datagen.Environment{}
 	for _, tc := range []struct {
 		gen  config.Generator
@@ -74,10 +167,11 @@ func TestCheckEnvironmentNamesWhatIsMissing(t *testing.T) {
 		{config.Generator{Type: config.GeneratorTypeFile}, "filegen"},
 		{config.Generator{Type: config.GeneratorTypePaloAlto}, "palo-alto"},
 		{config.Generator{Type: config.GeneratorTypeFlow}, "flow"},
+		{config.Generator{Type: config.GeneratorTypeF5}, "f5"},
 	} {
-		require.ErrorContains(t, checkEnvironment(empty, []config.Generator{tc.gen}), tc.want)
+		require.ErrorContains(t, BindGenerators(empty, []config.Generator{tc.gen}), tc.want)
 	}
-	require.NoError(t, checkEnvironment(empty, []config.Generator{{Type: config.GeneratorTypeNop}, {Type: config.GeneratorTypeWinevt}}))
+	require.NoError(t, BindGenerators(empty, []config.Generator{{Type: config.GeneratorTypeNop}, {Type: config.GeneratorTypeWinevt}}))
 }
 
 func TestSharedEnvironment(t *testing.T) {
@@ -118,6 +212,21 @@ func TestSharedEnvironment(t *testing.T) {
 	require.Equal(t, "a.example", b.Domain.Name)
 	require.Equal(t, 1, logs.FilterMessageSnippet("environment settings").Len(), "b's own settings have no effect, so say so")
 	require.Equal(t, a.Systems[0].Hostname, b.Systems[0].Hostname)
+
+	// An instance's own placement can ask for more than the environment has.
+	_, err = load("c", config.EnvironmentConfig{}, []config.Generator{
+		{Type: config.GeneratorTypeWel, Machine: "one", Wel: config.WelGeneratorConfig{Role: "workstation"}},
+		{Type: config.GeneratorTypeHostMetrics, HostMetrics: config.HostMetricsGeneratorConfig{OS: "windows"}, Machine: "one"},
+	}, zap.New(core))
+	require.NoError(t, err)
+	dcs := make([]config.Generator, len(a.Systems)+1)
+	for i := range dcs {
+		dcs[i] = config.Generator{Type: config.GeneratorTypeWel, Machine: fmt.Sprint("dc", i), Wel: config.WelGeneratorConfig{Role: "dc"}}
+	}
+	_, err = load("d", config.EnvironmentConfig{}, dcs, zap.New(core))
+	require.ErrorContains(t, err, `the environment of instance "a" does not suit this one: the environment has no host free for the generators placed on machine`)
+	_, err = load("e", config.EnvironmentConfig{}, append(dcs, config.Generator{Type: config.GeneratorTypeNop, Machine: "x"}), zap.New(core))
+	require.ErrorContains(t, err, "does not describe a host")
 
 	// As in an environment of its own, the pinned entries' devices are set
 	// aside, even when the other entries pick first and take all the rest.

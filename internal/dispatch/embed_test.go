@@ -86,9 +86,10 @@ func (c *capturingLogConsumer) snapshot() []embed.LogRecord {
 func TestForEmbedLogGeneratorWiresEnvironmentIdentity(t *testing.T) {
 	env := &datagen.Environment{
 		Systems: []*datagen.SystemIdentity{{
-			Hostname: "PANTHEON-LOG-01",
-			Role:     datagen.RoleServer,
-			OSInfo:   datagen.OSInfo{Type: datagen.OSLinux, Name: "Ubuntu"},
+			Hostname:     "PANTHEON-LOG-01",
+			Role:         datagen.RoleServer,
+			OSInfo:       datagen.OSInfo{Type: datagen.OSLinux, Name: "Ubuntu"},
+			Applications: []*datagen.ApplicationIdentity{{Name: datagen.AppNginx}},
 		}},
 	}
 	cons := &capturingLogConsumer{}

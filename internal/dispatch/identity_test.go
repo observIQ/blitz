@@ -85,7 +85,9 @@ func TestLogGeneratorsResolveOneHostname(t *testing.T) {
 	identityEnv := func() *datagen.Environment {
 		return &datagen.Environment{Systems: []*datagen.SystemIdentity{
 			{Hostname: "PANTHEON-ID-01", Role: datagen.RoleServer, OSInfo: datagen.OSInfo{Type: datagen.OSWindows}},
-			{Hostname: "PANTHEON-ID-01", Role: datagen.RoleServer, OSInfo: datagen.OSInfo{Type: datagen.OSLinux}},
+			{Hostname: "PANTHEON-ID-01", Role: datagen.RoleServer, OSInfo: datagen.OSInfo{Type: datagen.OSLinux}, Applications: []*datagen.ApplicationIdentity{
+				{Name: datagen.AppNginx}, {Name: datagen.AppApacheHTTPServer}, {Name: datagen.AppPostgreSQL},
+			}},
 		}}
 	}
 	check := func(t *testing.T, rec embed.LogRecord, want string, inMessage func(string) string) {
