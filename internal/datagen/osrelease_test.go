@@ -154,3 +154,14 @@ func TestExpandedOSBuildIDsAreVendorPublished(t *testing.T) {
 	}
 	require.Len(t, ids, 6)
 }
+
+// TestLinuxKernelsBelongToTheirRelease pins two kernels: the one that was current when
+// Ubuntu became 22.04.5, and the first that Red Hat shipped for 9.3.
+func TestLinuxKernelsBelongToTheirRelease(t *testing.T) {
+	kernels := map[string]string{}
+	for _, rel := range linuxReleases {
+		kernels[rel.pretty] = rel.kernel
+	}
+	require.Equal(t, "5.15.0-119-generic", kernels["Ubuntu 22.04.5 LTS"])
+	require.Equal(t, "5.14.0-362.8.1.el9_3.x86_64", kernels["Red Hat Enterprise Linux 9.3 (Plow)"])
+}

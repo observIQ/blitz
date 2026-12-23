@@ -55,7 +55,7 @@ func TestApplianceOS_Validate(t *testing.T) {
 
 // knownApplianceFamilies is every family GenerateApplianceOS must support.
 var knownApplianceFamilies = []ApplianceOSFamily{
-	FamilyNimbleOS, Family3PAROS, FamilyAlletraOS, FamilyStoreOnceOS,
+	FamilyNimbleOS, Family3PAROS, FamilyAlletraOS, FamilyArcusOS, FamilyX10000OS, FamilyStoreOnceOS,
 	FamilyBIGIP, FamilyIOSXE, FamilyNXOS, FamilyEOS, FamilyJunos, FamilyPANOS, FamilyFortiOS,
 }
 
