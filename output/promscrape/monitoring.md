@@ -4,10 +4,10 @@
 
 | Metric | Type | Unit | Description |
 |--------|------|------|-------------|
-| [`blitz.output.prometheus_scrape.exposition_bytes`](#blitzoutputprometheus-scrapeexposition-bytes) | Histogram | `By` | size of the exposition body per scrape |
-| [`blitz.output.prometheus_scrape.scrape_latency`](#blitzoutputprometheus-scrapescrape-latency) | Histogram | `ms` | latency of serving a scrape request |
-| [`blitz.output.prometheus_scrape.scrapes`](#blitzoutputprometheus-scrapescrapes) | Counter | `{scrape}` | total number of scrape requests served |
-| [`blitz.output.prometheus_scrape.series_exposed`](#blitzoutputprometheus-scrapeseries-exposed) | Gauge | `{series}` | number of series exposed at the last scrape |
+| [`blitz.output.prometheus_scrape.exposition_bytes`](#blitzoutputprometheus_scrapeexposition_bytes) | Histogram | `By` | size of the exposition body per scrape |
+| [`blitz.output.prometheus_scrape.scrape_latency`](#blitzoutputprometheus_scrapescrape_latency) | Histogram | `ms` | latency of serving a scrape request |
+| [`blitz.output.prometheus_scrape.scrapes`](#blitzoutputprometheus_scrapescrapes) | Counter | `{scrape}` | total number of scrape requests served |
+| [`blitz.output.prometheus_scrape.series_exposed`](#blitzoutputprometheus_scrapeseries_exposed) | Gauge | `{series}` | number of series exposed at the last scrape |
 
 ---
 
@@ -76,7 +76,7 @@ blitzOutputPrometheusScrapeScrapesCounter.Add(ctx, 1)
 
 **Usage:**
 ```go
-blitzOutputPrometheusScrapeSeriesExposedGauge.Add(ctx, 1)
+blitzOutputPrometheusScrapeSeriesExposedGauge.Record(ctx, 1)
 ```
 
 ---

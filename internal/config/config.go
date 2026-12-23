@@ -34,6 +34,9 @@ type Config struct {
 	// Telemetry configures export of blitz's own self-telemetry (self-traces,
 	// and later self-logs) via OTLP.
 	Telemetry Telemetry `yaml:"telemetry,omitempty" mapstructure:"telemetry,omitempty"`
+	// Coordination connects several Blitz instances into one simulation. It is
+	// off unless it names a server.
+	Coordination Coordination `yaml:"coordination,omitempty" mapstructure:"coordination,omitempty"`
 	// OnFinish controls behavior when finite generation completes.
 	// One of: "exit" (default), "idle"
 	OnFinish string `yaml:"onFinish,omitempty" mapstructure:"onFinish,omitempty"`
@@ -85,6 +88,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.Telemetry.Validate(); err != nil {
+		return err
+	}
+	if err := c.Coordination.Validate(); err != nil {
 		return err
 	}
 	if c.OnFinish != "" && c.OnFinish != "exit" && c.OnFinish != "idle" {

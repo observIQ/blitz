@@ -14,6 +14,7 @@
   - [Generator Configuration](#generator-configuration)
   - [Output Configuration](#output-configuration)
   - [Run Configuration](#run-configuration)
+  - [Coordination Configuration](#coordination-configuration)
 - [Example Configurations](#example-configurations)
   - [Basic TCP Output Configuration](#basic-tcp-output-configuration)
   - [High-Performance UDP Configuration](#high-performance-udp-configuration)
@@ -284,6 +285,12 @@ These settings apply to the whole run rather than to one generator or output.
 | `telemetry.traces.perBatchSpans` | `--telemetry-traces-perbatchspans` | `BLITZ_TELEMETRY_TRACES_PERBATCHSPANS` | `false` | Enable the higher-volume per-emit-cycle spans. |
 | `telemetry.logs.otlpEndpoint` | `--telemetry-logs-otlpendpoint` | `BLITZ_TELEMETRY_LOGS_OTLPENDPOINT` | `""` | OTLP gRPC endpoint (`host:port`) for exporting blitz's own logs. Empty disables it. |
 | `telemetry.logs.insecure` | `--telemetry-logs-insecure` | `BLITZ_TELEMETRY_LOGS_INSECURE` | `false` | Send blitz's own logs over plaintext gRPC (no TLS). |
+
+### Coordination Configuration
+
+Several Blitz instances can share one simulated environment over a NATS server.
+This is off unless `coordination.servers` is set. See
+[Coordinating Several Instances](coordination.md) for every option.
 
 ## Example Configurations
 

@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/observiq/blitz/coordination"
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/generator/filegen/embeddedlibrary"
@@ -24,6 +25,7 @@ import (
 	"github.com/observiq/blitz/internal/config"
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/dispatch"
+	"github.com/observiq/blitz/internal/envshare"
 	"github.com/observiq/blitz/internal/logging"
 	"github.com/observiq/blitz/internal/runtime"
 	"github.com/observiq/blitz/internal/service"
@@ -243,7 +245,33 @@ func run(cmd *cobra.Command, args []string) error {
 	// Build the simulated identity environment once, up front, so every
 	// generator resolves its host identity from the same fleet. A
 	// live-reconfigure path (deferred) would rebuild this and swap it in.
-	env, err := dispatch.BuildEnvironment(logger, cfg.Environment, cfg.EffectiveGenerators())
+	// A coordinated instance takes the one its simulation shares, so it first
+	// joins the others. It leaves them once its generators have stopped.
+	node, err := dispatch.NewCoordination(logger, cfg.Coordination, tel)
+	if err != nil {
+		logger.Error("Failed to set up coordination", zap.Error(err))
+		return err
+	}
+	var env *datagen.Environment
+	if node == nil {
+		env, err = dispatch.BuildEnvironment(logger, cfg.Environment, cfg.EffectiveGenerators())
+	} else {
+		defer stopCoordination(logger, node)
+		err = node.Start(ctx)
+		if err == nil {
+			load := envshare.NewLoad(node)
+			env, err = dispatch.SharedEnvironment(ctx, logger, load, cfg)
+			if err == nil {
+				load.TakeOver()
+			}
+		} else {
+			err = fmt.Errorf("join the simulation: %w", err)
+		}
+		if err != nil && ctx.Err() != nil {
+			logger.Info("stopped while waiting for the simulation")
+			return nil
+		}
+	}
 	if err != nil {
 		logger.Error("Failed to build simulated environment", zap.Error(err))
 		return err
@@ -361,6 +389,14 @@ func run(cmd *cobra.Command, args []string) error {
 
 	logger.Info("blitz shutdown complete")
 	return nil
+}
+
+func stopCoordination(logger *zap.Logger, node *coordination.Node) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := node.Stop(ctx); err != nil {
+		logger.Warn("failed to leave the simulation cleanly", zap.Error(err))
+	}
 }
 
 func createGenerator(logger *zap.Logger, genCfg config.Generator, ordinal int, out output.Output, env *datagen.Environment, tel embed.TelemetrySettings) (any, error) {

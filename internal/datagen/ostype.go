@@ -2,6 +2,8 @@ package datagen
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -84,3 +86,6 @@ func (o OSType) SemconvOSType() string {
 		return string(o)
 	}
 }
+
+// OSTypes returns every OS that ParseOSType accepts, sorted.
+func OSTypes() []OSType { return slices.Sorted(maps.Keys(simulatableOSes)) }

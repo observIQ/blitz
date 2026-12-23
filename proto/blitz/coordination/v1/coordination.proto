@@ -1,0 +1,147 @@
+// The messages Blitz instances exchange over NATS to take part in one
+// simulation.
+//
+// docs/coordination.md explains the subjects, who answers what, and the
+// versioning rules.
+syntax = "proto3";
+
+package blitz.coordination.v1;
+
+option go_package = "github.com/observiq/blitz/proto/blitz/coordination/v1;coordinationv1";
+
+// Envelope is the body of every coordination message. The W3C trace context of
+// the sender travels beside it, in the NATS headers traceparent and tracestate.
+message Envelope {
+  // The version of the protocol: the subjects, these messages and what they
+  // mean. Currently 1, and always set. A reader ignores a message of any other
+  // version. This field and instance keep their number and type in every
+  // version, so that instances of different versions can name each other.
+  uint32 protocol_version = 1;
+  // The sender's instance name.
+  string instance = 2;
+  // Tells one run of an instance from the next. A later run has a higher
+  // number.
+  uint64 incarnation = 3;
+
+  // What the message says. A reader drops a kind it does not know, and warns.
+  oneof body {
+    // The sender started, or reconnected.
+    Join join = 10;
+    // The sender is alive.
+    Heartbeat heartbeat = 11;
+    // The sender is shutting down.
+    Leave leave = 12;
+    // The sender is about to take its instance name.
+    Claim claim = 13;
+    // The instance name in a claim is in use.
+    Claimed claimed = 14;
+    // The sender set a state.
+    State state = 15;
+    // The sender wants all of the receiver's states.
+    SyncRequest sync_request = 16;
+    // One state, in answer to a sync request.
+    SyncState sync_state = 17;
+    // The answer to a sync request is complete.
+    SyncEnd sync_end = 18;
+    // Something happened on the sender.
+    Event event = 19;
+    // The sender wants part of an offered document.
+    FetchRequest fetch_request = 20;
+    // Part of an offered document.
+    Chunk chunk = 21;
+  }
+}
+
+// Payload is content that the coordination layer carries without reading it.
+message Payload {
+  // The format of the data, such as the full name of a protobuf message.
+  string type = 1;
+  // The version of that format.
+  uint32 version = 2;
+  // The content.
+  bytes data = 3;
+}
+
+// Join announces an instance. Every other instance answers with a heartbeat.
+message Join {
+  // The sender's latest state revision.
+  uint64 revision = 1;
+}
+
+// Heartbeat reports a live instance.
+message Heartbeat {
+  // The sender's latest state revision. A receiver that holds less asks for a
+  // sync.
+  uint64 revision = 1;
+}
+
+// Leave announces a clean shutdown.
+message Leave {}
+
+// Claim asks whether another process uses the sender's instance name.
+message Claim {}
+
+// Claimed answers a claim for a name in use.
+message Claimed {}
+
+// State is a named value that the sender owns, replacing its earlier one.
+message State {
+  // The name of the state.
+  string name = 1;
+  // Counts the sender's state changes across all names, from 1.
+  uint64 revision = 2;
+  // The value.
+  Payload payload = 3;
+}
+
+// SyncRequest asks for one SyncState per state, then a SyncEnd.
+message SyncRequest {}
+
+// SyncState carries one state in answer to a sync request.
+message SyncState {
+  // The state, with the revision it was set at.
+  State state = 1;
+}
+
+// SyncEnd completes the answer to a sync request.
+message SyncEnd {
+  // The revision up to which the receiver now has everything.
+  uint64 revision = 1;
+  // The sum of the revisions of all the states. The receiver has missed one when
+  // those it holds add up to less, and asks again on the next heartbeat.
+  uint64 revision_sum = 2;
+}
+
+// Event is something that happened on the sender.
+message Event {
+  // The topic, which is also the end of the subject.
+  string topic = 1;
+  // Counts the sender's events on the topic, from 1. A gap is a lost event.
+  uint64 sequence = 2;
+  // The sender's logical time.
+  uint64 tick = 3;
+  // The content.
+  Payload payload = 4;
+}
+
+// FetchRequest asks any instance that offers a document for part of it.
+message FetchRequest {
+  // The name of the document.
+  string name = 1;
+  // Where the wanted part starts, in bytes.
+  uint64 offset = 2;
+}
+
+// Chunk is a part of a document, as large as the sender chooses.
+message Chunk {
+  // The name of the document.
+  string name = 1;
+  // Where this part starts, in bytes.
+  uint64 offset = 2;
+  // The size of the whole document, in bytes.
+  uint64 size = 3;
+  // The SHA-256 digest of the whole document.
+  bytes sha256 = 4;
+  // The document's type and version, with this part of its data.
+  Payload payload = 5;
+}

@@ -79,15 +79,16 @@ The config package provides a comprehensive configuration system with validation
 ##### Config Structure (`config.go`)
 ```go
 type Config struct {
-    Logging     Logging           `yaml:"logging,omitempty"`
-    Generator   Generator         `yaml:"generator,omitempty"`
-    Generators  []Generator       `yaml:"generators,omitempty"`
-    Output      Output            `yaml:"output,omitempty"`
-    Outputs     []Output          `yaml:"outputs,omitempty"`
-    Metrics     Metrics           `yaml:"metrics,omitempty"`
-    Environment EnvironmentConfig `yaml:"environment,omitempty"`
-    Telemetry   Telemetry         `yaml:"telemetry,omitempty"`
-    OnFinish    string            `yaml:"onFinish,omitempty"`
+    Logging      Logging           `yaml:"logging,omitempty"`
+    Generator    Generator         `yaml:"generator,omitempty"`
+    Generators   []Generator       `yaml:"generators,omitempty"`
+    Output       Output            `yaml:"output,omitempty"`
+    Outputs      []Output          `yaml:"outputs,omitempty"`
+    Metrics      Metrics           `yaml:"metrics,omitempty"`
+    Environment  EnvironmentConfig `yaml:"environment,omitempty"`
+    Telemetry    Telemetry         `yaml:"telemetry,omitempty"`
+    Coordination Coordination      `yaml:"coordination,omitempty"`
+    OnFinish     string            `yaml:"onFinish,omitempty"`
 }
 ```
 
@@ -104,6 +105,7 @@ type Config struct {
 - **Metrics**: The port for blitz's own Prometheus metrics endpoint
 - **Environment**: The simulated deployment's identities and seeds (see [environment.md](environment.md))
 - **Telemetry**: OTLP export of blitz's own spans and logs
+- **Coordination**: The link to other instances in one simulation (see [coordination.md](coordination.md))
 - **OnFinish**: What a finite run does when its count is reached
 
 #### Features:

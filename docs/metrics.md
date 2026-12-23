@@ -87,6 +87,19 @@ The Splunk HEC output exposes additional metrics for batch and ACK tracking:
 
 These metrics are in addition to the shared output metrics (which use `output_type="hec"`).
 
+## Coordination Metrics
+
+Exposed only when [coordination](coordination.md) is on.
+
+| Metric | Type | Unit | Description |
+|--------|------|------|-------------|
+| `blitz.coordination.members` | Gauge | `{instance}` | Number of live instances in the simulation, including this one |
+| `blitz.coordination.messages` | Counter | `{message}` | Messages exchanged with other instances, by `direction` and `kind` |
+| `blitz.coordination.messages_rejected` | Counter | `{message}` | Received messages that were ignored, by `reason`: `malformed` or `protocol_version` |
+| `blitz.coordination.events_missed` | Counter | `{event}` | Events a subscription did not receive |
+
+For details, see [`coordination/monitoring.md`](../coordination/monitoring.md).
+
 ## Adding New Metrics
 
 Metrics are defined in YAML registry files and generated using OTel Weaver. To add new metrics:
@@ -95,6 +108,7 @@ Metrics are defined in YAML registry files and generated using OTel Weaver. To a
    - Generator metrics: `generator/monitoring/metric.yaml`
    - Output metrics: `output/monitoring/metric.yaml`
    - HEC-specific metrics: `output/hec/monitoring/metric.yaml`
+   - Coordination metrics: `coordination/monitoring/metric.yaml`
 
 2. **Run code generation**:
    ```bash

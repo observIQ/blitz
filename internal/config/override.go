@@ -425,6 +425,7 @@ func DefaultOverrides() []*Override {
 	overrides = append(overrides, syslogTLSOverrides()...)
 	overrides = append(overrides, otlpGrpcTLSOverrides()...)
 	overrides = append(overrides, hecTLSOverrides()...)
+	overrides = append(overrides, coordinationOverrides()...)
 	return overrides
 }
 

@@ -4,15 +4,15 @@
 
 | Metric | Type | Unit | Description |
 |--------|------|------|-------------|
-| [`blitz.output.active_workers`](#blitzoutputactive-workers) | Gauge | `{worker}` | number of active output worker goroutines |
-| [`blitz.output.entries_received`](#blitzoutputentries-received) | Counter | `{entry}` | total number of telemetry entries received by the output |
-| [`blitz.output.entry_rate`](#blitzoutputentry-rate) | Counter | `{entry}/s` | rate of telemetry entries processed per second |
-| [`blitz.output.fanout_dropped`](#blitzoutputfanout-dropped) | Counter | `{entry}` | number of entries dropped for one fan-out output because its forwarding queue was full |
-| [`blitz.output.fanout_write_errors`](#blitzoutputfanout-write-errors) | Counter | `{entry}` | number of entries a fan-out output failed to write after accepting them into its queue |
-| [`blitz.output.queue_size`](#blitzoutputqueue-size) | Gauge | `{entry}` | current number of entries in the output queue |
-| [`blitz.output.request_latency`](#blitzoutputrequest-latency) | Histogram | `ms` | latency of output requests |
-| [`blitz.output.request_size`](#blitzoutputrequest-size) | Histogram | `By` | size of output requests in bytes |
-| [`blitz.output.send_errors`](#blitzoutputsend-errors) | Counter | `{error}` | total number of send errors |
+| [`blitz.output.active_workers`](#blitzoutputactive_workers) | Gauge | `{worker}` | number of active output worker goroutines |
+| [`blitz.output.entries_received`](#blitzoutputentries_received) | Counter | `{entry}` | total number of telemetry entries received by the output |
+| [`blitz.output.entry_rate`](#blitzoutputentry_rate) | Counter | `{entry}/s` | rate of telemetry entries processed per second |
+| [`blitz.output.fanout_dropped`](#blitzoutputfanout_dropped) | Counter | `{entry}` | number of entries dropped for one fan-out output because its forwarding queue was full |
+| [`blitz.output.fanout_write_errors`](#blitzoutputfanout_write_errors) | Counter | `{entry}` | number of entries a fan-out output failed to write after accepting them into its queue |
+| [`blitz.output.queue_size`](#blitzoutputqueue_size) | Gauge | `{entry}` | current number of entries in the output queue |
+| [`blitz.output.request_latency`](#blitzoutputrequest_latency) | Histogram | `ms` | latency of output requests |
+| [`blitz.output.request_size`](#blitzoutputrequest_size) | Histogram | `By` | size of output requests in bytes |
+| [`blitz.output.send_errors`](#blitzoutputsend_errors) | Counter | `{error}` | total number of send errors |
 
 ---
 
@@ -38,7 +38,7 @@
 **Usage:**
 ```go
 // Type-safe wrapper with required attributes
-blitzOutputActiveWorkersGauge.Add(ctx, 1, outputTypeValue)
+blitzOutputActiveWorkersGauge.Record(ctx, 1, outputTypeValue)
 ```
 
 ---
