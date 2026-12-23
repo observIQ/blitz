@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/stretchr/testify/require"
@@ -22,8 +23,11 @@ func TestBuildTriesAnotherRandomSeed(t *testing.T) {
 	hosts := []datagen.HostRequirement{{OS: datagen.OSLinux, Applications: []string{datagen.AppNginx}}}
 	askedVendors, askedHosts := slices.Clone(vendors), slices.Clone(hosts)
 
+	var now time.Time
 	generateWith(t, func(seeds *datagen.SeedConfig, opts *datagen.EnvironmentOpts) (*datagen.Environment, error) {
-		require.Zero(t, opts.Now, "each one starts from the same options")
+		require.NotZero(t, opts.Now)
+		require.True(t, now.IsZero() || now.Equal(opts.Now), "each one starts from the same options")
+		now = opts.Now
 		return datagen.GenerateEnvironment(seeds, opts)
 	})
 
@@ -38,7 +42,7 @@ func TestBuildTriesAnotherRandomSeed(t *testing.T) {
 		}
 	}
 	core, logs := observer.New(zap.InfoLevel)
-	env, err := cfg.BuildFor(context.Background(), zap.New(core), vendors, hosts, 1, binding(2))
+	env, err := cfg.BuildWith(context.Background(), zap.New(core), Needs{Vendors: vendors, Hosts: hosts, Routers: 1, Bind: binding(2)}, nil)
 	require.NoError(t, err)
 	require.Len(t, tried, 3)
 	require.Same(t, tried[2], env)
@@ -50,8 +54,8 @@ func TestBuildTriesAnotherRandomSeed(t *testing.T) {
 	started := logs.FilterMessage("datagen seeds initialized").All()
 	require.Len(t, started, 3)
 	cfg.SeedConfig.Shared = i64(started[2].ContextMap()["shared"].(int64))
-	tried = nil
-	again, err := cfg.BuildFor(context.Background(), zap.NewNop(), vendors, hosts, 1, binding(0))
+	tried, now = nil, time.Time{}
+	again, err := cfg.BuildWith(context.Background(), zap.NewNop(), Needs{Vendors: vendors, Hosts: hosts, Routers: 1, Bind: binding(0)}, nil)
 	require.NoError(t, err)
 	require.Len(t, tried, 1)
 	names := func(env *datagen.Environment) (out []string) {
@@ -63,8 +67,8 @@ func TestBuildTriesAnotherRandomSeed(t *testing.T) {
 	require.Equal(t, names(again), names(env))
 	require.Equal(t, again.GeneratorsOn(again.Machines()[0]), env.GeneratorsOn(env.Machines()[0]))
 
-	tried = nil
-	_, err = cfg.BuildFor(context.Background(), zap.NewNop(), vendors, hosts, 1, binding(1))
+	tried, now = nil, time.Time{}
+	_, err = cfg.BuildWith(context.Background(), zap.NewNop(), Needs{Vendors: vendors, Hosts: hosts, Routers: 1, Bind: binding(1)}, nil)
 	require.ErrorContains(t, err, "impossible environment with this seed")
 	require.Len(t, tried, 1)
 }

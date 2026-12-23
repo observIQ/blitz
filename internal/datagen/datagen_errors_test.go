@@ -55,7 +55,7 @@ func TestGenerateEnvironment_PropagatesStageErrors(t *testing.T) {
 
 	t.Run("users stage error", func(t *testing.T) {
 		orig := genUsers
-		genUsers = func(int64, int, *DomainIdentity) ([]*UserIdentity, error) { return nil, boom }
+		genUsers = func(int64, int, *DomainIdentity, userValues) ([]*UserIdentity, error) { return nil, boom }
 		defer func() { genUsers = orig }()
 		if env, err := GenerateEnvironment(seeds, nil); !errors.Is(err, boom) || env != nil {
 			t.Errorf("want boom + nil env, got (%v, %v)", env, err)
@@ -66,7 +66,7 @@ func TestGenerateEnvironment_PropagatesStageErrors(t *testing.T) {
 		orig := genGroups
 		genGroups = func(int64, int, int, *DomainIdentity, []*UserIdentity) ([]*GroupIdentity, error) { return nil, boom }
 		defer func() { genGroups = orig }()
-		if env, err := GenerateEnvironment(seeds, nil); !errors.Is(err, boom) || env != nil {
+		if env, err := GenerateEnvironment(seeds, &EnvironmentOpts{DomainType: DomainWindows}); !errors.Is(err, boom) || env != nil {
 			t.Errorf("want boom + nil env, got (%v, %v)", env, err)
 		}
 	})

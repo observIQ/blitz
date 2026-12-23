@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -351,4 +352,31 @@ func TestSeedKeys(t *testing.T) {
 		"storage_systems", "network_systems", "machine_types", "time", "physical_locations", "security", "relationships",
 		"change_events", "hardware", "failures", "traffic",
 	}, SeedKeys())
+}
+
+func TestEnvironmentConfig_Settled(t *testing.T) {
+	require.Empty(t, EnvironmentConfig{}.Settled())
+	users, none := int64(0), int64(-1)
+	require.Equal(t, map[string]string{
+		"seed.users": "environment.seed_config.users", "environment.domain": "environment.domain_name",
+	}, EnvironmentConfig{DomainName: "x.example", SeedConfig: EnvironmentSeedConfig{Users: &users, Groups: &none}}.Settled())
+	require.Equal(t, map[string]string{"environment.domain": "environment.domain_type"}, EnvironmentConfig{DomainType: "samba"}.Settled())
+}
+
+// seeder contributes seeds and nothing else.
+type seeder struct {
+	datagen.Contributor
+	seeds map[string]int64
+	err   error
+}
+
+func (s seeder) Begin() {}
+
+func (s seeder) Seeds(time.Time) (map[string]int64, error) { return s.seeds, s.err }
+
+func TestEnvironmentConfig_BuildWith_Seeds(t *testing.T) {
+	_, err := EnvironmentConfig{}.BuildWith(context.Background(), nil, Needs{}, seeder{err: errors.New("no licence")})
+	require.EqualError(t, err, "no licence", "it says itself who it is from")
+	_, err = EnvironmentConfig{}.BuildWith(context.Background(), nil, Needs{}, seeder{seeds: map[string]int64{"dogs": 1}})
+	require.EqualError(t, err, `environment seed_config has no key "dogs"`)
 }

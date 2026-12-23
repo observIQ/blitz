@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/observiq/blitz/internal/config"
 	"github.com/observiq/blitz/internal/pluginhost"
@@ -168,6 +167,8 @@ func TestLaunchReportsAllConflictsTheSameWayEveryTime(t *testing.T) {
 		entry(t, "copy", plugintest.Plugin{Description: provider("tie-a", claim("seed.dogs", override, 0))}),
 		entry(t, "none", plugintest.Plugin{Description: effector("none")}),
 	}
+	four := int32(4)
+	entries[0].Priority, entries[2].Priority = &four, &four
 	entries[4].Datagen = []string{"seed.users"}
 	want := strings.Join([]string{
 		`plugins[1] "old": plugin "old" (` + entries[1].Path + `): the plugin supports interface versions 7, 8 and this Blitz supports interface version 1: use a newer Blitz`,
@@ -194,134 +195,12 @@ func TestLaunchResolvesSurfaces(t *testing.T) {
 	b.Datagen = []string{"naming.hostname"}
 	set := launch(t, Options{}, a, b)
 	plugins := set.Plugins()
-	require.Equal(t, []Surface{
-		{Name: "naming.hostname", Override: plugins[1], Assigned: true},
-		{Name: "value.department", Add: []*Plugin{plugins[0]}},
-	}, set.Surfaces())
-}
+	require.Equal(t, []string{"naming.hostname override=b assigned not=a", "value.department add=a"}, summary(set.Surfaces()))
+	require.Same(t, plugins[1], set.Surfaces()[0].Override)
+	require.Same(t, plugins[0], set.Surfaces()[1].Add[0])
 
-func TestLaunchEndsWithItsContext(t *testing.T) {
-	journal := filepath.Join(t.TempDir(), "journal")
-	ctx, cancel := context.WithCancel(t.Context())
-	failed := make(chan error, 1)
-	acme := entry(t, "acme", plugintest.Plugin{Journal: journal, Hang: "describe"})
-	go func() {
-		_, err := Launch(ctx, []config.Plugin{acme}, Options{})
-		failed <- err
-	}()
-	require.Eventually(t, func() bool { return len(plugintest.Journal(t, journal)) == 1 }, 30*time.Second, 5*time.Millisecond)
-	cancel()
-	require.ErrorIs(t, <-failed, context.Canceled)
-}
-
-func TestRunReportsEveryFailure(t *testing.T) {
-	journal := filepath.Join(t.TempDir(), "journal")
-	set := launch(t, Options{},
-		entry(t, "first", plugintest.Plugin{Refuse: map[string]string{"initialize": "site is missing"}}),
-		entry(t, "acme", plugintest.Plugin{Journal: journal}),
-		entry(t, "last", plugintest.Plugin{Refuse: map[string]string{"start": "port is taken"}}))
-	err := set.Run(t.Context(), environment())
-	require.ErrorContains(t, err, `plugins[0] "first"`)
-	require.ErrorContains(t, err, "site is missing")
-	require.ErrorContains(t, err, `plugins[2] "last"`)
-	require.ErrorContains(t, err, "port is taken")
-	require.NoError(t, set.Stop(t.Context()))
-	require.Contains(t, plugintest.Journal(t, journal), "stop")
-}
-
-func TestStopReportsWhatWentWrong(t *testing.T) {
-	set := launch(t, Options{}, entry(t, "acme", plugintest.Plugin{Refuse: map[string]string{"stop": "still busy"}}))
-	require.NoError(t, set.Run(t.Context(), environment()))
-	require.ErrorContains(t, set.Stop(t.Context()), "still busy")
-}
-
-// TestVersionIsCheckedAfterARestart replaces the program by one for another
-// version while it runs.
-func TestVersionIsCheckedAfterARestart(t *testing.T) {
-	set := launch(t, Options{}, entry(t, "acme", plugintest.Plugin{
-		Journal: filepath.Join(t.TempDir(), "journal"), Restarted: effector("acme", 9),
-	}))
-	require.NoError(t, set.Run(t.Context(), environment()))
-	acme := set.Plugins()[0]
-	process, err := os.FindProcess(acme.Status().PID)
-	require.NoError(t, err)
-	require.NoError(t, process.Kill())
-	require.Eventually(t, func() bool {
-		err := acme.Status().Err
-		return err != nil && strings.Contains(err.Error(), "the plugin supports interface version 9")
-	}, 30*time.Second, 5*time.Millisecond)
-}
-
-func TestNegotiate(t *testing.T) {
-	for _, tc := range []struct {
-		ours, theirs []uint32
-		want         uint32
-	}{
-		{[]uint32{1}, []uint32{1}, 1},
-		{[]uint32{1}, []uint32{3, 1, 2}, 1},
-		{[]uint32{1, 2, 3}, []uint32{1, 2}, 2},
-		{[]uint32{1, 2, 3}, []uint32{4, 3, 3, 1}, 3},
-		{[]uint32{3, 1, 2}, []uint32{1, 2, 9}, 2},
-	} {
-		got, err := negotiate(tc.ours, tc.theirs)
-		require.NoError(t, err)
-		require.Equal(t, tc.want, got, "%v and %v", tc.ours, tc.theirs)
-	}
-	for _, tc := range []struct {
-		ours, theirs []uint32
-		want         string
-	}{
-		{[]uint32{1}, nil, "the plugin does not say which interface versions it supports"},
-		{[]uint32{1}, []uint32{3, 2, 3}, "the plugin supports interface versions 2, 3 and this Blitz supports interface version 1: use a newer Blitz"},
-		{[]uint32{2, 3}, []uint32{1}, "the plugin supports interface version 1 and this Blitz supports interface versions 2, 3: use a newer plugin"},
-		{[]uint32{1, 3}, []uint32{2}, "the plugin supports interface version 2 and this Blitz supports interface versions 1, 3: use a newer plugin"},
-		{[]uint32{1}, []uint32{0}, "the plugin supports interface version 0 and this Blitz supports interface version 1: use a newer plugin"},
-	} {
-		_, err := negotiate(tc.ours, tc.theirs)
-		require.EqualError(t, err, tc.want)
-	}
-}
-
-func TestSeeds(t *testing.T) {
-	require.Equal(t, int64(0), pluginSeed(config.Plugin{Name: "acme", Seed: new(int64)}, 42), "0 is a seed")
-	negative := int64(-1)
-	derived := pluginSeed(config.Plugin{Name: "acme"}, 42)
-	require.Equal(t, derived, pluginSeed(config.Plugin{Name: "acme", Seed: &negative}, 42))
-	require.Equal(t, derived, pluginSeed(config.Plugin{Name: "acme", Path: "/x", Args: []string{"y"}}, 42))
-
-	seen := map[int64]string{}
-	for _, name := range []string{"acme", "acme-2", "other"} {
-		for _, shared := range []int64{0, 1, 42, 1 << 62} {
-			seed := pluginSeed(config.Plugin{Name: name}, shared)
-			require.GreaterOrEqual(t, seed, int64(0), "a logged seed can be configured again")
-			require.Empty(t, seen[seed])
-			require.NotEqual(t, shared, seed)
-			seen[seed] = name
-		}
-	}
-	// A new value here would change the output of existing configurations.
-	require.Equal(t, int64(2640905412096415196), derived)
-}
-
-func TestCapabilitiesThatDoNothingYetAreReported(t *testing.T) {
-	const url = "type.googleapis.com/acme.v1.Thing"
-	description := effector("acme")
-	description.Producer = &pluginv1.ProducerCapability{TypeUrls: []string{url}}
-	description.Output = &pluginv1.OutputCapability{TypeUrls: []string{url}}
-	description.Translator = &pluginv1.TranslatorCapability{Translations: []*pluginv1.Translation{{FromTypeUrl: url, ToTypeUrl: url + "2"}}}
-	description.DatagenProvider = &pluginv1.DatagenProviderCapability{Claims: []*pluginv1.SurfaceClaim{
-		{Surface: "seed.users", Mode: pluginv1.ContributionMode_CONTRIBUTION_MODE_OVERRIDE},
-	}}
-	core, logs := observer.New(zap.WarnLevel)
-	launch(t, Options{Logger: zap.New(core)},
-		entry(t, "acme", plugintest.Plugin{Description: description}), entry(t, "effector", plugintest.Plugin{}))
-	var got []string
-	for _, e := range logs.All() {
-		require.Contains(t, e.Message, "does nothing")
-		require.Equal(t, "acme", e.ContextMap()["plugin"])
-		got = append(got, e.ContextMap()["capability"].(string))
-	}
-	require.Equal(t, []string{"DatagenProvider"}, got)
+	_, err := Launch(t.Context(), []config.Plugin{b}, Options{Settled: map[string]string{"naming.hostname": "x.y"}})
+	require.ErrorContains(t, err, `plugin "b" overrides it, but x.y is set as well`)
 }
 
 // TestSettingsStayOutOfTheLog runs a plugin through every step, a failing one

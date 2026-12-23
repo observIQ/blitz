@@ -47,8 +47,8 @@ type Plugin struct {
 	Restarted *pluginv1.DescribeResponse
 	// Journal is a file to which it adds a line for each call.
 	Journal string
-	// Refuse maps a step ("describe", "initialize", "start", "stop") to the message
-	// of the error it answers with.
+	// Refuse maps a step ("describe", "initialize", "contribute", "start", "stop") to
+	// the message of the error it answers with.
 	Refuse map[string]string
 	// Hang names a step at which it never answers.
 	Hang string
@@ -60,6 +60,9 @@ type Plugin struct {
 	Sink Sink
 	// Turn is how it translates, if its Description has a Translator.
 	Turn Turn
+	// Contributions is what it adds to the environment, if its Description has a
+	// DatagenProvider.
+	Contributions Contributions
 	// Listen is a TCP address at which it runs a server from start to stop. The
 	// address that it gets, which has a port also if Listen has port 0, follows "start"
 	// in the Journal. The server writes "received" there for each line it gets. The
@@ -68,16 +71,17 @@ type Plugin struct {
 }
 
 type wire struct {
-	Description json.RawMessage
-	Restarted   json.RawMessage
-	Journal     string
-	Refuse      map[string]string
-	Hang        string
-	Environment string
-	Records     Records
-	Sink        Sink
-	Turn        Turn
-	Listen      string
+	Description   json.RawMessage
+	Restarted     json.RawMessage
+	Journal       string
+	Refuse        map[string]string
+	Hang          string
+	Environment   string
+	Records       Records
+	Sink          Sink
+	Turn          Turn
+	Contributions contributionsWire
+	Listen        string
 }
 
 // Main runs the tests, or a plugin when Blitz has started the test binary as one.
@@ -105,7 +109,7 @@ func Args(t *testing.T, p Plugin) []string {
 		restarted, err = protojson.Marshal(p.Restarted)
 		require.NoError(t, err)
 	}
-	arg, err := json.Marshal(wire{description, restarted, p.Journal, p.Refuse, p.Hang, p.Environment, p.Records, p.Sink, p.Turn, p.Listen})
+	arg, err := json.Marshal(wire{description, restarted, p.Journal, p.Refuse, p.Hang, p.Environment, p.Records, p.Sink, p.Turn, p.Contributions.wire(t), p.Listen})
 	require.NoError(t, err)
 	return []string{marker, string(arg)}
 }
@@ -153,8 +157,10 @@ type server struct {
 
 	wire
 	description *pluginv1.DescribeResponse
-	first       bool // whether this is the first process
-	delivered   int  // records that Consume has written
+	first       bool            // whether this is the first process
+	delivered   int             // records that Consume has written
+	calls       uint64          // of Contribute, which never overlap
+	asked       map[string]bool // the surfaces and modes that Contribute has seen
 
 	translating sync.Mutex
 	batches     map[string][]*pluginv1.Record // the last one for each type to translate
@@ -225,13 +231,17 @@ func (s *server) Initialize(_ context.Context, req *pluginv1.InitializeRequest) 
 		config = string(plain)
 	}
 	env := req.GetEnvironmentContext()
+	extra := ""
+	if n := len(env.GetExtraIdentities()); n > 0 {
+		extra = fmt.Sprintf(" extra=%d", n)
+	}
 	if s.Environment != "" {
 		data, err := proto.Marshal(env.GetEnvironment())
 		must(err)
 		must(os.WriteFile(s.Environment, data, 0o600))
 	}
-	return &pluginv1.InitializeResponse{}, s.step("initialize", fmt.Sprintf("seed=%d revision=%d systems=%d config=%s",
-		req.GetSeed(), env.GetRevision(), len(env.GetEnvironment().GetSystems()), config))
+	return &pluginv1.InitializeResponse{}, s.step("initialize", fmt.Sprintf("seed=%d revision=%d systems=%d config=%s%s",
+		req.GetSeed(), env.GetRevision(), len(env.GetEnvironment().GetSystems()), config, extra))
 }
 
 func (s *server) Start(context.Context, *pluginv1.StartRequest) (*pluginv1.StartResponse, error) {

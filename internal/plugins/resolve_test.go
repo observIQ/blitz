@@ -62,6 +62,9 @@ func summary(surfaces []Surface) []string {
 		for _, p := range s.Add {
 			line += " add=" + p.Config.Name
 		}
+		for _, p := range s.PassedOver {
+			line += " not=" + p.Config.Name
+		}
 		out = append(out, line)
 	}
 	return out
@@ -77,59 +80,66 @@ func TestResolve(t *testing.T) {
 		"no provider": {
 			[]candidate{configured(config.Plugin{Name: "a"}, effector("a"))}, nil,
 		},
-		"one plugin": {
-			[]candidate{named("a", claim(surface, override, 0))},
+		"a priority allows the override": {
+			[]candidate{named("a", claim(surface, override, 0)).ranked(0)},
 			[]string{surface + " override=a"},
 		},
+		"an assignment allows it": {
+			[]candidate{named("a", claim(surface, override, 0)).assigned(surface)},
+			[]string{surface + " override=a assigned"},
+		},
 		"the highest priority wins": {
-			[]candidate{named("a", claim(surface, override, -5)), named("b", claim(surface, override, 7)), named("c", claim(surface, override, 0))},
-			[]string{surface + " override=b"},
+			[]candidate{named("a", claim(surface, override, 9)).ranked(-5), named("b", claim(surface, override, 0)).ranked(7), named("c", claim(surface, override, 8)).ranked(0)},
+			[]string{surface + " override=b not=a not=c"},
 		},
 		"a tie below the winner does not matter": {
-			[]candidate{named("a", claim(surface, override, 1)), named("b", claim(surface, override, 1)), named("c", claim(surface, override, 2))},
-			[]string{surface + " override=c"},
+			[]candidate{named("a", claim(surface, override, 0)).ranked(1), named("b", claim(surface, override, 0)).ranked(1), named("c", claim(surface, override, 0)).ranked(2)},
+			[]string{surface + " override=c not=a not=b"},
 		},
-		"the user's priority replaces the plugin's": {
-			[]candidate{named("a", claim(surface, override, 5)).ranked(-1), named("b", claim(surface, override, 0))},
-			[]string{surface + " override=b"},
-		},
-		"the user's priority 0 counts": {
-			[]candidate{named("a", claim(surface, override, 5)).ranked(0), named("b", claim(surface, override, 1))},
-			[]string{surface + " override=b"},
+		"a priority beats a plugin without permission": {
+			[]candidate{named("a", claim(surface, override, 5)), named("b", claim(surface, override, 0)).ranked(-1)},
+			[]string{surface + " override=b not=a"},
 		},
 		"an assignment beats every priority": {
-			[]candidate{named("a", claim(surface, override, 2147483647)), named("b", claim(surface, override, -2147483648)).assigned(surface)},
-			[]string{surface + " override=b assigned"},
+			[]candidate{named("a", claim(surface, override, 0)).ranked(2147483647), named("b", claim(surface, override, 0)).ranked(-2147483648).assigned(surface)},
+			[]string{surface + " override=b assigned not=a"},
 		},
 		"an assignment settles a tie": {
-			[]candidate{named("a", claim(surface, override, 0)), named("b", claim(surface, override, 0)).assigned(surface, surface)},
-			[]string{surface + " override=b assigned"},
+			[]candidate{named("a", claim(surface, override, 0)).ranked(1), named("b", claim(surface, override, 0)).ranked(1).assigned(surface, surface)},
+			[]string{surface + " override=b assigned not=a"},
 		},
 		"any number can add": {
 			[]candidate{named("b", claim("value.department", add, 1)), named("a", claim("value.department", add, 1))},
 			[]string{"value.department add=b add=a"},
 		},
 		"adding and overriding go together": {
-			[]candidate{named("a", claim("environment.users", add, 0)), named("b", claim("environment.users", override, 0))},
+			[]candidate{named("a", claim("environment.users", add, 0)), named("b", claim("environment.users", override, 0)).ranked(0)},
 			[]string{"environment.users override=b add=a"},
 		},
 		"the loser of an override can still add": {
 			[]candidate{
-				named("a", claim("environment.users", add, 0), claim("environment.users", override, 0)),
-				named("b", claim("environment.users", add, 0), claim("environment.users", override, 1)),
+				named("a", claim("environment.users", add, 0), claim("environment.users", override, 0)).ranked(0),
+				named("b", claim("environment.users", add, 0), claim("environment.users", override, 0)).ranked(1),
 			},
-			[]string{"environment.users override=b add=a"},
+			[]string{"environment.users override=b add=a not=a"},
+		},
+		"without permission, a plugin that can do both adds": {
+			[]candidate{
+				named("a", claim("environment.users", override, 3), claim("environment.users", add, 0)),
+				named("b", claim("environment.users", override, 3), claim("environment.users", add, 0)),
+			},
+			[]string{"environment.users add=a add=b not=a not=b"},
 		},
 		"surfaces are sorted and settled one by one": {
 			[]candidate{
-				named("a", claim("seed.users", override, 1), claim("identity.acme.v1.Pump", add, 0), claim("environment.domain", override, 1)),
-				named("b", claim("seed.users", override, 2), claim("environment.domain", override, 0), claim("profile.login", override, 0)),
+				named("a", claim("seed.users", override, 0), claim("identity.acme.v1.Pump", add, 0), claim("environment.domain", override, 0)).ranked(1).assigned("environment.domain"),
+				named("b", claim("seed.users", override, 0), claim("environment.domain", override, 0)).ranked(2),
 			},
-			[]string{"environment.domain override=a", "identity.acme.v1.Pump add=a", "profile.login override=b", "seed.users override=b"},
+			[]string{"environment.domain override=a assigned not=b", "identity.acme.v1.Pump add=a", "seed.users override=b not=a"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := resolve(tc.in)
+			got, err := resolve(tc.in, nil)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, summary(got))
 		})
@@ -143,21 +153,51 @@ func TestResolveConflicts(t *testing.T) {
 		want string
 	}{
 		"tie": {
-			[]candidate{named("a", claim(surface, override, 3)), named("b", claim(surface, override, 1)), named("c", claim(surface, override, 3))},
+			[]candidate{named("a", claim(surface, override, 0)).ranked(3), named("b", claim(surface, override, 0)).ranked(1), named("c", claim(surface, override, 0)).ranked(3)},
 			`surface "naming.hostname": plugins "a" and "c" both override it with priority 3. ` +
 				`List the surface under datagen: of one of them, or give them different priorities`,
 		},
-		"tie of three through the configuration": {
-			[]candidate{named("a", claim(surface, override, 1)).ranked(9), named("b", claim(surface, override, 9)), named("c", claim(surface, override, 2)).ranked(9)},
+		"tie of three": {
+			[]candidate{named("a", claim(surface, override, 1)).ranked(9), named("b", claim(surface, override, 9)).ranked(9), named("c", claim(surface, override, 2)).ranked(9)},
 			`surface "naming.hostname": plugins "a", "b" and "c" all override it with priority 9. ` +
 				`List the surface under datagen: of one of them, or give them different priorities`,
+		},
+		"no permission": {
+			[]candidate{named("a", claim(surface, override, 2147483647))},
+			`plugins[0] "a": it replaces "naming.hostname", which its entry does not allow. This allows it:
+  - name: a
+    datagen: [naming.hostname]`,
+		},
+		"no permission for several surfaces": {
+			[]candidate{named("a", claim("seed.users", override, 0), claim("environment.domain", override, 0), claim("naming.hostname", override, 0)).assigned("naming.hostname")},
+			`plugins[0] "a": it replaces "environment.domain" and "seed.users", which its entry does not allow. This allows it:
+  - name: a
+    datagen: [environment.domain, naming.hostname, seed.users]`,
+		},
+		"no permission for one that adds elsewhere": {
+			[]candidate{named("a", claim("environment.users", add, 0), claim("environment.users", override, 0), claim(surface, override, 0))},
+			`plugins[0] "a": it replaces "naming.hostname", which its entry does not allow. This allows it:
+  - name: a
+    datagen: [naming.hostname]`,
+		},
+		"several without permission": {
+			[]candidate{named("a", claim(surface, override, 1)), named("b", claim(surface, override, 2))},
+			`surface "naming.hostname": plugins "a" and "b" both replace it, which their entries do not allow. This allows it for one of them:
+  - name: a
+    datagen: [naming.hostname]`,
+		},
+		"one of the two without permission can add": {
+			[]candidate{named("a", claim("environment.users", override, 1)), named("b", claim("environment.users", override, 2), claim("environment.users", add, 0))},
+			`plugins[0] "a": it replaces "environment.users", which its entry does not allow. This allows it:
+  - name: a
+    datagen: [environment.users]`,
 		},
 		"two assignments": {
 			[]candidate{named("a", claim(surface, override, 1)).assigned(surface), named("b", claim(surface, override, 2)).assigned(surface)},
 			`surface "naming.hostname": it is listed under datagen: of plugins "a" and "b". Only one plugin can override it`,
 		},
 		"assignment without a claim": {
-			[]candidate{named("a", claim("seed.users", override, 0)).assigned(surface), named("b", claim(surface, override, 0))},
+			[]candidate{named("a", claim("seed.users", override, 0)).assigned(surface, "seed.users"), named("b", claim(surface, override, 0)).ranked(1)},
 			`plugins[0] "a": datagen: lists "naming.hostname", but the plugin does not offer to override it. It offers "seed.users"`,
 		},
 		"assignment of a surface that is only added to": {
@@ -182,11 +222,24 @@ func TestResolveConflicts(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			surfaces, err := resolve(tc.in)
+			surfaces, err := resolve(tc.in, nil)
 			require.EqualError(t, err, tc.want)
 			require.Nil(t, surfaces)
 		})
 	}
+}
+
+// TestResolveWithASettingOfTheUser pins that a plugin does not replace a value that
+// the user has set, whatever its entry allows.
+func TestResolveWithASettingOfTheUser(t *testing.T) {
+	set := map[string]string{"seed.users": "environment.seed_config.users", "seed.groups": "environment.seed_config.groups"}
+	_, err := resolve([]candidate{named("a", claim("seed.users", override, 0), claim("seed.shared", override, 0)).ranked(1)}, set)
+	require.EqualError(t, err, `surface "seed.users": plugin "a" overrides it, but environment.seed_config.users is set as well. Remove one of the two`)
+
+	// Without permission, only that is the problem.
+	_, err = resolve([]candidate{named("a", claim("seed.users", override, 0))}, set)
+	require.ErrorContains(t, err, "does not allow")
+	require.NotContains(t, err.Error(), "seed_config")
 }
 
 func TestResolveRefusesInvalidDeclarations(t *testing.T) {
@@ -228,6 +281,12 @@ func TestResolveRefusesInvalidDeclarations(t *testing.T) {
 		"unknown family":    {provider("a", claim("host.name", add, 0)), `Blitz has no surface "host.name"`},
 		"no member":         {provider("a", claim("naming.", override, 0)), `Blitz has no surface "naming."`},
 		"empty surface":     {provider("a", claim("", override, 0)), `Blitz has no surface ""`},
+		"unknown value":     {provider("a", claim("value.badge", add, 0)), `Blitz has no surface "value.badge"`},
+		"unknown name":      {provider("a", claim("naming.printer", override, 0)), `Blitz has no surface "naming.printer"`},
+		"names of users":    {provider("a", claim("naming.username", override, 0)), `Blitz has no surface "naming.username"`},
+		"profile":           {provider("a", claim("profile.login", add, 0)), `surface "profile.login": Blitz has no behavior profiles yet`},
+		"derived field":     {provider("a", claim("environment.relationships", add, 0)), `surface "environment.relationships": Blitz derives it from the rest of the environment, so a plugin cannot change it`},
+		"other identities":  {provider("a", claim("environment.extra_identities", add, 0)), `Blitz has no surface "environment.extra_identities"`},
 		"odd member":        {provider("a", claim("value.a b", add, 0)), `Blitz has no surface "value.a b"`},
 		"unknown seed":      {provider("a", claim("seed.dogs", override, 0)), `Blitz has no surface "seed.dogs"`},
 		"unknown field":     {provider("a", claim("environment.dogs", add, 0)), `Blitz has no surface "environment.dogs"`},
@@ -239,10 +298,10 @@ func TestResolveRefusesInvalidDeclarations(t *testing.T) {
 		"add a name":        {provider("a", claim("naming.hostname", add, 0)), `surface "naming.hostname" holds one answer, so a plugin can only override it`},
 		"add a seed":        {provider("a", claim("seed.users", add, 0)), `surface "seed.users" holds one answer, so a plugin can only override it`},
 		"override identity": {provider("a", claim("identity.acme.v1.Pump", override, 0)), `surface "identity.acme.v1.Pump" has nothing built in, so a plugin can only add to it`},
-		"claimed twice":     {provider("a", claim("seed.users", override, 1), claim("seed.users", override, 2)), `surface "seed.users" is there twice with the same mode`},
+		"claimed twice":     {provider("a", claim("value.title", add, 1), claim("value.title", add, 2)), `surface "value.title" is there twice with the same mode`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := resolve([]candidate{configured(config.Plugin{Name: "a"}, tc.desc)})
+			_, err := resolve([]candidate{configured(config.Plugin{Name: "a"}, tc.desc)}, nil)
 			require.ErrorContains(t, err, `plugins[0] "a": `)
 			require.ErrorContains(t, err, tc.want)
 			require.NotContains(t, err.Error(), "\n", "one mistake is one line")
@@ -254,13 +313,17 @@ func TestResolveAcceptsEveryKindOfSurface(t *testing.T) {
 	var claims []*pluginv1.SurfaceClaim
 	for _, name := range []string{
 		"seed.shared", "seed.systems", "seed.users", "seed.groups", "seed.services", "seed.applications", "seed.networks",
-		"seed.domains", "seed.storage_systems", "seed.network_systems", "naming.hostname", "environment.domain",
+		"seed.domains", "seed.storage_systems", "seed.network_systems", "seed.machine_types", "seed.time",
+		"seed.physical_locations", "seed.security", "seed.relationships", "seed.change_events",
+		"naming.hostname", "environment.domain",
 	} {
 		claims = append(claims, claim(name, override, 0))
 	}
 	for _, name := range []string{
 		"environment.networks", "environment.users", "environment.groups", "environment.systems",
-		"environment.storage_systems", "environment.network_systems", "value.department", "profile.login",
+		"environment.storage_systems", "environment.network_systems", "environment.object_stores",
+		"environment.backup_appliances", "environment.hci_nodes", "environment.mainframes", "environment.edge_gateways",
+		"value.first_name", "value.surname", "value.department", "value.title",
 	} {
 		claims = append(claims, claim(name, override, 0), claim(name, add, 0))
 	}
@@ -271,9 +334,9 @@ func TestResolveAcceptsEveryKindOfSurface(t *testing.T) {
 	d.Translator = &pluginv1.TranslatorCapability{Translations: []*pluginv1.Translation{
 		{FromTypeUrl: thing, ToTypeUrl: other}, {FromTypeUrl: other, ToTypeUrl: thing},
 	}}
-	got, err := resolve([]candidate{configured(config.Plugin{Name: "a"}, d)})
+	got, err := resolve([]candidate{configured(config.Plugin{Name: "a"}, d).ranked(1)}, nil)
 	require.NoError(t, err)
-	require.Len(t, got, 21)
+	require.Len(t, got, 34)
 }
 
 // TestResolveReportsEverythingInAFixedOrder puts all kinds of problems into one
@@ -281,10 +344,12 @@ func TestResolveAcceptsEveryKindOfSurface(t *testing.T) {
 func TestResolveReportsEverythingInAFixedOrder(t *testing.T) {
 	in := []candidate{
 		configured(config.Plugin{Name: "a"}, provider("z",
-			claim("seed.users", override, 1), claim("naming.hostname", override, 1), claim("nothing.here", add, 0), claim("seed.dogs", override, 0))),
-		named("b", claim("seed.users", override, 1), claim("naming.hostname", override, 1)),
+			claim("seed.users", override, 1), claim("naming.hostname", override, 1), claim("nothing.here", add, 0), claim("seed.dogs", override, 0))).ranked(1),
+		named("b", claim("seed.users", override, 1), claim("naming.hostname", override, 1)).ranked(1),
 		named("c", claim("environment.domain", override, 1)).assigned("environment.domain"),
 		named("d", claim("environment.domain", override, 1)).assigned("environment.domain", "seed.groups"),
+		named("e", claim("seed.time", override, 1), claim("seed.security", override, 1), claim("seed.networks", override, 1)),
+		named("f", claim("seed.networks", override, 1)),
 	}
 	in[1].desc.Producer = &pluginv1.ProducerCapability{TypeUrls: []string{"y", "x", thing}}
 	in[2].desc.Translator = &pluginv1.TranslatorCapability{Translations: []*pluginv1.Translation{
@@ -299,8 +364,10 @@ func TestResolveReportsEverythingInAFixedOrder(t *testing.T) {
 		`plugins[2] "c": the Translator capability: it translates "type.googleapis.com/acme.v1.Other" into itself`,
 		`plugins[2] "c": the Translator capability: it translates "type.googleapis.com/acme.v1.Thing" into itself`,
 		`plugins[3] "d": datagen: lists "seed.groups", but the plugin does not offer to override it. It offers "environment.domain"`,
+		"plugins[4] \"e\": it replaces \"seed.security\" and \"seed.time\", which its entry does not allow. This allows it:\n  - name: e\n    datagen: [seed.security, seed.time]",
 		`surface "environment.domain": it is listed under datagen: of plugins "c" and "d". Only one plugin can override it`,
 		`surface "naming.hostname": plugins "a" and "b" both override it with priority 1. List the surface under datagen: of one of them, or give them different priorities`,
+		"surface \"seed.networks\": plugins \"e\" and \"f\" both replace it, which their entries do not allow. This allows it for one of them:\n  - name: e\n    datagen: [seed.networks]",
 		`surface "seed.users": plugins "a" and "b" both override it with priority 1. List the surface under datagen: of one of them, or give them different priorities`,
 	}, "\n")
 	for range 50 {
@@ -314,7 +381,7 @@ func TestResolveReportsEverythingInAFixedOrder(t *testing.T) {
 			in[i].desc = d
 		}
 		before := proto.CloneOf(in[0].desc)
-		_, err := resolve(slices.Clone(in))
+		_, err := resolve(slices.Clone(in), nil)
 		require.EqualError(t, err, want)
 		require.True(t, proto.Equal(before, in[0].desc), "the description stays as it was")
 	}
@@ -324,9 +391,9 @@ func TestResolveReportsEverythingInAFixedOrder(t *testing.T) {
 // depend on which of the two claims counts for a tie.
 func TestResolveIgnoresTheOrderOfRepeatedClaims(t *testing.T) {
 	low, high := claim("seed.users", override, 1), claim("seed.users", override, 2)
-	rival := named("b", claim("seed.users", override, 1))
-	_, one := resolve([]candidate{named("a", low, high), rival})
-	_, two := resolve([]candidate{named("a", high, low), rival})
+	rival := named("b", claim("seed.users", override, 1)).ranked(1)
+	_, one := resolve([]candidate{named("a", low, high).ranked(1), rival}, nil)
+	_, two := resolve([]candidate{named("a", high, low).ranked(1), rival}, nil)
 	require.ErrorContains(t, one, "is there twice")
 	require.EqualError(t, two, one.Error())
 }
@@ -335,10 +402,10 @@ func TestResolveIgnoresTheOrderOfRepeatedClaims(t *testing.T) {
 // that one failure does not bring up conflicts that are none.
 func TestResolveWithAPluginThatDidNotStart(t *testing.T) {
 	missing := candidate{config: config.Plugin{Name: "a", Datagen: []string{"seed.users"}}}
-	_, err := resolve([]candidate{missing, named("b", claim("seed.users", override, 0)), named("c", claim("seed.users", override, 0))})
+	_, err := resolve([]candidate{missing, named("b", claim("seed.users", override, 0)), named("c", claim("seed.users", override, 0))}, nil)
 	require.NoError(t, err)
 
-	_, err = resolve([]candidate{missing, named("b", claim("seed.users", override, 0)).assigned("seed.users")})
+	_, err = resolve([]candidate{missing, named("b", claim("seed.users", override, 0)).assigned("seed.users")}, nil)
 	require.EqualError(t, err, `surface "seed.users": it is listed under datagen: of plugins "a" and "b". Only one plugin can override it`)
 }
 
@@ -348,6 +415,6 @@ func TestPriorityOfATranslator(t *testing.T) {
 	c.desc.Translator = &pluginv1.TranslatorCapability{Translations: []*pluginv1.Translation{
 		{FromTypeUrl: "type.googleapis.com/acme.v1.Thing", ToTypeUrl: "type.googleapis.com/acme.v1.Other"},
 	}}
-	_, err := resolve([]candidate{c})
+	_, err := resolve([]candidate{c}, nil)
 	require.NoError(t, err)
 }

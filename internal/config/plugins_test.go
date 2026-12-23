@@ -1,16 +1,19 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/observiq/blitz/internal/datagen"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -257,19 +260,36 @@ func TestPrintingAConfigHidesPluginSettings(t *testing.T) {
 
 func TestResolveSharedSeed(t *testing.T) {
 	for _, configured := range []int64{0, 7, 1 << 40} {
-		s := EnvironmentSeedConfig{Shared: ptr(configured)}
-		require.Equal(t, configured, s.ResolveShared())
-		require.Equal(t, configured, *s.Shared)
+		cfg := EnvironmentConfig{SeedConfig: EnvironmentSeedConfig{Shared: ptr(configured)}}
+		require.Equal(t, configured, cfg.ResolveSharedSeed())
 	}
 	seen := map[int64]bool{}
 	for _, configured := range []*int64{nil, nil, ptr(int64(-1)), ptr(int64(-5))} {
-		s := EnvironmentSeedConfig{Shared: configured}
-		seed := s.ResolveShared()
+		cfg := EnvironmentConfig{SeedConfig: EnvironmentSeedConfig{Shared: configured}}
+		seed := cfg.ResolveSharedSeed()
 		require.GreaterOrEqual(t, seed, int64(0))
-		require.NotNil(t, s.Shared)
-		require.Equal(t, seed, *s.Shared, "the environment uses the same seed")
-		require.Equal(t, seed, s.ResolveShared(), "a second call changes nothing")
+		require.Equal(t, configured, cfg.SeedConfig.Shared, "nobody takes it for one that the user set")
+		require.Equal(t, seed, cfg.ResolveSharedSeed(), "a second call changes nothing")
 		seen[seed] = true
 	}
 	require.Len(t, seen, 4, "random seeds differ")
+
+	// The environment uses the same seed, and then others if that one will not do.
+	var cfg EnvironmentConfig
+	cfg.SeedConfig.Shared = ptr(int64(-1))
+	first := cfg.ResolveSharedSeed()
+	core, logs := observer.New(zap.InfoLevel)
+	calls := 0
+	_, err := cfg.BuildWith(t.Context(), zap.New(core), Needs{Bind: func(*datagen.Environment) error {
+		if calls++; calls < 3 {
+			return &datagen.SeedError{Err: errors.New("no host")}
+		}
+		return nil
+	}}, nil)
+	require.NoError(t, err)
+	started := logs.FilterMessage("datagen seeds initialized").All()
+	require.Len(t, started, 3)
+	require.Equal(t, first, started[0].ContextMap()["shared"])
+	require.NotEqual(t, first, started[1].ContextMap()["shared"])
+	require.Equal(t, first, cfg.ResolveSharedSeed())
 }

@@ -92,7 +92,7 @@ func joins(t *testing.T, clock clockwork.Clock, url, name string, envCfg config.
 	i.logs = logs
 	load := envshare.NewLoad(node)
 	load.Clock = clock
-	i.env, err = SharedEnvironment(context.Background(), zap.New(core), load, cfg, clock.Now())
+	i.env, err = SharedEnvironment(context.Background(), zap.New(core), load, cfg, clock.Now(), nil)
 	require.NoError(t, err)
 	require.NoError(t, load.TakeOver())
 	conds, err := ConditionsOf(zap.New(core), clock, i.env)
@@ -135,7 +135,7 @@ func withSeed(t *testing.T, cfg *config.EnvironmentConfig, from int64, suits fun
 	t.Helper()
 	for seed := from; seed < from+3000; seed++ {
 		cfg.SeedConfig.Shared = &seed
-		sent, err := buildSharedEnvironment(zap.NewNop(), *cfg, cascadeGenerators(), threeInstances...)
+		sent, err := buildSharedEnvironment(zap.NewNop(), *cfg, cascadeGenerators(), nil, threeInstances...)
 		require.NoError(t, err)
 		if suits(bindings(t, sent)) {
 			t.Logf("seed %d", seed)

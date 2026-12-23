@@ -38,7 +38,7 @@ func TestTheConfigAsksForADomain(t *testing.T) {
 			env, err := BuildEnvironment(zap.NewNop(), tc.env, tc.gens)
 			require.NoError(t, err)
 			require.Equal(t, tc.domain, env.Domain != nil, name)
-			shared, err := buildSharedEnvironment(zap.NewNop(), tc.env, tc.gens)
+			shared, err := buildSharedEnvironment(zap.NewNop(), tc.env, tc.gens, nil)
 			require.NoError(t, err)
 			require.Equal(t, tc.domain, shared.Domain != nil, "%s, shared", name)
 			require.NoError(t, BindGenerators(overTheWire(t, shared), tc.gens))
@@ -54,7 +54,7 @@ func TestASharedDomainHasAControllerForOthers(t *testing.T) {
 	theirs := []config.Generator{welWithRole("dc")}
 	for _, partitions := range [][]string{nil, {"a", "b"}} {
 		cfg.DomainName = "corp.example.com"
-		env, err := buildSharedEnvironment(zap.NewNop(), cfg, nil, partitions...)
+		env, err := buildSharedEnvironment(zap.NewNop(), cfg, nil, nil, partitions...)
 		require.NoError(t, err)
 		if partitions != nil {
 			require.NoError(t, env.SpeakFor("b"))
@@ -63,13 +63,13 @@ func TestASharedDomainHasAControllerForOthers(t *testing.T) {
 		require.Equal(t, datagen.RoleDC, hostIdentity(env, theirs[0], 0).Role)
 
 		cfg.DomainName = ""
-		env, err = buildSharedEnvironment(zap.NewNop(), cfg, nil, partitions...)
+		env, err = buildSharedEnvironment(zap.NewNop(), cfg, nil, nil, partitions...)
 		require.NoError(t, err)
 		require.EqualError(t, BindGenerators(env, theirs),
 			"the environment has no domain, so a wel generator with the role dc has no domain controller to describe: set environment.domain_name on the instance that provides the environment")
 
 		cfg.DomainType = "samba"
-		env, err = buildSharedEnvironment(zap.NewNop(), cfg, nil, partitions...)
+		env, err = buildSharedEnvironment(zap.NewNop(), cfg, nil, nil, partitions...)
 		require.NoError(t, err)
 		require.EqualError(t, BindGenerators(env, theirs),
 			"the domain controllers of the environment run Samba on Linux, so a wel generator with the role dc has none to describe: set environment.domain_type to windows on the instance that provides the environment")

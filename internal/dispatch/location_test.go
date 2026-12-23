@@ -37,7 +37,7 @@ func TestSharedEnvironmentPlacesEveryMachine(t *testing.T) {
 			env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{
 				DomainName: "corp.example.com",
 				SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Counts: config.EnvironmentCounts{Systems: systems, NetworkSystems: 1},
-			}, []config.Generator{{Type: config.GeneratorTypeJSON}})
+			}, []config.Generator{{Type: config.GeneratorTypeJSON}}, nil)
 			require.NoError(t, err)
 			decoded := overTheWire(t, env)
 			require.Equal(t, locationsOf(t, env), locationsOf(t, decoded))

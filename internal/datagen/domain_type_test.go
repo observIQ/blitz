@@ -275,6 +275,48 @@ func TestDomainOptionsMustFit(t *testing.T) {
 	require.ErrorContains(t, err, `domain type must be one of: windows`)
 }
 
+// domainFrom is a contributor that replaces the domain with one of a type.
+func domainFrom(kind DomainType) Contributor {
+	return &partitionNames{replace: func(part Part, env *Environment) bool {
+		if part != PartDomain {
+			return false
+		}
+		env.Domain = GenerateDomainIdentity(1, "acme.example", clockNow)
+		if env.Domain.Type = kind; kind == DomainSamba {
+			env.Domain.CA = nil
+		}
+		return true
+	}}
+}
+
+// The domain that counts for the options is the one of a contributor, if it brings one.
+func TestDomainOptionsMustFitTheContributedDomain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		asked, contributed DomainType
+		want               string // the error
+	}{
+		"none, then windows":  {"", DomainWindows, ""},
+		"samba, then windows": {DomainSamba, DomainWindows, ""},
+		"none, then samba":    {"", DomainSamba, "domain: a windows domain controller is required, but the domain controllers run Samba on Linux"},
+		"windows, then samba": {DomainWindows, DomainSamba, "domain: a windows domain controller is required, but the domain controllers run Samba on Linux"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env, err := GenerateEnvironment(sharedSeed(1), &EnvironmentOpts{
+				DomainType: tc.asked, RequiredHosts: []HostRequirement{aController}, Contributor: domainFrom(tc.contributed), Now: clockNow,
+			})
+			if tc.want != "" {
+				require.EqualError(t, err, tc.want)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, slices.ContainsFunc(env.Systems, aController.accepts))
+		})
+	}
+	// One that leaves the domain alone changes nothing, and is not to blame.
+	_, err := GenerateEnvironment(sharedSeed(1), &EnvironmentOpts{RequiredHosts: []HostRequirement{aController}, Contributor: &partitionNames{}})
+	require.EqualError(t, err, "a domain controller is required, but no domain is requested")
+}
+
 // A new hostname keeps the DNS suffix of a host in no domain.
 func TestWithHostnameKeepsTheDNSSuffix(t *testing.T) {
 	s := &SystemIdentity{Hostname: "old", FQDN: "old.blitz.local"}

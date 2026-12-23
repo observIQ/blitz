@@ -88,7 +88,7 @@ func trafficEnvironment(t *testing.T, gens []config.Generator) *datagen.Environm
 	env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{
 		DomainName: "corp.example.com",
 		SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Traffic: config.EnvironmentTraffic{Enabled: true},
-	}, gens)
+	}, gens, nil)
 	require.NoError(t, err)
 	return overTheWire(t, env) // which has no bindings yet
 }
@@ -765,7 +765,7 @@ func callsDatabase(t *testing.T, standby bool) (*datagen.Environment, config.Gen
 	for seed := range int64(100) {
 		env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{
 			SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Traffic: config.EnvironmentTraffic{Enabled: true}, Counts: config.EnvironmentCounts{Systems: 40},
-		}, []config.Generator{g})
+		}, []config.Generator{g}, nil)
 		require.NoError(t, err)
 		conds, err := NewConditions(zap.NewNop(), clockwork.NewFakeClockAt(env.Traffic.Start), env, nil)
 		require.NoError(t, err)

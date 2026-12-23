@@ -37,7 +37,7 @@ func TestNoSeedIsRejected(t *testing.T) {
 				env, err = BuildEnvironment(zap.NewNop(), cfg, gens)
 			} else {
 				cfg.Failures.Enabled = true
-				env, err = buildSharedEnvironment(zap.NewNop(), cfg, gens, partitions...)
+				env, err = buildSharedEnvironment(zap.NewNop(), cfg, gens, nil, partitions...)
 			}
 			require.NoError(t, err, "seed %d", seed)
 			for _, p := range partitions {
@@ -87,11 +87,11 @@ func TestBuildEnvironmentGivesUp(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	core, logs = observer.New(zap.InfoLevel)
-	_, err = BuildEnvironmentContext(ctx, zap.New(core), config.EnvironmentConfig{}, noMachine())
+	_, err = BuildEnvironmentWith(ctx, zap.New(core), config.EnvironmentConfig{}, noMachine(), nil)
 	require.ErrorIs(t, err, context.Canceled)
 	require.Equal(t, 1, logs.FilterMessage(seedRejected).Len())
 	core, logs = observer.New(zap.InfoLevel)
-	_, err = buildShared(ctx, zap.New(core), config.EnvironmentConfig{}, noMachine())
+	_, err = buildShared(ctx, zap.New(core), config.EnvironmentConfig{}, noMachine(), nil)
 	require.ErrorIs(t, err, context.Canceled)
 	require.Equal(t, 1, logs.FilterMessage(seedRejected).Len())
 }
@@ -112,7 +112,7 @@ func TestOnlyTheProviderTriesSeeds(t *testing.T) {
 		require.NoError(t, node.Start(context.Background()))
 		t.Cleanup(func() { require.NoError(t, node.Stop(context.Background())) })
 		core, logs := observer.New(zap.InfoLevel)
-		env, err := SharedEnvironment(context.Background(), zap.New(core), envshare.NewLoad(node), cfg, time.Now())
+		env, err := SharedEnvironment(context.Background(), zap.New(core), envshare.NewLoad(node), cfg, time.Now(), nil)
 		return env, logs, err
 	}
 	json := []config.Generator{{Type: config.GeneratorTypeJSON}}

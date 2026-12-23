@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"testing"
 
 	"github.com/observiq/blitz/internal/datagen"
@@ -15,7 +16,7 @@ func TestEnvironmentConfig_OSMix(t *testing.T) {
 	}}
 	require.NoError(t, e.Validate())
 	for _, partitions := range [][]string{nil, {"a", "b"}} {
-		env, err := e.Build(nil, nil, nil, 0, partitions...)
+		env, err := e.BuildWith(context.Background(), nil, Needs{Partitions: partitions}, nil)
 		require.NoError(t, err)
 		names := map[string]int{}
 		for _, s := range env.Systems {

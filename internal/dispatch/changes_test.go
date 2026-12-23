@@ -232,3 +232,14 @@ func TestProcessesFollowTheTimeline(t *testing.T) {
 		require.False(t, p.StartTime.Before(patched.Add(time.Minute)))
 	}
 }
+
+// A host with two versions of a runtime reports the first, which is the one that an
+// upgrade starts from.
+func TestOfTwoVersionsTheFirstCounts(t *testing.T) {
+	env := &datagen.Environment{Systems: []*datagen.SystemIdentity{{Hostname: "a", Applications: []*datagen.ApplicationIdentity{
+		{Name: "Node.js", Version: "20.10.0"}, {Name: "Node.js", Version: "18.19.0"},
+	}}}}
+	require.Equal(t, []condition.Effect{{
+		Target: datagen.Endpoint{MachineID: "system/a", Software: "Node.js"}, Attributes: map[string]string{"process.runtime.version": "20.10.0"},
+	}}, versionsAtStart(env))
+}

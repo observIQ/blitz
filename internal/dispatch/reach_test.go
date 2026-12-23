@@ -37,7 +37,7 @@ func TestTheDocumentedScenario(t *testing.T) {
 	}
 	gens := []config.Generator{{Type: config.GeneratorTypePostgres}, {Type: config.GeneratorTypeJSON}, {Type: config.GeneratorTypeNginx}}
 	began := time.Now()
-	sent, err := buildSharedEnvironment(zap.NewNop(), cfg, gens, "a", "b", "c")
+	sent, err := buildSharedEnvironment(zap.NewNop(), cfg, gens, nil, "a", "b", "c")
 	require.NoError(t, err)
 	envs := map[string]*datagen.Environment{}
 	for _, name := range []string{"a", "b", "c"} {
@@ -108,7 +108,7 @@ func TestTheTimelineIsTraced(t *testing.T) {
 	seed := int64(3)
 	sent, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{
 		SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Failures: config.EnvironmentFailures{Enabled: true}, ChangeEvents: config.EnvironmentChangeEvents{Enabled: true},
-	}, cascadeGenerators(), "a", "b")
+	}, cascadeGenerators(), nil, "a", "b")
 	require.NoError(t, err)
 	env := overTheWire(t, sent)
 	require.NoError(t, env.SpeakFor("a"))
@@ -243,7 +243,7 @@ func TestALaterLoadTakesOverTheTimeline(t *testing.T) {
 // The effects of a change last from the end of its outage on.
 func TestWhenAChangeIsOver(t *testing.T) {
 	seed := int64(3)
-	env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}}, cascadeGenerators(), "a", "b")
+	env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}}, cascadeGenerators(), nil, "a", "b")
 	require.NoError(t, err)
 	require.NoError(t, env.SpeakFor("a"))
 	target := datagen.Endpoint{MachineID: env.Machines()[0].ID}
@@ -274,7 +274,7 @@ func TestReachIsLoggedOnlyWithPartitions(t *testing.T) {
 	core, logs := observer.New(zap.InfoLevel)
 	require.NoError(t, logReach(zap.New(core), hookEnv(t, cascadeGenerators()...)))
 	seed := int64(3)
-	quiet, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}}, cascadeGenerators(), "a", "b")
+	quiet, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}}, cascadeGenerators(), nil, "a", "b")
 	require.NoError(t, err)
 	require.NoError(t, quiet.SpeakFor("a"))
 	require.NoError(t, logReach(zap.New(core), quiet), "nothing ever happens there")

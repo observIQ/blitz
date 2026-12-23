@@ -491,7 +491,7 @@ func TestGenerateEnvironmentReportsMissingAddresses(t *testing.T) {
 		s.full = true
 	}
 	opts := &EnvironmentOpts{Partitions: instanceNames(1), RequiredHosts: slices.Repeat([]HostRequirement{{OS: OSMacOS}}, 300)}
-	require.ErrorContains(t, addPartitions(env, newPlacer(1), book, sharedSeed(1), opts, env.Domain), `network "Workstation-LAN" is full: no room for another subnet`)
+	require.ErrorContains(t, addPartitions(env, newPlacer(1), book, sharedSeed(1), opts, &contribution{env: env, draws: env.Domain}), `network "Workstation-LAN" is full: no room for another subnet`)
 }
 
 func TestValidateAddresses(t *testing.T) {

@@ -322,3 +322,67 @@ func TestUserSIDsRunOut(t *testing.T) {
 	_, err = GenerateUsers(1, 98_991, domain)
 	require.ErrorContains(t, err, "98990 users")
 }
+
+// Active Directory has 20 characters for a username, whatever number it ends in.
+func TestLongUsernamesAreShortened(t *testing.T) {
+	t.Parallel()
+	domain := GenerateDomainIdentity(1, "contoso.com", fixedNow)
+	generate := func(count int, surnames ...string) []*UserIdentity {
+		values := builtInUserValues()
+		values[valueFirstName] = &weightedPool{values: []WeightedValue{{"james", 1}, {"john", 1}}, upTo: []int{1, 2}}
+		pool := &weightedPool{}
+		for i, name := range surnames {
+			pool.values, pool.upTo = append(pool.values, WeightedValue{name, 1}), append(pool.upTo, i+1)
+		}
+		values[valueSurname] = pool
+		users, err := generateUsers(1, count, domain, values)
+		require.NoError(t, err)
+		return users
+	}
+
+	t.Run("the end of the name gives way", func(t *testing.T) {
+		t.Parallel()
+		users := generate(10_001, "featherstonehaug")
+		for i, want := range map[int]string{
+			0: "jfeatherstonehaug", 1: "jfeatherstonehaug2", 998: "jfeatherstonehaug999",
+			999: "jfeatherstonehau1000", 9999: "jfeatherstoneha10000",
+		} {
+			require.Equal(t, want, users[i].Username)
+		}
+		u := users[999]
+		require.Equal(t, strings.ToLower(u.FirstName)+".featherstonehaug1000@contoso.com", u.UPN, "only the username is short")
+		require.Equal(t, u.UPN, u.Email)
+		require.Equal(t, titleCase(u.FirstName)+" Featherstonehaug (1000)", u.DisplayName)
+	})
+
+	t.Run("names stay unique", func(t *testing.T) {
+		t.Parallel()
+		// Shortened, the first two are the same, and also the third with a number.
+		surnames := []string{"featherstonehaug", "featherstonehaux", "featherstonehau"}
+		users := generate(9000, surnames...)
+		seen, count, shortened := map[string]bool{}, map[string]int{}, 0
+		for _, u := range users {
+			require.LessOrEqual(t, len(u.Username), 20, u.Username)
+			for _, name := range []string{u.Username, u.UPN, u.DN} {
+				require.False(t, seen[name], name)
+				seen[name] = true
+			}
+			digits := strings.TrimLeft(u.Username, "abcdefghijklmnopqrstuvwxyz")
+			local, _, _ := strings.Cut(u.UPN, "@")
+			require.Equal(t, digits, strings.TrimLeft(local, "abcdefghijklmnopqrstuvwxyz."), "the number is the same everywhere")
+			// A name that fits is the one that it always was.
+			base := "j" + u.LastName
+			count[base]++
+			want := base
+			if count[base] > 1 {
+				want += strconv.Itoa(count[base])
+			}
+			if len(want) <= 20 {
+				require.Equal(t, want, u.Username)
+			} else {
+				shortened++
+			}
+		}
+		require.Greater(t, shortened, 3000)
+	})
+}

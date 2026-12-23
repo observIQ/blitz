@@ -22,7 +22,7 @@ func TestSharedEnvironmentWithAnOSMix(t *testing.T) {
 			SeedConfig: config.EnvironmentSeedConfig{Shared: &seed},
 			OSMix:      []config.EnvironmentOSShare{{OS: "rhel", Version: "9"}, {OS: "windows_server", Version: "2022"}},
 		}
-		env, err := buildSharedEnvironment(zap.NewNop(), cfg, json)
+		env, err := buildSharedEnvironment(zap.NewNop(), cfg, json, nil)
 		require.NoError(t, err)
 		env = overTheWire(t, env)
 		linux := 0
@@ -44,7 +44,7 @@ func TestSharedEnvironmentWithAnOSMix(t *testing.T) {
 		require.EqualError(t, BindGenerators(env, []config.Generator{metrics("aix")}),
 			"the environment has no host that a hostmetrics generator can describe, which needs an aix host: if the instance that provides the environment sets environment.os_mix, it has to list such a system and give it enough machines")
 
-		env, err = buildSharedEnvironment(zap.NewNop(), cfg, json, "a", "b")
+		env, err = buildSharedEnvironment(zap.NewNop(), cfg, json, nil, "a", "b")
 		require.NoError(t, err)
 		require.Len(t, env.Systems, 20)
 		for _, instance := range []string{"a", "b"} {
@@ -52,10 +52,10 @@ func TestSharedEnvironmentWithAnOSMix(t *testing.T) {
 			require.NoError(t, BindGenerators(env, append(json, metrics("windows"))))
 		}
 
-		_, err = buildSharedEnvironment(zap.NewNop(), cfg, append(json, metrics("aix")))
+		_, err = buildSharedEnvironment(zap.NewNop(), cfg, append(json, metrics("aix")), nil)
 		require.EqualError(t, err, "environment.os_mix lists no system for an aix host, which a generator needs")
 		cfg.DomainType = string(datagen.DomainWindows)
-		env, err = buildSharedEnvironment(zap.NewNop(), cfg, json)
+		env, err = buildSharedEnvironment(zap.NewNop(), cfg, json, nil)
 		require.NoError(t, err)
 		require.NoError(t, BindGenerators(overTheWire(t, env), []config.Generator{{Type: config.GeneratorTypeWel, Wel: config.WelGeneratorConfig{Role: "dc"}}}))
 	}

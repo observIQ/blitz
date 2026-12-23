@@ -39,7 +39,7 @@ func TestEveryInstanceDescribesMachinesOfItsPartition(t *testing.T) {
 				instances = append(instances, fmt.Sprint("blitz-", i))
 			}
 			envCfg := config.EnvironmentConfig{DomainName: "corp.example.com", SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Counts: config.EnvironmentCounts{Systems: 1, NetworkSystems: 1}}
-			sent, err := buildSharedEnvironment(zap.NewNop(), envCfg, []config.Generator{{Type: config.GeneratorTypeJSON}}, instances...)
+			sent, err := buildSharedEnvironment(zap.NewNop(), envCfg, []config.Generator{{Type: config.GeneratorTypeJSON}}, nil, instances...)
 			require.NoError(t, err)
 			describedBy := map[string]string{}
 			for _, instance := range instances {
@@ -69,7 +69,7 @@ func TestInstancesFollowOneTimeline(t *testing.T) {
 		{Type: config.GeneratorTypeNginx, Machine: "m", Nginx: config.NginxGeneratorConfig{Workers: 1, Rate: time.Second}},
 		{Type: config.GeneratorTypeFlow},
 	}
-	sent, err := buildSharedEnvironment(zap.NewNop(), envCfg, gens, "a", "b")
+	sent, err := buildSharedEnvironment(zap.NewNop(), envCfg, gens, nil, "a", "b")
 	require.NoError(t, err)
 	require.NotEmpty(t, sent.ChangeEvents)
 	require.NotEmpty(t, sent.Failures)
@@ -136,7 +136,7 @@ func TestSharedEnvironmentWithPartitions(t *testing.T) {
 		require.NoError(t, node.Start(context.Background()))
 		t.Cleanup(func() { require.NoError(t, node.Stop(context.Background())) })
 		core, logs := observer.New(zap.DebugLevel)
-		env, err := SharedEnvironment(context.Background(), zap.New(core), envshare.NewLoad(node), cfg, time.Now())
+		env, err := SharedEnvironment(context.Background(), zap.New(core), envshare.NewLoad(node), cfg, time.Now(), nil)
 		return env, logs, err
 	}
 	json := config.Generator{Type: config.GeneratorTypeJSON}

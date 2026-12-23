@@ -43,7 +43,10 @@ var wireOnly = map[protoreflect.FullName]bool{
 	"blitz.environment.v1.Environment.trace_context":  true,
 }
 
-var timeType = reflect.TypeFor[time.Time]()
+var (
+	timeType  = reflect.TypeFor[time.Time]()
+	bytesType = reflect.TypeFor[[]byte]()
+)
 
 // TestEveryFieldIsOnTheWire fails when a struct reachable from
 // datagen.Environment gains a field that is neither converted nor excluded. A
@@ -119,7 +122,7 @@ func filledEnvironment(t *testing.T, bit int) *datagen.Environment {
 	for i, family := range []datagen.ApplianceOSFamily{datagen.FamilyAOS, datagen.FamilyVSAN} {
 		h := env.HCINodes[i]
 		h.OS.Vendor, h.OS.Family = []datagen.ApplianceVendor{datagen.VendorNutanix, datagen.VendorVMware}[i], family
-		h.Hypervisor.Type = datagen.OSESXi
+		h.Hypervisor.Type, h.MaxClusterNodes, h.MaxFailedNodes = datagen.OSESXi, 100+i, new(int) // one node cannot be lost
 	}
 	// Every location has to be a slot of its own in a rack that exists, and racks
 	// have at most 100 units.
@@ -273,6 +276,10 @@ func fill(t *testing.T, v reflect.Value, n *int, bit int) {
 		v.Set(reflect.New(v.Type().Elem()))
 		fill(t, v.Elem(), n, bit)
 	case reflect.Slice:
+		if v.Type() == bytesType {
+			v.SetBytes(fmt.Appendf(nil, "bytes-%d", *n))
+			return
+		}
 		v.Set(reflect.MakeSlice(v.Type(), 2, 2))
 		fill(t, v.Index(0), n, bit)
 		fill(t, v.Index(1), n, bit)
@@ -315,8 +322,8 @@ func (c *comparison) message(v reflect.Value, m protoreflect.Message) {
 			assert.Equal(c.t, user.Username, m.Get(fd).String(), "%s on the wire", field)
 			continue
 		}
-		if v.Field(i).Kind() != reflect.Slice {
-			if fd.Message() != nil && !m.Has(fd) {
+		if v.Field(i).Kind() != reflect.Slice || v.Field(i).Type() == bytesType {
+			if fd.HasPresence() && !m.Has(fd) {
 				c.t.Errorf("%s is in the schema but ToProto does not set it", field)
 				continue
 			}
@@ -349,6 +356,8 @@ func (c *comparison) value(field string, v reflect.Value, w protoreflect.Value) 
 	switch v.Kind() {
 	case reflect.Struct:
 		c.message(v, w.Message())
+	case reflect.Slice:
+		assert.Equal(c.t, v.Bytes(), w.Bytes(), "%s on the wire", field)
 	case reflect.String:
 		assert.Equal(c.t, v.String(), w.String(), "%s on the wire", field)
 	case reflect.Int, reflect.Int64:

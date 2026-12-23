@@ -96,6 +96,25 @@ func TestTheSearchForASeedEnds(t *testing.T) {
 	}
 }
 
+// TestARandomSeedThatIsInUseComesFirst has one that Blitz drew before, and a draw that
+// gives the same one again.
+func TestARandomSeedThatIsInUseComesFirst(t *testing.T) {
+	try := func(shared int64) (tried []int64) {
+		drawSeeds(t, 5, 22)
+		seeds := NewSeedConfig()
+		seeds.Shared = shared
+		_, _ = TrySeeds(context.Background(), zap.NewNop(), seeds, func(s *SeedConfig) (*Environment, error) {
+			if tried = append(tried, s.Shared); len(tried) < 3 {
+				return nil, &SeedError{errors.New("no room")}
+			}
+			return &Environment{}, nil
+		}, 5)
+		return tried
+	}
+	require.Equal(t, []int64{5, 6, 22}, try(-1))
+	require.Equal(t, []int64{42}, try(42), "the seed of a user counts more")
+}
+
 func TestASeedOfTheUserIsNeverReplaced(t *testing.T) {
 	for _, seed := range []int64{0, 42} {
 		core, logs := observer.New(zap.InfoLevel)

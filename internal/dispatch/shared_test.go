@@ -50,8 +50,8 @@ func allGenerators() []config.Generator {
 	return gens
 }
 
-func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator, partitions ...string) (*datagen.Environment, error) {
-	return buildShared(context.Background(), logger, envCfg, gens, partitions...)
+func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator, contributor datagen.Contributor, partitions ...string) (*datagen.Environment, error) {
+	return buildShared(context.Background(), logger, envCfg, gens, contributor, partitions...)
 }
 
 // TestSharedEnvironmentSuitsAnyInstance pins that the provider's environment
@@ -60,7 +60,7 @@ func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig,
 func TestSharedEnvironmentSuitsAnyInstance(t *testing.T) {
 	for seed := range int64(5) {
 		envCfg := config.EnvironmentConfig{DomainName: "corp.example.com", SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Counts: config.EnvironmentCounts{Systems: 1, NetworkSystems: 1}}
-		env, err := buildSharedEnvironment(zap.NewNop(), envCfg, []config.Generator{{Type: config.GeneratorTypeJSON}})
+		env, err := buildSharedEnvironment(zap.NewNop(), envCfg, []config.Generator{{Type: config.GeneratorTypeJSON}}, nil)
 		require.NoError(t, err)
 		env = overTheWire(t, env)
 		gens := allGenerators()
@@ -113,7 +113,7 @@ func TestSharingKeepsTheDistribution(t *testing.T) {
 			"shared, samba":     {samba, json, nil},
 			"partitions":        {cfg, json, []string{"a", "b"}},
 		} {
-			env, err := buildSharedEnvironment(zap.NewNop(), tc.cfg, tc.gens, tc.partitions...)
+			env, err := buildSharedEnvironment(zap.NewNop(), tc.cfg, tc.gens, nil, tc.partitions...)
 			require.NoError(t, err)
 			require.Equal(t, want, linux(env), "seed %d, %s", seed, name)
 			if chosen[name] == nil {
@@ -142,7 +142,7 @@ func sharedWith(t *testing.T, seed int64) *datagen.Environment {
 	env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{
 		DomainName: "corp.example.com",
 		SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Counts: config.EnvironmentCounts{Systems: 1},
-	}, []config.Generator{{Type: config.GeneratorTypeJSON}})
+	}, []config.Generator{{Type: config.GeneratorTypeJSON}}, nil)
 	require.NoError(t, err)
 	return overTheWire(t, env)
 }
@@ -189,10 +189,10 @@ func TestPlacementInASharedEnvironment(t *testing.T) {
 	require.ErrorContains(t, BindGenerators(sharedWith(t, 1), gens), `machine "dc2"`)
 
 	// The provider's own placements always fit.
-	env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{Counts: config.EnvironmentCounts{Systems: 1}}, gens)
+	env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{Counts: config.EnvironmentCounts{Systems: 1}}, gens, nil)
 	require.NoError(t, err)
 	require.NoError(t, BindGenerators(overTheWire(t, env), gens))
-	_, err = buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{}, append(gens, config.Generator{Type: config.GeneratorTypeNop, Machine: "x"}))
+	_, err = buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{}, append(gens, config.Generator{Type: config.GeneratorTypeNop, Machine: "x"}), nil)
 	require.ErrorContains(t, err, "does not describe a host")
 }
 
@@ -215,7 +215,7 @@ func TestPlacementsLeaveScarceHosts(t *testing.T) {
 
 func TestSharedEnvironmentHoldsTheProvidersOwnNeeds(t *testing.T) {
 	dc := config.Generator{Type: config.GeneratorTypeWel, Wel: config.WelGeneratorConfig{Role: "dc"}}
-	env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{Counts: config.EnvironmentCounts{Systems: 1}}, []config.Generator{dc, dc, dc})
+	env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{Counts: config.EnvironmentCounts{Systems: 1}}, []config.Generator{dc, dc, dc}, nil)
 	require.NoError(t, err)
 	hosts := map[*datagen.SystemIdentity]bool{}
 	for i := range 3 {
@@ -267,7 +267,7 @@ func TestSharedEnvironment(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, node.Start(context.Background()))
 		t.Cleanup(func() { require.NoError(t, node.Stop(context.Background())) })
-		return SharedEnvironment(context.Background(), logger, envshare.NewLoad(node), cfg, time.Now())
+		return SharedEnvironment(context.Background(), logger, envshare.NewLoad(node), cfg, time.Now(), nil)
 	}
 
 	core, logs := observer.New(zap.InfoLevel)
@@ -331,10 +331,33 @@ func TestNewCoordination(t *testing.T) {
 	node, err = NewCoordination(zap.NewNop(), cfg, embed.TelemetrySettings{})
 	require.NoError(t, err)
 	require.NotNil(t, node)
-	_, err = SharedEnvironment(context.Background(), zap.NewNop(), envshare.NewLoad(node), &config.Config{Coordination: cfg}, time.Now())
+	_, err = SharedEnvironment(context.Background(), zap.NewNop(), envshare.NewLoad(node), &config.Config{Coordination: cfg}, time.Now(), nil)
 	require.ErrorIs(t, err, coordination.ErrNotRunning)
 
 	cfg.EnableTLS, cfg.TLS.CertificateAuthority = true, []string{"/does/not/exist"}
 	_, err = NewCoordination(zap.NewNop(), cfg, embed.TelemetrySettings{})
 	require.ErrorContains(t, err, "coordination TLS")
+}
+
+// TestNeedsOfNamesWhatNeedsThem pins that each requirement and its name are at the same
+// position.
+func TestNeedsOfNamesWhatNeedsThem(t *testing.T) {
+	gens := []config.Generator{
+		{Type: config.GeneratorTypeJSON},
+		{Type: config.GeneratorTypeWel, Wel: config.WelGeneratorConfig{Role: "dc"}},
+		{Type: config.GeneratorTypeFlow, Flow: config.FlowGeneratorConfig{ExporterVendor: "cisco"}},
+		{Type: config.GeneratorTypeWel, Machine: "one", Wel: config.WelGeneratorConfig{Role: "workstation"}},
+	}
+	placements, err := config.Placements(gens)
+	require.NoError(t, err)
+	needs := needsOf(gens, placements)
+	require.Len(t, needs.HostsFor, len(needs.Hosts))
+	require.Len(t, needs.VendorsFor, len(needs.Vendors))
+	require.Equal(t, []string{"the flow generator"}, needs.VendorsFor)
+	require.Equal(t, `machine "one" of the generators`, needs.HostsFor[0])
+	require.Contains(t, needs.Hosts[0].Roles, datagen.RoleWorkstation)
+	at := slices.Index(needs.HostsFor, "the wel generator")
+	require.Positive(t, at)
+	require.Contains(t, needs.Hosts[at].Roles, datagen.RoleDC)
+	require.Equal(t, needs.Routers, needs.OwnRouters)
 }
