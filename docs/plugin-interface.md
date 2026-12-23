@@ -15,6 +15,8 @@ A plugin that handles network flows also needs
 generated packages under `github.com/observiq/blitz/proto/blitz`. In this page,
 the *host* is Blitz.
 
+For Go there is an [SDK](../sdk/go/README.md) that takes care of most of this page.
+
 [plugins.md](plugins.md) describes how a user configures a plugin.
 
 ## Capabilities
@@ -230,13 +232,48 @@ does its part by using only what it is given:
 - The seed is a signed 64-bit integer. Where the language has only doubles, as
   Lua does, handle it as text or in two halves, because rounding it would give
   different output.
-- Random number libraries differ between languages. For the same output from two
-  languages, use an algorithm with a published definition, such as SplitMix64.
+- Random number libraries differ between languages, and between versions of one
+  language. [Random numbers](#random-numbers) defines the ones to use.
 - Compare decoded messages, not bytes. Protobuf does not promise the same bytes
   from every library.
 
 Effectors run on their own schedule and have no ticks. They get the seed in
 `Initialize`.
+
+### Random numbers
+
+The SDKs draw random numbers as defined here, so a plugin gives the same telemetry
+in every language. A plugin without an SDK should do the same.
+
+All arithmetic is on unsigned 64-bit integers. `Random(state)` is
+[SplitMix64](https://prng.di.unimi.it/splitmix64.c), started from `state`:
+
+| Method | Result |
+|--------|--------|
+| `uint64()` | the next output of SplitMix64 |
+| `below(n)` | `u mod n`, where `u` is the first `uint64()` below the largest multiple of `n` that is not over 2^64 |
+| `random()` | the top 53 bits of `uint64()`, divided by 2^53 |
+| `choice(options)` | `options[below(length)]` |
+| `bytes(n)` | the first `n` bytes of consecutive `uint64()`, each with its highest byte first |
+
+`Random.derive(seed, n1, n2, ...)` makes unrelated generators for separate things.
+With `first(s)` for the first output of SplitMix64 from state `s`, it starts at
+`state = first(seed)`, sets `state = first(state xor n)` for each number, and
+returns `Random(state)`. A negative number counts as its two's complement.
+
+The generator of a tick is `Random.derive(seed, tick.index)`. In `Contribute`, the
+one for the thing with number `n` is `Random.derive(request.seed, n)`.
+
+An implementation is right when it gives these values:
+
+| Expression | Value |
+|------------|-------|
+| `Random(0).uint64()` | `16294208416658607535` |
+| `Random(-1).uint64()` | `16490336266968443936` |
+| `Random.derive(7, 0).uint64()` | `11241344834629033336` |
+| `Random.derive(-9223372036854775808, 3).below(1000)` | `466` |
+| `Random.derive(7, 1).random()` | `0.43775600474440823` |
+| `Random.derive(7, 1).bytes(8).hex()` | `'7010c70c013e27ec'` |
 
 ## Records
 

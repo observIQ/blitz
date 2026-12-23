@@ -68,7 +68,10 @@ jobs:
               - 'generator/**/data_library/**'
               - 'internal/datagen/os_releases.json' # Is part of the binary.
               - 'internal/datagen/programs/**' # Is part of the binary.
-              - 'docs/os-releases.md' # A test compares it with the data.
+              - 'sdk/go/**'
+              # Tests compare the code with these.
+              - 'docs/os-releases.md'
+              - 'docs/plugin-interface.md'
             scripts:
               - 'scripts/**'
               - 'package/scripts/**'
