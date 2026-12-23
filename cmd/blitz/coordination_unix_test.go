@@ -182,40 +182,49 @@ func (p *process) bootTimes(t *testing.T) map[time.Time]bool {
 // machine. It booted when the one that provides the environment was launched, also for
 // the one that joins later, and for the provider when it comes back.
 func TestInstancesAgreeOnTheUptime(t *testing.T) {
-	srv := startNATS(t)
-	start := func(instance string) (p *process, booted time.Time) {
-		path := coordinatedConfig(t, srv.ClientURL(), instance, "30s",
-			"generator: {type: hostmetrics, hostmetrics: {rate: 20ms, os: linux, scrapers: [process, cpu]}}", "unused")
-		b, err := os.ReadFile(path) // #nosec G304 -- test temp file
-		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(path, bytes.Replace(b, []byte("type: file"), []byte("type: stdout"), 1), 0o600)) // #nosec G703 -- as above
-		p = startBlitz(t, path)
-		if !assert.Eventually(t, func() bool { return len(p.bootTimes(t)) > 0 }, coordinationWait, 20*time.Millisecond) {
-			t.Fatal(p.output(t))
-		}
-		all := p.bootTimes(t)
-		require.Len(t, all, 1, "nothing reboots it")
-		for booted = range all {
-		}
-		return p, booted
+	for name, environment := range map[string]string{"without traffic": "", "with traffic": "environment: {traffic: {enabled: true}}\n"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv := startNATS(t)
+			start := func(instance string) (p *process, booted time.Time) {
+				source := "generator: {type: hostmetrics, hostmetrics: {rate: 20ms, os: linux, scrapers: [process, cpu]}}"
+				if instance == "a" {
+					source = environment + source
+				}
+				path := coordinatedConfig(t, srv.ClientURL(), instance, "30s", source, "unused")
+				b, err := os.ReadFile(path) // #nosec G304 -- test temp file
+				require.NoError(t, err)
+				require.NoError(t, os.WriteFile(path, bytes.Replace(b, []byte("type: file"), []byte("type: stdout"), 1), 0o600)) // #nosec G703 -- as above
+				p = startBlitz(t, path)
+				if !assert.Eventually(t, func() bool { return len(p.bootTimes(t)) > 0 }, coordinationWait, 20*time.Millisecond) {
+					t.Fatal(p.output(t))
+				}
+				all := p.bootTimes(t)
+				require.Len(t, all, 1, "nothing reboots it")
+				for at := range all {
+					booted = at
+				}
+				return p, booted
+			}
+
+			before := time.Now()
+			a, booted := start("a")
+			require.WithinRange(t, booted, before, time.Now())
+			b, later := start("b")
+			require.Equal(t, booted, later, "b joined later")
+			a.stop(t)
+			a, later = start("a")
+			require.Equal(t, booted, later, "the provider has restarted")
+			a.stop(t)
+			b.stop(t)
+
+			// Nobody has the environment any more, so this is a new simulation.
+			before = time.Now()
+			a, booted = start("a")
+			require.WithinRange(t, booted, before, time.Now())
+			a.stop(t)
+		})
 	}
-
-	before := time.Now()
-	a, booted := start("a")
-	require.WithinRange(t, booted, before, time.Now())
-	b, later := start("b")
-	require.Equal(t, booted, later, "b joined later")
-	a.stop(t)
-	a, later = start("a")
-	require.Equal(t, booted, later, "the provider has restarted")
-	a.stop(t)
-	b.stop(t)
-
-	// Nobody has the environment any more, so this is a new simulation.
-	before = time.Now()
-	b, booted = start("a")
-	require.WithinRange(t, booted, before, time.Now())
-	b.stop(t)
 }
 
 func TestSignalWhileWaitingForTheProvider(t *testing.T) {

@@ -185,3 +185,24 @@ func BenchmarkRandomUserAgent(b *testing.B) {
 		RandomUserAgent(r)
 	}
 }
+
+func TestOn(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	const phone = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) Safari/604.1"
+	for osType, want := range map[string]string{"windows": "(Windows NT ", "darwin": "(Macintosh; ", "linux": "(X11; Linux "} {
+		for range 100 {
+			got := On(r, osType, phone)
+			if !contains(got, want) {
+				t.Fatalf("a browser on %s says %q", osType, got)
+			}
+			if On(r, osType, got) != got {
+				t.Fatalf("%q fits %s and was replaced", got, osType)
+			}
+		}
+	}
+	for _, osType := range []string{"", "aix"} {
+		if got := On(r, osType, phone); got != phone {
+			t.Errorf("os.type %q: got %q", osType, got)
+		}
+	}
+}

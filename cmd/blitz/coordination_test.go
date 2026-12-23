@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/observiq/blitz/coordination"
+	"github.com/observiq/blitz/internal/envwire"
 	"github.com/stretchr/testify/require"
 )
 
@@ -158,4 +160,64 @@ func freeAddrs(t *testing.T, n int) []net.Addr {
 		addrs = append(addrs, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: freePort(t)})
 	}
 	return addrs
+}
+
+// TestRunWithTraffic runs the CLI with traffic. An access log then names clients of
+// the environment, and the simulation learns the rate of its generator.
+func TestRunWithTraffic(t *testing.T) {
+	srv := startNATS(t)
+	observer := startObserver(t, srv)
+	outPath := filepath.Join(t.TempDir(), "out.log")
+	path := coordinatedConfig(t, srv.ClientURL(), "a", "30s", `environment:
+  counts: {systems: 60}
+  seed_config: {shared: 39}
+  traffic: {enabled: true}
+generator: {type: nginx, count: 300, nginx: {workers: 1, rate: 5ms}}`, outPath)
+	orig := configFile
+	t.Cleanup(func() { configFile = orig })
+	configFile = path
+	done := make(chan error, 1)
+	go func() { done <- run(nil, nil) }()
+
+	var rates string
+	var env []byte
+	require.Eventually(t, func() bool {
+		for _, m := range observer.Snapshot() {
+			for _, s := range m.States {
+				if s.Name == "traffic-rates" {
+					rates = string(s.Payload.Data)
+				}
+			}
+		}
+		if doc, err := observer.Fetch(context.Background(), "environment"); err == nil {
+			env = doc.Payload.Data
+		}
+		return rates != "" && env != nil
+	}, coordinationWait, 5*time.Millisecond)
+	require.NoError(t, <-done)
+	require.Contains(t, rates, `"software":"nginx","micros_per_second":200000000`)
+
+	pb, err := envwire.Unmarshal(env)
+	require.NoError(t, err)
+	machines := map[string]bool{}
+	for _, s := range pb.Systems {
+		for _, i := range s.Interfaces {
+			machines[i.Ipv4] = true
+		}
+	}
+	for _, d := range pb.NetworkSystems {
+		machines[d.ManagementInterface.GetIpv4()] = true // a load balancer is a client too
+	}
+	data, err := os.ReadFile(outPath) // #nosec G304 -- test temp file
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	require.Len(t, lines, 300, "traffic takes no permits of its own")
+	inside := 0
+	for _, l := range lines {
+		client, _, _ := strings.Cut(l, " ")
+		if machines[client] {
+			inside++
+		}
+	}
+	require.Greater(t, inside, 200)
 }

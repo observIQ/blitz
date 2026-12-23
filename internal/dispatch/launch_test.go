@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/config"
@@ -66,29 +67,28 @@ func TestSetLaunched(t *testing.T) {
 	}
 }
 
-// Every generator counts from the launch in the environment.
+// Every generator counts from the launch in the environment, and so does what the
+// machines tell each other.
 func TestGeneratorsCountFromTheLaunch(t *testing.T) {
-	host := config.Generator{Type: config.GeneratorTypeHostMetrics, HostMetrics: config.HostMetricsGeneratorConfig{Rate: time.Millisecond, OS: "linux", Scrapers: []string{"process"}, Seed: 1}}
+	host := config.Generator{Type: config.GeneratorTypeHostMetrics, HostMetrics: config.HostMetricsGeneratorConfig{Rate: time.Millisecond, OS: "linux", Scrapers: []string{"process", "cpu", "network"}, Seed: 1}}
 	flow := config.Generator{Type: config.GeneratorTypeFlow, Flow: config.FlowGeneratorConfig{Workers: 1, Rate: time.Millisecond, Seed: 1}}
-	env := hookEnv(t, host, flow)
+	env := trafficEnvironment(t, []config.Generator{host, flow})
 	launched := time.Now().Add(-2 * time.Second).Round(0)
 	SetLaunched(env, false, launched)
-	points, flows := make(chan []embed.MetricPoint, 1), make(chan embed.FlowRecord, 100)
-	for _, g := range []config.Generator{host, flow} {
-		mod, err := ForEmbed(zap.NewNop(), g, EmbedConsumers{MetricConsumer: metricCollector{points}, FlowConsumer: flowCollector(flows)}, nil, env, embed.TelemetrySettings{})
-		require.NoError(t, err)
-		require.NoError(t, mod.Start(context.Background()))
-		t.Cleanup(func() { require.NoError(t, mod.Stop(context.Background())) })
-	}
-	first := time.Now()
-	for _, p := range <-points {
-		if p.Name == "process.cpu.time" && p.Metadata.StartTime.Before(first) {
-			first = p.Metadata.StartTime
+	conds, err := NewConditions(zap.NewNop(), clockwork.NewRealClock(), env, nil)
+	require.NoError(t, err)
+	metrics, flows := start(t, host, 0, env, conds), start(t, flow, 0, env, conds)
+	require.Eventually(t, func() bool { return metrics.size() > 100 && flows.size() > 100 }, 30*time.Second, 5*time.Millisecond)
+	counters := 0
+	for _, p := range metrics.taken().metrics {
+		if p.Name == "system.cpu.time" || p.Name == "system.network.io" {
+			require.True(t, launched.Equal(p.Metadata.StartTime), "%s from %s", p.Name, p.Metadata.StartTime)
+			counters++
 		}
 	}
-	require.True(t, launched.Equal(first), "the first process starts with the machine")
-	for range 100 {
-		require.False(t, (<-flows).StartTime.Before(launched))
+	require.NotZero(t, counters)
+	for _, f := range flows.taken().flows {
+		require.False(t, f.StartTime.Before(launched), "%v", f)
 	}
 }
 
@@ -96,50 +96,63 @@ func TestGeneratorsCountFromTheLaunch(t *testing.T) {
 // show the same: a machine that has booted when the instance joined. It does not boot again
 // when the clock gets there.
 func TestGeneratorsWithAClockThatIsBehind(t *testing.T) {
-	// How long the first metrics take depends on the computer.
-	for by := 200 * time.Millisecond; !generatorsBehind(t, by); by *= 4 {
-		require.Less(t, by, 10*time.Second, "no metrics came before the start")
+	for name, scrapers := range map[string][]string{"network alone": {"network"}, "with the process scraper": {"process", "cpu", "network"}} {
+		t.Run(name, func(t *testing.T) {
+			// How long the first metrics take depends on the computer.
+			for by := 200 * time.Millisecond; !generatorsBehind(t, scrapers, by); by *= 4 {
+				require.Less(t, by, 10*time.Second, "no metrics came before the start")
+			}
+		})
 	}
 }
 
 // generatorsBehind runs generators with a clock that is behind until it has caught up. It
 // returns false when that was before the first metrics, so that they show nothing.
-func generatorsBehind(t *testing.T, by time.Duration) bool {
+func generatorsBehind(t *testing.T, scrapers []string, by time.Duration) bool {
 	t.Helper()
-	host := config.Generator{Type: config.GeneratorTypeHostMetrics, HostMetrics: config.HostMetricsGeneratorConfig{Rate: time.Millisecond, OS: "linux", Scrapers: []string{"process", "cpu"}, Seed: 1}}
+	host := config.Generator{Type: config.GeneratorTypeHostMetrics, HostMetrics: config.HostMetricsGeneratorConfig{Rate: time.Millisecond, OS: "linux", Scrapers: scrapers, Seed: 1}}
 	flow := config.Generator{Type: config.GeneratorTypeFlow, Flow: config.FlowGeneratorConfig{Workers: 1, Rate: time.Millisecond, Seed: 1}}
-	env := hookEnv(t, host, flow)
+	env := trafficEnvironment(t, []config.Generator{host, flow})
 	env.Start = time.Now().Add(by).Round(0)
-	joined := time.Now().Round(0)
-	SetLaunched(env, true, joined)
+	env.Traffic.Start = env.Start.Add(time.Millisecond)
+	SetLaunched(env, true, time.Now())
 	if time.Now().After(env.Start) {
 		return false
 	}
 	booted := env.Booted()
-	require.False(t, booted.Before(joined))
-	points, flows := make(chan []embed.MetricPoint), make(chan embed.FlowRecord, 1)
-	for _, g := range []config.Generator{host, flow} {
-		mod, err := ForEmbed(zap.NewNop(), g, EmbedConsumers{MetricConsumer: metricCollector{points}, FlowConsumer: flowCollector(flows)}, nil, env, embed.TelemetrySettings{})
-		require.NoError(t, err)
-		require.NoError(t, mod.Start(context.Background()))
-		t.Cleanup(func() { require.NoError(t, mod.Stop(context.Background())) })
-	}
+	require.True(t, booted.Before(env.Start))
+	conds, err := NewConditions(zap.NewNop(), clockwork.NewRealClock(), env, nil)
+	require.NoError(t, err)
+	metrics, flows := start(t, host, 0, env, conds), start(t, flow, 0, env, conds)
+	eventually(t, func() bool {
+		return time.Now().After(env.Start.Add(100*time.Millisecond)) && metrics.size() > 100 && flows.size() > 100
+	})
+
 	early, last := 0, map[string]float64{}
-	for now := time.Now(); now.Before(env.Start.Add(100 * time.Millisecond)); {
-		for _, p := range <-points {
-			if p.Name != "system.cpu.time" {
-				continue
-			}
-			now = p.Metadata.Timestamp
-			if now.Before(env.Start) {
-				early++
-			}
-			series := p.Metadata.Attributes["cpu"] + p.Metadata.Attributes["state"]
-			require.Equal(t, booted, p.Metadata.StartTime.Round(0))
-			require.GreaterOrEqual(t, *p.DoubleValue, last[series], series)
-			last[series] = *p.DoubleValue
+	for _, p := range metrics.taken().metrics {
+		var v float64
+		switch p.Name {
+		case "system.cpu.time":
+			v = *p.DoubleValue
+		case "system.network.io", "system.network.packets", "system.network.errors", "system.network.dropped":
+			v = float64(*p.IntValue)
+		default:
+			continue
 		}
-		require.Equal(t, booted, (<-flows).ExporterBootTime.Round(0))
+		if p.Metadata.Timestamp.Before(env.Start) {
+			early++
+		}
+		a := p.Metadata.Attributes
+		series := p.Name + " " + a["direction"] + a["cpu"] + a["state"]
+		require.True(t, booted.Equal(p.Metadata.StartTime), "%s from %s", series, p.Metadata.StartTime)
+		require.False(t, p.Metadata.Timestamp.Before(booted), series)
+		require.GreaterOrEqual(t, v, last[series], series)
+		last[series] = v
+	}
+	require.NotZero(t, last["system.network.io receive"])
+	for _, f := range flows.taken().flows {
+		require.True(t, booted.Equal(f.ExporterBootTime), "%s", f.ExporterBootTime)
+		require.False(t, f.StartTime.Before(booted), "%v", f)
 	}
 	return early > 0
 }
@@ -179,16 +192,4 @@ func TestHardwareCountsFromTheLaunch(t *testing.T) {
 			require.Equal(t, 5, counted)
 		})
 	}
-}
-
-type flowCollector chan embed.FlowRecord
-
-func (c flowCollector) ConsumeFlows(_ context.Context, flows []embed.FlowRecord) error {
-	for _, f := range flows {
-		select {
-		case c <- f:
-		default:
-		}
-	}
-	return nil
 }

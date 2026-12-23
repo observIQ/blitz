@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -74,6 +75,57 @@ func TestEmbeddedInstancesDivideAnEnvironment(t *testing.T) {
 	require.NotEmpty(t, hosts["a"])
 	require.NotEmpty(t, hosts["b"])
 	require.NotEqual(t, hosts["a"], hosts["b"])
+}
+
+// The traffic between the machines depends on the generators of every instance, so
+// each has to know those of the others, whether or not their modules run yet.
+func TestEmbeddedInstancesShareTheirRates(t *testing.T) {
+	srv, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: server.RANDOM_PORT, NoLog: true, NoSigs: true})
+	require.NoError(t, err)
+	srv.Start()
+	t.Cleanup(func() {
+		srv.Shutdown()
+		srv.WaitForShutdown()
+	})
+	require.True(t, srv.ReadyForConnections(10*time.Second))
+
+	var nodes []*coordination.Node
+	for _, instance := range []string{"a", "b"} {
+		yaml := fmt.Appendf(nil, `
+generator:
+  type: nginx
+output:
+  type: nop
+coordination:
+  servers: [%q]
+  instance: %s
+  environmentProvider: a
+`, srv.ClientURL(), instance)
+		if instance == "a" { // only the provider has one
+			yaml = append(yaml, "environment: {traffic: {enabled: true}}\n"...)
+		}
+		opts := config.EmbedOpts{LogConsumer: &mockConsumer{}}
+		opts.Coordination, err = config.NewCoordination(yaml, opts)
+		require.NoError(t, err)
+		require.NoError(t, opts.Coordination.Start(context.Background()))
+		t.Cleanup(func() { require.NoError(t, opts.Coordination.Stop(context.Background())) })
+		_, err = config.LoadModules(yaml, opts)
+		require.NoError(t, err)
+		nodes = append(nodes, opts.Coordination)
+	}
+	// What an instance passes on is all that it knows.
+	require.Eventually(t, func() bool {
+		complete := 0
+		for _, m := range nodes[0].Snapshot() {
+			for _, s := range m.States {
+				var known map[string]any
+				if s.Name == "traffic-rates" && json.Unmarshal(s.Payload.Data, &known) == nil && known["a"] != nil && known["b"] != nil {
+					complete++
+				}
+			}
+		}
+		return complete == 2
+	}, 10*time.Second, 5*time.Millisecond)
 }
 
 // bootConsumer keeps the time that the first counter of processor time counts from.

@@ -329,3 +329,18 @@ func TestEnvironmentConfig_Failures(t *testing.T) {
 	require.NotEmpty(t, env.Failures)
 	require.Empty(t, env.ChangeEvents)
 }
+
+func TestEnvironmentConfig_Traffic(t *testing.T) {
+	seeds := EnvironmentSeedConfig{Shared: i64(3), Traffic: i64(4)}
+	off, err := EnvironmentConfig{SeedConfig: seeds}.Build(nil, nil, nil, 0)
+	require.NoError(t, err)
+	require.Nil(t, off.Traffic)
+	on, err := EnvironmentConfig{SeedConfig: seeds, Traffic: EnvironmentTraffic{Enabled: true}}.Build(nil, nil, nil, 0)
+	require.NoError(t, err)
+	require.NotNil(t, on.Traffic)
+	require.Equal(t, int64(4), on.Traffic.Seed)
+	require.WithinDuration(t, time.Now(), on.Traffic.Start, time.Minute)
+	for i := range on.Systems {
+		require.Equal(t, off.Systems[i].Hostname, on.Systems[i].Hostname)
+	}
+}

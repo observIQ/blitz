@@ -1346,6 +1346,30 @@ func TestWindowsAreCountedFromTheOrigin(t *testing.T) {
 	}
 }
 
+// What a program listens on does not depend on where its clients are.
+func TestAProgramListensForClientsOnItsOwnMachine(t *testing.T) {
+	m := newModel(t, environment(t, 200), Options{})
+	local, remote := 0, 0
+	for r := range m.graph.All() {
+		if r.Type != datagen.TalksTo || !isWeb(r.Protocol) {
+			continue
+		}
+		protocol, port := m.Listens(r.To)
+		require.Equal(t, r.Protocol, protocol, r.To)
+		require.EqualValues(t, r.Port, port)
+		if m.Requests(r.To) == nil {
+			local++
+		} else {
+			remote++
+		}
+	}
+	require.NotZero(t, local)
+	require.NotZero(t, remote)
+	protocol, port := m.Listens(datagen.Endpoint{MachineID: "none"})
+	require.Empty(t, protocol)
+	require.Zero(t, port)
+}
+
 func TestAProtocolWithoutAShapeOfItsOwn(t *testing.T) {
 	require.Equal(t, other, shapeOf(datagen.Relationship{Protocol: "gopher"}, datagen.Machine{Kind: datagen.KindSystem}))
 }
