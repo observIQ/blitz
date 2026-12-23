@@ -43,6 +43,7 @@ environment:
     network_systems: 108
     machine_types: 109  # the five machine types below network_systems in counts
     time: 110           # NTP servers and every machine's clock
+    physical_locations: 111 # the rack or other place every machine is in
 
   # How many of each identity type to generate. A zero (omitted) count uses the
   # datagen default shown below.
@@ -261,6 +262,50 @@ agree on every machine's clock at every moment.
 
 In Go, a `datagen.TimeCoordinator` reads the clocks. See
 [Machine clocks](datagen.md#machine-clocks).
+
+## Physical locations
+
+Every machine in the environment is somewhere: at a site, and as far as it
+applies in a datacenter, a room, a row, a rack and the rack units it fills. No
+two machines fill the same unit, and each fills as many as the real model does.
+
+| Machine | Where it is |
+|---------|-------------|
+| Servers, domain controllers, software routers and hypervisor hosts | In the server racks. Domain controllers are spread over racks, and so are software routers. |
+| Workstations, which include every macOS host | At the main site, `site-01`, with no room or rack. |
+| Top-of-rack switches (Arista 7050SX3 and 7280SR3, Juniper EX4300) | At the top of a server rack, one to a rack. When there are more switches than racks with servers, the rest are in racks that have no servers yet. |
+| Access switches (Catalyst 9300) | In a wiring closet at `site-01`, outside the datacenter, up to eight to a closet. |
+| Other network devices | In the network racks. Two of the same model, usually a redundant pair, are in different racks. |
+| Storage arrays and backup appliances | In racks for each kind, apart from each other. A backup appliance is as high as its capacity needs. |
+| Hyperconverged nodes and object store nodes | A cluster is in three neighboring racks, evenly spread. |
+| Mainframes | A frame of their own, which counts as a rack with nothing else in it. |
+| Edge gateways | At a field site of their own, `field-01` and up, on a wall or a DIN rail. |
+
+Racks are 42 units high, and the top two are kept for switches. Datacenter racks
+have two power feeds, and wiring closets one. All datacenter rooms have the same
+floor plan: six rows of up to twelve racks. The default environment fits in the
+first two rows of one room. A larger one fills more rows, then a second room,
+then a datacenter at another site. Racks that would be empty are left out.
+
+Some things are simpler than in a real fleet:
+
+- The environment does not say which hosts are virtual, so each is a server of
+  its own, one or two rack units high.
+- An array has one drive shelf, whatever its capacity.
+- A mainframe is one frame, although large ones have up to four.
+- The four `ntp` servers have no location.
+
+The sites are not the Active Directory sites of the domain, which are only names
+in the directory.
+
+The `physical_locations` seed drives the locations and nothing else. Instances
+that share an environment agree on them.
+
+> Generators do not write locations into their records yet.
+
+In Go, a `datagen.PhysicalLayout` tells which machines are in a place, which ones
+a power feed supplies, and how close two are. See
+[Machine locations](datagen.md#machine-locations).
 
 ## Projected resource attributes
 

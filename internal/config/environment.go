@@ -36,6 +36,8 @@ type EnvironmentSeedConfig struct {
 	NetworkSystems *int64 `yaml:"network_systems,omitempty" mapstructure:"network_systems,omitempty"`
 	MachineTypes   *int64 `yaml:"machine_types,omitempty" mapstructure:"machine_types,omitempty"`
 	Time           *int64 `yaml:"time,omitempty" mapstructure:"time,omitempty"`
+
+	PhysicalLocations *int64 `yaml:"physical_locations,omitempty" mapstructure:"physical_locations,omitempty"`
 }
 
 // EnvironmentCounts mirrors the count fields of datagen.EnvironmentOpts. A zero
@@ -137,6 +139,9 @@ func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.Appliance
 	}
 	if sc.Time != nil {
 		seeds.Time = *sc.Time
+	}
+	if sc.PhysicalLocations != nil {
+		seeds.PhysicalLocations = *sc.PhysicalLocations
 	}
 	seeds.Init(logger)
 

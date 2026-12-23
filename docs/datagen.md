@@ -48,9 +48,9 @@ environment:
     systems: 99999               # per-type overrides (optional)
     users: 88888
     # groups, services, applications, networks, domains, storage_systems,
-    # network_systems, machine_types, and time fall back to shared when omitted or
-    # set to -1; setting any of them to 0 or a positive int gives that type its own
-    # deterministic seed.
+    # network_systems, machine_types, time, and physical_locations fall back to
+    # shared when omitted or set to -1; setting any of them to 0 or a positive int
+    # gives that type its own deterministic seed.
 ```
 
 Each key also has a CLI flag and an environment variable named after its YAML
@@ -452,13 +452,14 @@ for _, m := range env.Machines() {
 }
 ```
 
-A new kind of machine needs a line in `Machines()`. It also needs a
-`Clock` field and a case in `Machine.clock()`, so that it keeps time like the
-others.
+A new kind of machine needs a line in `Machines()`. It also needs a `Clock` and a
+`Location` field, a case in `Machine.clock()` and `Machine.location()`, and a
+place in `assignLocations`. A new model of an existing kind needs its height in
+`modelMounts` (`rack_units.go`). A test fails until it has one.
 
 ## Machine clocks
 
-The last stage of `GenerateEnvironment` creates the environment's `TimeServers`
+Near its end, `GenerateEnvironment` creates the environment's `TimeServers`
 and gives every machine a `Clock`: its upstream, stratum, poll interval, offset,
 jitter and drift. [environment.md](environment.md#clocks) describes the
 hierarchy. A `TimeCoordinator` tells what a clock reads:
@@ -482,3 +483,49 @@ architectures.
 Each machine's values come from its own RNG, seeded from the `time` seed and the
 machine's ID, so adding an appliance or a host that is not a domain controller
 leaves the other clocks as they were.
+
+## Machine locations
+
+The last stage of `GenerateEnvironment` gives every machine a `Location`, and the
+environment the `Sites` those refer to: a tree of sites, datacenters, rooms, rows
+and racks. [environment.md](environment.md#physical-locations) describes what
+goes where. A `PhysicalLayout` answers questions about them:
+
+```go
+layout, err := datagen.NewPhysicalLayout(env)
+if err != nil {
+    return err // an unknown place, or two machines in one rack unit
+}
+at := *server.Location
+layout.MachinesIn(at) // everything in the server's rack
+layout.MachinesIn(datagen.PhysicalLocation{Site: at.Site, Datacenter: at.Datacenter})
+
+for _, feed := range layout.PowerFeeds(at) { // "site-01/datacenter-01/room-01/row-02/rack-07/pdu-a"
+    layout.MachinesPoweredBy(feed)
+}
+
+if server.Location.ProximityTo(array.Location) >= datagen.SameRow {
+    // the same row or rack
+}
+```
+
+A machine in a rack with two feeds runs until both fail.
+
+A location goes only as deep as is known. What an empty field means:
+
+| Location | Meaning |
+|----------|---------|
+| `nil` | Nothing is known, as for a virtual machine in a hand-built environment. Its proximity to anything is `ProximityUnknown`. |
+| Only `Site` | At the site, but in no known room, such as a workstation. |
+| `Room` without `Datacenter` | In a room outside any datacenter, such as a wiring closet. |
+| `Rack` with `Unit` 0 | In the rack, but not in one slot of it, such as a mainframe. |
+
+Generated machines always have a location. The nodes of an `ObjectStoreIdentity`
+have their own, and the store's is the smallest place that holds them all. It is
+`nil` for a store with nodes in several datacenters, since each of those is a
+site. A store is in every place that holds one of its nodes.
+
+Each machine's draws come from its own RNG, seeded from the `physical_locations`
+seed and the machine's ID, and each kind has racks of its own. A machine added at
+the end of its list therefore leaves the others where they were. That includes
+the hosts and devices added for the configured generators.

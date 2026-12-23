@@ -77,6 +77,8 @@ type StorageSystemIdentity struct {
 
 	// Clock is how the array keeps time (populated by environment generation).
 	Clock *MachineClock
+	// Location is where the array is (populated by environment generation).
+	Location *PhysicalLocation
 }
 
 // storageModelSpec describes a concrete storage model: its vendor, the OS

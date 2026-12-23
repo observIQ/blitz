@@ -49,8 +49,79 @@ message Environment {
   // Edge gateways.
   repeated EdgeGateway edge_gateways = 24;
 
+  // The places the machines' locations refer to.
+  repeated Site sites = 25;
+
   // The NTP servers the machines' clocks follow.
   repeated TimeServer time_servers = 30;
+}
+
+// PhysicalLocation is where a machine physically is, from the site down to the
+// rack units it fills. It goes only as deep as the machine does: a workstation
+// has only a site. The names are those of the Environment's sites and what is
+// in them.
+message PhysicalLocation {
+  // Site name, such as "site-01".
+  string site = 1;
+  // Datacenter name, unique in its site. Empty for a machine that is in no
+  // datacenter, which may still be in a room, such as a wiring closet.
+  string datacenter = 2;
+  // Room name, unique in its datacenter, or in its site outside of one.
+  string room = 3;
+  // Row name, unique in its room.
+  string row = 4;
+  // Rack name, unique in its row.
+  string rack = 5;
+  // Lowest rack unit the machine fills, counted from 1 at the bottom. 0 when
+  // the machine is not in one slot of the rack.
+  int64 unit = 6;
+  // Number of rack units the machine fills. 0 when unit is.
+  int64 units = 7;
+}
+
+// Site is a campus, a building or an outdoor location.
+message Site {
+  // Site name, unique in the environment.
+  string name = 1;
+  // Datacenters at the site.
+  repeated Datacenter datacenters = 2;
+  // Rooms with racks outside of the datacenters, such as wiring closets.
+  repeated Room rooms = 3;
+}
+
+// Datacenter is a building, or part of one, that houses machines.
+message Datacenter {
+  // Datacenter name, unique in its site.
+  string name = 1;
+  // Rooms in the datacenter.
+  repeated Room rooms = 2;
+}
+
+// Room is a room with rows of racks.
+message Room {
+  // Room name, unique in its datacenter, or in its site outside of one.
+  string name = 1;
+  // Rows in the room.
+  repeated Row rows = 2;
+}
+
+// Row is a row of racks.
+message Row {
+  // Row name, unique in its room.
+  string name = 1;
+  // Racks in the row.
+  repeated Rack racks = 2;
+}
+
+// Rack is a rack, or the frame of a mainframe.
+message Rack {
+  // Rack name, unique in its row.
+  string name = 1;
+  // Height in rack units, from 1 to 100.
+  int64 units = 2;
+  // IDs of the power distribution units in the rack, unique in the
+  // environment. A machine in the rack runs as long as one of them does.
+  repeated string power_feeds = 3;
 }
 
 // TraceContext carries W3C Trace Context (https://www.w3.org/TR/trace-context/)
@@ -206,6 +277,9 @@ message System {
   // Selection for a generator that names no application passes over it while
   // any other machine fits.
   bool built_for_apps = 18;
+
+  // Where the machine is. Not set when it is not known.
+  PhysicalLocation location = 60;
 
   // How the machine keeps time. Not set when it is always right.
   MachineClock clock = 65;
@@ -382,6 +456,9 @@ message StorageSystem {
   // Management port.
   NetworkInterface management_interface = 14;
 
+  // Where the array is. Not set when it is not known.
+  PhysicalLocation location = 60;
+
   // How the array keeps time. Not set when it is always right.
   MachineClock clock = 65;
 }
@@ -478,6 +555,9 @@ message NetworkSystem {
   Proxy proxy = 42;
   // Deep packet inspection.
   Dpi dpi = 43;
+
+  // Where the device is. Not set when it is not known.
+  PhysicalLocation location = 60;
 
   // How the device keeps time. Not set when it is always right.
   MachineClock clock = 65;
@@ -600,6 +680,10 @@ message ObjectStore {
   // Management port. Its name is empty when the vendor does not document one.
   NetworkInterface management_interface = 11;
 
+  // The smallest place that holds all of the store's nodes, which have their own
+  // locations. Not set when no place does, or when it is not known.
+  PhysicalLocation location = 60;
+
   // How the store keeps time. Not set when it is always right.
   MachineClock clock = 65;
 }
@@ -610,6 +694,9 @@ message ObjectStoreNode {
   string name = 1;
   // Number of drives that hold objects.
   int64 drives = 3;
+
+  // Where the node is. Not set when it is not known.
+  PhysicalLocation location = 60;
 }
 
 // BackupAppliance is a deduplicating backup target.
@@ -632,6 +719,9 @@ message BackupAppliance {
   StorageCapacity capacity = 8;
   // Management port. Its name is empty when the vendor does not document one.
   NetworkInterface management_interface = 9;
+
+  // Where the appliance is. Not set when it is not known.
+  PhysicalLocation location = 60;
 
   // How the appliance keeps time. Not set when it is always right.
   MachineClock clock = 65;
@@ -663,6 +753,9 @@ message HciNode {
   repeated StorageDrive drives = 13;
   // Management port. Its name is empty when the vendor does not document one.
   NetworkInterface management_interface = 14;
+
+  // Where the node is. Not set when it is not known.
+  PhysicalLocation location = 60;
 
   // How the node keeps time. Not set when it is always right.
   MachineClock clock = 65;
@@ -698,6 +791,9 @@ message Mainframe {
   repeated Lpar lpars = 13;
   // Management port. Its name is empty when the vendor does not document one.
   NetworkInterface management_interface = 14;
+
+  // Where the mainframe is. Not set when it is not known.
+  PhysicalLocation location = 60;
 
   // How the mainframe keeps time. Not set when it is always right.
   MachineClock clock = 65;
@@ -736,6 +832,9 @@ message EdgeGateway {
   string uplink = 8;
   // Management port. Its name is empty when the vendor does not document one.
   NetworkInterface management_interface = 10;
+
+  // Where the gateway is. Not set when it is not known.
+  PhysicalLocation location = 60;
 
   // How the gateway keeps time. Not set when it is always right.
   MachineClock clock = 65;

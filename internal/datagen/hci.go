@@ -28,6 +28,8 @@ type HCINodeIdentity struct {
 
 	// Clock is how the node keeps time (populated by environment generation).
 	Clock *MachineClock
+	// Location is where the node is (populated by environment generation).
+	Location *PhysicalLocation
 }
 
 // MinHCICluster is the fewest nodes that a HyperFlex cluster takes.
