@@ -193,11 +193,22 @@ func TestPeersUseTheOneThatWorks(t *testing.T) {
 
 // The standby is up from the start, but nobody has turned to it yet.
 func TestPeersBehindALinkThatIsDown(t *testing.T) {
-	set := NewSet(zap.NewNop(), clockwork.NewFakeClockAt(start), []Effect{{Target: machine("link"), From: at(time.Second), Until: at(2 * time.Second), Absent: true}})
-	p := Peers{Servers: []*Hook{set.Hook(machine("a"))}, Link: set.Hook(machine("link"))}
+	link := Link(program("web", "node"), "database")
+	require.NotEqual(t, link, Link(program("web", "node"), "cache"))
+	set := NewSet(zap.NewNop(), clockwork.NewFakeClockAt(start), []Effect{
+		{Target: link, From: at(time.Second), Until: at(2 * time.Second), Absent: true},
+		{Target: machine("a"), From: at(time.Second), Absent: true},
+	})
+	p := Peers{Servers: []*Hook{set.Hook(machine("a")), set.Hook(machine("b"))}, Link: set.Hook(link)}
+	require.Nil(t, set.Hook(program("web", "node")).Changes(), "the program itself goes on")
 	require.False(t, p.StateAt(start).Absent)
 	require.True(t, p.StateAt(at(time.Second)).Absent)
 	require.False(t, p.StateAt(at(2*time.Second)).Absent)
+	for second, want := range []int{0, 0, 1} {
+		i, state := p.At(at(time.Duration(second) * time.Second))
+		require.Equal(t, want, i, "at %d s", second)
+		require.Equal(t, second == 1, state.Absent, "at %d s", second)
+	}
 }
 
 func TestAStateInThePast(t *testing.T) {
@@ -284,6 +295,39 @@ func TestTimeIsThatOfTheClock(t *testing.T) {
 	require.Equal(t, start, NewSet(zap.NewNop(), clockwork.NewFakeClockAt(start), []Effect{{}}).Hook(machine(web)).Time())
 	var none *Hook
 	require.WithinDuration(t, time.Now(), none.Time(), time.Minute)
+}
+
+func TestStatesOfAnyTime(t *testing.T) {
+	set := NewSet(zap.NewNop(), clockwork.NewFakeClockAt(start), []Effect{
+		{Target: machine("a"), From: at(10 * time.Second), Until: at(20 * time.Second), Absent: true},
+	})
+	a, b := set.Hook(machine("a")), set.Hook(machine("b"))
+	for d, absent := range map[time.Duration]bool{-time.Hour: false, 10*time.Second - 1: false, 10 * time.Second: true, 20*time.Second - 1: true, 20 * time.Second: false} {
+		require.Equal(t, absent, a.At(at(d)).Absent, d)
+		i, state := Peers{Servers: []*Hook{a, b}}.At(at(d))
+		require.Equal(t, map[bool]int{false: 0, true: 1}[absent], i)
+		require.False(t, state.Absent)
+		i, state = Peers{Servers: []*Hook{b, a}}.At(at(d))
+		require.Zero(t, i)
+		require.False(t, state.Absent)
+	}
+	i, state := Peers{Servers: []*Hook{a, a}}.At(at(10 * time.Second))
+	require.Equal(t, 1, i, "the last one, when all are down")
+	require.True(t, state.Absent)
+
+	require.Equal(t, []time.Time{at(10 * time.Second), at(20 * time.Second)}, a.Changes())
+	require.Empty(t, b.Changes())
+	revision := a.Revision()
+	require.Equal(t, revision, b.Revision())
+	set.Replace(nil)
+	require.NotEqual(t, revision, a.Revision())
+	require.Empty(t, a.Changes())
+
+	var none *Hook
+	require.False(t, a.At(at(15*time.Second)).Absent)
+	require.Equal(t, none.Now(), none.At(start))
+	require.Nil(t, none.Changes())
+	require.Zero(t, none.Revision())
 }
 
 func TestBooted(t *testing.T) {

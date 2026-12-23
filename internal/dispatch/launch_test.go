@@ -23,33 +23,43 @@ func TestSetLaunchedKeepsTheStart(t *testing.T) {
 		EffectsOf = func(*datagen.Environment) []condition.Effect {
 			return []condition.Effect{{From: failure, Until: failure.Add(time.Second), Absent: true}}
 		}
-		env := &datagen.Environment{Start: start}
+		env := &datagen.Environment{Start: start, Traffic: &datagen.Traffic{Start: start.Add(time.Second)}}
 		SetLaunched(env, true, start.Add(time.Hour))
 		require.Equal(t, start, env.Launched())
 	}
 }
 
+// Without a start in the environment, which an older Blitz does not send.
 func TestSetLaunched(t *testing.T) {
 	launched := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	began := launched.Add(-time.Hour) // the simulation, which this instance joins
+	soon := launched.Add(time.Second) // when the environment is built
 	restart := func(from time.Time) condition.Effect {
 		return condition.Effect{From: from, Until: from.Add(time.Minute), Absent: true}
 	}
 	for name, tc := range map[string]struct {
 		shared  bool
+		traffic time.Time
 		effects []condition.Effect
 		want    time.Time
 	}{
-		"alone":                          {false, []condition.Effect{restart(launched.Add(-time.Hour))}, launched},
-		"shared":                         {true, nil, launched},
-		"shared, joined after a failure": {true, []condition.Effect{{}, restart(launched.Add(-time.Minute)), restart(launched.Add(-time.Hour)), restart(launched.Add(time.Hour))}, began},
-		"shared, before any failure":     {true, []condition.Effect{restart(launched.Add(time.Hour))}, launched},
+		"alone":                              {false, time.Time{}, nil, launched},
+		"alone, with traffic":                {false, soon, nil, launched},
+		"alone, and the clock was set back":  {false, began, nil, began},
+		"shared":                             {true, time.Time{}, nil, launched},
+		"shared, with traffic":               {true, began, []condition.Effect{restart(launched.Add(-time.Minute))}, began},
+		"shared, with traffic, by its clock": {true, soon, nil, soon},
+		"shared, joined after a failure":     {true, time.Time{}, []condition.Effect{{}, restart(launched.Add(-time.Minute)), restart(launched.Add(-time.Hour)), restart(launched.Add(time.Hour))}, began},
+		"shared, before any failure":         {true, time.Time{}, []condition.Effect{restart(launched.Add(time.Hour))}, launched},
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := EffectsOf
 			t.Cleanup(func() { EffectsOf = before })
 			EffectsOf = func(*datagen.Environment) []condition.Effect { return tc.effects }
 			env := &datagen.Environment{}
+			if !tc.traffic.IsZero() {
+				env.Traffic = &datagen.Traffic{Start: tc.traffic}
+			}
 			SetLaunched(env, tc.shared, launched)
 			require.Equal(t, tc.want, env.Launched())
 		})
