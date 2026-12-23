@@ -5,9 +5,23 @@ local plugin = {
 }
 
 function plugin:initialize()
-  self.doors = self.config.doors or {"lobby"}
+  for setting in pairs(self.config) do
+    if setting ~= "doors" then
+      error(blitz.ConfigError("there is no setting " .. setting))
+    end
+  end
+  self.doors = self.config.doors
+  if self.doors == nil then
+    self.doors = {"lobby"}
+  end
+  local wrong = blitz.ConfigError("doors has to be a list with at least one name")
   if type(self.doors) ~= "table" or #self.doors == 0 then
-    error(blitz.ConfigError("doors has to be a list with at least one name"))
+    error(wrong)
+  end
+  for _, door in ipairs(self.doors) do
+    if type(door) ~= "string" or door == "" then
+      error(wrong)
+    end
   end
 end
 

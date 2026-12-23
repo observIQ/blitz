@@ -13,7 +13,8 @@ A plugin can make telemetry (Producer), deliver it (Output), translate it
 
 ## An example
 
-This plugin produces a log line whenever someone opens a door:
+This plugin produces a log line whenever someone opens a door. It is in
+[examples/door_badges.py](examples/door_badges.py):
 
 ```python
 import blitz_plugin as blitz
@@ -25,8 +26,12 @@ class DoorBadges(blitz.Plugin):
     produces = (blitz.LOGS,)
 
     def initialize(self):
-        self.doors = self.config.get("doors", ["lobby"])
-        if not isinstance(self.doors, list) or not self.doors:
+        if unknown := sorted(self.config.keys() - {"doors"}):
+            raise blitz.ConfigError(f"there is no setting {unknown[0]}")
+        doors = self.config.get("doors")
+        self.doors = ["lobby"] if doors is None else doors
+        names = self.doors if isinstance(self.doors, list) else []
+        if not names or not all(isinstance(name, str) and name for name in names):
             raise blitz.ConfigError("doors has to be a list with at least one name")
 
     def produce(self, tick):

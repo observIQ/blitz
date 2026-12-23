@@ -1,5 +1,5 @@
 # Separate from ci.yml, so that the Go build needs no Python and a change to Go
-# code runs this only if it is in the plugin host or in the merge queue.
+# code runs this only if it is in the plugin host, an SDK or the merge queue.
 name: Python SDK
 
 on:
@@ -11,6 +11,8 @@ on:
       - 'proto/**/*.proto'
       - 'internal/pluginhost/**'
       - 'internal/recordwire/**' # A test has it read the records.
+      - 'sdk/go/**' # The examples of all SDKs have to do the same.
+      - 'sdk/lua/**'
       - 'docs/plugin-interface.md' # Has values that a test reads.
       - '.github/workflows/sdk-python.yml'
   pull_request:
@@ -19,6 +21,8 @@ on:
       - 'proto/**/*.proto'
       - 'internal/pluginhost/**'
       - 'internal/recordwire/**' # A test has it read the records.
+      - 'sdk/go/**' # The examples of all SDKs have to do the same.
+      - 'sdk/lua/**'
       - 'docs/plugin-interface.md' # Has values that a test reads.
       - '.github/workflows/sdk-python.yml'
   merge_group:
@@ -80,7 +84,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
-      # For the hosts that the end-to-end tests run plugins in.
+      # For the hosts that the end-to-end tests run plugins in, and for the other SDKs.
       - name: Setup Go
         uses: actions/setup-go@v7
         with:

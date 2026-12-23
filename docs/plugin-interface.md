@@ -16,7 +16,10 @@ generated packages under `github.com/observiq/blitz/proto/blitz`. In this page,
 the *host* is Blitz.
 
 There are SDKs for [Go](../sdk/go/README.md), [Python](../sdk/python/README.md) and
-[Lua](../sdk/lua/README.md) that take care of most of this page.
+[Lua](../sdk/lua/README.md) that take care of most of this page. Each has the same small
+plugin to start from, in [Go](../sdk/go/examples/doorbadges/main.go),
+[Python](../sdk/python/examples/door_badges.py) and
+[Lua](../sdk/lua/examples/door-badges.lua).
 
 [plugins.md](plugins.md) describes how a user configures a plugin.
 

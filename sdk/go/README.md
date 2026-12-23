@@ -20,6 +20,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/observiq/blitz/sdk/go/blitzplugin"
 )
@@ -29,12 +30,15 @@ type doorBadges struct {
 }
 
 func (d *doorBadges) initialize(_ context.Context, req *blitzplugin.InitializeRequest) error {
-	d.Doors = []string{"lobby"}
+	d.Doors = nil
 	if err := req.Config.Decode(d); err != nil {
 		return err
 	}
-	if len(d.Doors) == 0 {
-		return blitzplugin.ConfigErrorf("doors needs at least one name")
+	if d.Doors == nil {
+		d.Doors = []string{"lobby"}
+	}
+	if len(d.Doors) == 0 || slices.Contains(d.Doors, "") {
+		return blitzplugin.ConfigErrorf("doors has to be a list with at least one name")
 	}
 	return nil
 }
