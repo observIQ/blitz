@@ -126,7 +126,7 @@ func (t TLS) Convert() (*tls.Config, error) {
 	}
 
 	if t.InsecureSkipVerify {
-		tlsConfig.InsecureSkipVerify = t.InsecureSkipVerify
+		tlsConfig.InsecureSkipVerify = t.InsecureSkipVerify // #nosec G402 -- user opts in via the skipVerify setting, off by default
 	}
 
 	// CA certificate can be used to trust private certificates
