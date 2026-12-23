@@ -2,7 +2,6 @@ package otlpgrpc
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/observiq/blitz/embed"
@@ -15,14 +14,9 @@ import (
 // destination for the flow signal, alongside logs/metrics/traces.
 func (o *OTLPGrpc) ConsumeFlows(ctx context.Context, records []embed.FlowRecord) error {
 	for i := range records {
-		item := hold(ctx, otelpdata.FlowToLogRecord(records[i], time.Now()), o.resources.of(records[i].Metadata.Resource))
-		select {
-		case o.dataChan <- item:
-			o.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, "flows")
-		case <-ctx.Done():
-			return item.fail(fmt.Errorf("context cancelled while waiting to write flow: %w", ctx.Err()))
-		case <-o.ctx.Done():
-			return item.fail(fmt.Errorf("OTLP gRPC output is shutting down"))
+		record := otelpdata.FlowToLogRecord(records[i], time.Now())
+		if err := enqueue(ctx, o, o.dataChan, record, o.resources.of(records[i].Metadata.Resource), "flows", "flow"); err != nil {
+			return err
 		}
 	}
 	return nil

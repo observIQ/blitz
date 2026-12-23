@@ -16,8 +16,8 @@ generated packages under `github.com/observiq/blitz/proto/blitz`. In this page,
 the *host* is Blitz.
 
 [plugins.md](plugins.md) describes how a user configures a plugin. Blitz loads
-plugins and drives their lifecycle, but does not call `Generate`, `Consume` or
-`Contribute` yet.
+plugins, drives their lifecycle and calls `Generate` for ticks, but does not call
+`Consume` or `Contribute` yet, or `Generate` for translations.
 
 ## Capabilities
 
@@ -246,7 +246,11 @@ that takes it. Changing the message incompatibly takes a new name, such as
 
 - A Producer emits only the types it declared, and an Output receives only the
   types it declared. Blitz drops a record of an undeclared type and reports it.
+- A type that a Producer declares and nothing takes is not an error. Blitz names it
+  in the log at startup and drops its records.
 - One record is one item, so that Blitz can count records without decoding them.
+- A record goes to every output that takes its type. One that is malformed is
+  dropped by the outputs that have to decode it, which are the built-in ones.
 
 ### Native signals
 
@@ -273,7 +277,10 @@ appears once.
   parsed form, `body` is the parsed form, a key-value list, and the attribute
   `log.record.original` is the raw line. Without that attribute, an output that
   needs a line writes a body that is not text as JSON.
-- `severity_text` is the severity as the source writes it, such as `WARN`.
+- A line that is not valid UTF-8 travels as `bytes_value`, since protobuf text has
+  to be UTF-8.
+- `severity_text` is the severity as the source writes it, such as `WARN`. The
+  built-in outputs do not read `severity_number`.
 - The attribute `blitz.log.syslog_framed`, set to `true`, marks a line that
   already has its syslog header, so a syslog output adds none. It is an
   instruction to the output and not part of the telemetry.
@@ -281,17 +288,46 @@ appears once.
 **Metrics**
 
 - A gauge is a `gauge`. A counter is a `sum` with `is_monotonic`, and a sum that
-  can fall is one without. A histogram is a `histogram` with explicit bounds.
-  Sums and histograms are cumulative.
-- `start_time_unix_nano` of a sum is when the counting began. Leave it out if that is
-  not known.
-- The built-in outputs handle these kinds, with text attributes. Other kinds,
-  such as exponential histograms, reach only an Output plugin.
+  can fall is one without. A histogram is a `histogram` with explicit bounds,
+  each finite and higher than the one before. The last bucket goes up to +Inf without a
+  bound. Bounds and `bucket_counts` can also be left out together. With them,
+  `count` is the sum of `bucket_counts`, and the built-in outputs do not take a
+  histogram where it is not. Sums and histograms are cumulative. A histogram that
+  is not empty has its `sum`, `min` and `max`.
+- The data point of a gauge or a sum has a value. The built-in outputs cannot show the
+  flag for no recorded value, so a point with it reaches only an Output plugin. To end
+  a series, stop sending it.
+- `start_time_unix_nano` of a sum or histogram is when the counting began. Leave it
+  out if that is not known. Of the built-in outputs that speak a metric protocol, only
+  `otlp-grpc` sends it.
+- The built-in outputs handle these kinds, with text attributes. They write an
+  attribute of another type as text. Other kinds, such as exponential histograms,
+  reach only an Output plugin.
 
 **Traces**
 
+- A trace ID has 16 bytes and a span ID 8, and neither is all zero. A root span has no
+  `parent_span_id`.
 - The built-in outputs handle the IDs, name, kind, times, status and attributes
   of a span. Links and events reach only an Output plugin.
+
+## Ticks
+
+A tick is one request for records. `tick.index` starts at 0 and grows by one, and
+`tick.time` is the time the records are from.
+
+- **Ticks start at a fixed rate**, one second unless the user sets another
+  `rate`. The first one comes after one interval.
+- **One tick at a time.** If a tick is not done when the next one is due, the next
+  one starts right after it. Blitz does not make up for the ticks that were missed
+  in between, and no index is left out.
+- **While the plugin restarts there are no ticks**, and the next one has the next
+  index. A tick that a crash interrupts is not repeated. Neither is one that starts
+  just after the crash, before Blitz has noticed it.
+- **After an error** the next tick comes later, up to about 5 seconds or the interval if
+  that is longer, for as long as ticks fail.
+- **When an output fails**, Blitz waits before it reads on, up to 5 seconds, and
+  the plugin waits with it.
 
 ## Generate and Consume
 

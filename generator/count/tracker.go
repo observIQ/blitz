@@ -12,7 +12,7 @@ import (
 // no nil checks; its other methods need a tracker.
 type Tracker struct {
 	mu        sync.Mutex
-	count     int64 // the full count, restored by Reset
+	count     int64 // the full count, restored by Reset. Read-only.
 	target    int64 // this cycle's count, lowered by Forgo
 	reserved  int64 // permits taken and not released this cycle
 	delivered int64 // permits delivered this cycle
@@ -20,6 +20,8 @@ type Tracker struct {
 	doneCh    chan struct{}
 	resumeCh  chan struct{}
 	wakeCh    chan struct{} // made on a refusal; closed when a permit returns or on Reset
+	draining  bool          // Drain ran this cycle
+	drainedCh chan struct{} // made by Drain while permits are out
 }
 
 // Permit is one reserved delivery. The generator settles it once with Commit
@@ -71,7 +73,7 @@ func (t *Tracker) Acquire() (p Permit, wait <-chan struct{}, ok bool) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.reserved >= t.target {
+	if t.draining || t.reserved >= t.target {
 		if t.wakeCh == nil {
 			t.wakeCh = make(chan struct{})
 		}
@@ -118,6 +120,7 @@ func (p Permit) finalize() {
 	if st.cycle != p.t.cycle {
 		return
 	}
+	defer p.t.checkDrained()
 	if st.failed {
 		p.t.reserved--
 		p.t.wake()
@@ -280,6 +283,32 @@ func (t *Tracker) ResumeC() <-chan struct{} {
 	return t.resumeCh
 }
 
+// Drain refuses further permits until the next Reset, for a run whose count is
+// out of reach. The channel it returns closes once every permit taken is counted or
+// returned, or on Reset. If the count is reached after all, Done closes first.
+func (t *Tracker) Drain() <-chan struct{} {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.draining = true
+	if t.drainedCh == nil {
+		t.drainedCh = make(chan struct{})
+	}
+	drained := t.drainedCh
+	t.checkDrained()
+	return drained
+}
+
+// checkDrained ends a Drain once no permit is out. The caller holds t.mu.
+func (t *Tracker) checkDrained() {
+	if t.drainedCh != nil && t.reserved == t.delivered {
+		close(t.drainedCh)
+		t.drainedCh = nil
+	}
+}
+
+// Count returns the number of records of a full cycle.
+func (t *Tracker) Count() int64 { return t.count }
+
 // Emitted returns the number of records delivered this cycle. The name
 // predates delivery counting and is kept for API compatibility.
 func (t *Tracker) Emitted() int64 {
@@ -301,6 +330,8 @@ func (t *Tracker) Reset() {
 	t.reserved = 0
 	t.delivered = 0
 	t.cycle++
+	t.draining = false
+	t.checkDrained()
 
 	// Close the old channels to unblock any workers waiting on them.
 	close(t.resumeCh)

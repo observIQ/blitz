@@ -130,14 +130,24 @@ func scalarValue(mp embed.MetricPoint) float64 {
 	}
 }
 
+// CheckBuckets refuses a histogram whose bucket counts do not fit its bounds. As in
+// OTLP, there is one count more than bounds, or neither of them.
+func CheckBuckets(mp embed.MetricPoint) error {
+	bounds, counts := len(mp.HistogramBucketBounds), len(mp.HistogramBucketCounts)
+	if counts != bounds+1 && (counts != 0 || bounds != 0) {
+		return fmt.Errorf("prommap: histogram %q has %d bucket counts, want len(bounds)+1 = %d", mp.Name, counts, bounds+1)
+	}
+	return nil
+}
+
 // histogramSamples expands an OTel explicit-bucket histogram into cumulative
 // _bucket series (le, plus +Inf), _sum, and _count. OTel counts are per-bucket
-// with one overflow bucket, so len(counts) must be len(bounds)+1.
+// with one overflow bucket. A point without any gets the +Inf bucket alone.
 func histogramSamples(base string, labels []Label, mp embed.MetricPoint, tsMS int64) ([]Sample, error) {
 	bounds := mp.HistogramBucketBounds
 	counts := mp.HistogramBucketCounts
-	if len(counts) != len(bounds)+1 {
-		return nil, fmt.Errorf("prommap: histogram %q has %d bucket counts, want len(bounds)+1 = %d", mp.Name, len(counts), len(bounds)+1)
+	if err := CheckBuckets(mp); err != nil {
+		return nil, err
 	}
 
 	samples := make([]Sample, 0, len(bounds)+3)

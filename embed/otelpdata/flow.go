@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/observiq/blitz/embed"
+	"github.com/observiq/blitz/internal/otlptext"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 )
@@ -121,7 +122,7 @@ func mergeAttributes(attrs []*commonpb.KeyValue, extra map[string]any) []*common
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		kv := &commonpb.KeyValue{Key: k, Value: anyValue(extra[k])}
+		kv := &commonpb.KeyValue{Key: otlptext.Valid(k), Value: anyValue(extra[k])}
 		if i, ok := idx[k]; ok {
 			attrs[i] = kv
 		} else {
@@ -134,7 +135,9 @@ func mergeAttributes(attrs []*commonpb.KeyValue, extra map[string]any) []*common
 func anyValue(v any) *commonpb.AnyValue {
 	switch x := v.(type) {
 	case string:
-		return &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: x}}
+		return otlptext.Value(x)
+	case []byte:
+		return otlptext.Bytes(x)
 	case int:
 		return &commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: int64(x)}}
 	case int64:
@@ -144,12 +147,12 @@ func anyValue(v any) *commonpb.AnyValue {
 	case bool:
 		return &commonpb.AnyValue{Value: &commonpb.AnyValue_BoolValue{BoolValue: x}}
 	default:
-		return &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: fmt.Sprint(x)}}
+		return otlptext.Value(fmt.Sprint(x))
 	}
 }
 
 func str(k, v string) *commonpb.KeyValue {
-	return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: v}}}
+	return &commonpb.KeyValue{Key: k, Value: otlptext.Value(v)}
 }
 
 func i64(k string, v int64) *commonpb.KeyValue {

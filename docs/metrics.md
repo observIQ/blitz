@@ -39,6 +39,7 @@ blitz.<component>.<metric_name>
 - **Output metrics**: `blitz.output.*` with a required `output_type` attribute (e.g., `tcp`, `udp`, `file`, `otlp-grpc`, `hec`)
 - **HEC-specific metrics**: `blitz.output.hec.*` for metrics unique to the Splunk HEC output
 - **Plugin metrics**: `blitz.plugin.*` with a required `plugin_name` attribute
+- **Routing metrics**: `blitz.routing.*` with a required `producer` attribute, for the records of plugins
 
 This approach uses a single set of metric instruments per component type, differentiated by attributes, rather than per-output metric names (e.g., `blitz.output.entries_received{output_type="tcp"}` instead of the old `blitz.tcp.logs.received`).
 
@@ -114,11 +115,36 @@ Blitz reports on each [plugin](plugin-interface.md) it runs:
 |--------|------|------|-------------|
 | `blitz.plugin.state` | Gauge | `1` | 1 for the state the plugin is in, 0 for the others it has been in. The attribute `plugin_state` is `starting`, `running`, `restarting`, `failed`, or `stopped` |
 | `blitz.plugin.restarts` | Counter | `{restart}` | Total number of attempts to start a plugin again after it failed |
+| `blitz.plugin.ticks` | Counter | `{tick}` | Total number of times a plugin was asked for the records of a [tick](plugin-interface.md#ticks). The attribute `tick_result` is `completed` or `failed` |
+| `blitz.plugin.tick_overruns` | Counter | `{tick}` | Total number of ticks that were not done when the next one was due. The plugin or an output is too slow for the rate |
 
 A plugin in the state `failed` was given up on, and stays that way until Blitz is
 restarted.
 
-For detailed plugin metric documentation, see [`internal/pluginhost/monitoring.md`](../internal/pluginhost/monitoring.md).
+For detailed plugin metric documentation, see [`internal/pluginhost/monitoring.md`](../internal/pluginhost/monitoring.md) and [`internal/routing/monitoring.md`](../internal/routing/monitoring.md).
+
+## Routing Metrics
+
+Blitz routes the records of plugins to the outputs by their type. The attribute
+`producer` is the name of the plugin. Records of the built-in generators do not
+take this way.
+
+| Metric | Type | Unit | Description |
+|--------|------|------|-------------|
+| `blitz.routing.records` | Counter | `{record}` | Total number of records a producer handed over |
+| `blitz.routing.records_dropped` | Counter | `{record}` | Total number of records that did not reach every output that should have had them. Also carries `drop_reason` |
+
+| `drop_reason` | Meaning |
+|---------------|---------|
+| `undeclared` | The plugin did not declare this type |
+| `unconsumed` | No output takes this type |
+| `unusable` | The outputs of this type cannot handle the record, such as a malformed one |
+| `failed` | An output refused the record or was not ready in time |
+
+The log names the type the first time a record is dropped for one of the first
+three reasons.
+
+For detailed routing metric documentation, see [`internal/routing/monitoring.md`](../internal/routing/monitoring.md).
 
 ## Adding New Metrics
 
@@ -130,6 +156,7 @@ Metrics are defined in YAML registry files and generated using OTel Weaver. To a
    - HEC-specific metrics: `output/hec/monitoring/metric.yaml`
    - Coordination metrics: `coordination/monitoring/metric.yaml`
    - Plugin metrics: `internal/pluginhost/monitoring/metric.yaml`
+   - Routing and plugin tick metrics: `internal/routing/monitoring/metric.yaml`
 
 2. **Run code generation**:
    ```bash

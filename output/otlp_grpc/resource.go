@@ -101,6 +101,8 @@ func appendValue(b []byte, v any) []byte {
 	switch x := v.(type) {
 	case string:
 		return appendText(append(b, 's'), x)
+	case []byte:
+		return appendText(append(b, 'b'), string(x))
 	case int:
 		return binary.AppendVarint(append(b, 'i'), int64(x))
 	case int64:

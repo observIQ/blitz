@@ -8,7 +8,7 @@ Generated metric points map to Prometheus series before encoding:
 
 - Gauge and non-monotonic Sum become a gauge.
 - Counter becomes a counter with a `_total` suffix.
-- Histogram becomes cumulative `_bucket` series with `le` labels, including `+Inf`, plus `_sum` and `_count`.
+- Histogram becomes cumulative `_bucket` series with `le` labels, including `+Inf`, plus `_sum` and `_count`. One without buckets gets the `+Inf` bucket only.
 
 Metric names follow the OpenTelemetry Collector's prometheusremotewrite exporter default (OpenTelemetry-to-Prometheus naming with suffixes): the unit becomes a suffix (`s` to `_seconds`, `By` to `_bytes`), counters end in `_total`, and gauges with unit `1` end in `_ratio`, so `system.memory.usage` (unit `By`) becomes `system_memory_usage_bytes` and a counter `http.requests` becomes `http_requests_total`. Labels follow the exporter too: names are sanitized to the Prometheus grammar (a leading digit or single underscore gets a `key` prefix), attributes whose names collide are joined with `;` in key order, and empty values are dropped. Each series carries its `__name__` plus the metric's attributes as labels, with the value and millisecond timestamp from the point. Remote-write 2.0 de-duplicates label strings into a symbol table.
 

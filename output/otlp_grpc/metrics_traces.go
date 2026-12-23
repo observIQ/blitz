@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/otlptext"
 	"github.com/observiq/blitz/output"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
@@ -14,42 +15,22 @@ import (
 
 // WriteMetric sends a metric record to the OTLP gRPC output for processing by workers.
 func (o *OTLPGrpc) WriteMetric(ctx context.Context, data output.MetricRecord) error {
-	item := hold(ctx, convertMetricRecord(data), o.resources.of(data.Metadata.Resource))
-
-	select {
-	case o.metricChan <- item:
-		o.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, "metrics")
-		return nil
-	case <-ctx.Done():
-		return item.fail(fmt.Errorf("context cancelled while waiting to write metric: %w", ctx.Err()))
-	case <-o.ctx.Done():
-		return item.fail(fmt.Errorf("OTLP gRPC output is shutting down"))
-	}
+	return enqueue(ctx, o, o.metricChan, convertMetricRecord(data), o.resources.of(data.Metadata.Resource), "metrics", "metric")
 }
 
 // WriteTrace sends a trace record to the OTLP gRPC output for processing by workers.
 func (o *OTLPGrpc) WriteTrace(ctx context.Context, data output.TraceRecord) error {
-	item := hold(ctx, convertTraceRecord(data), o.resources.of(data.Metadata.Resource))
-
-	select {
-	case o.traceChan <- item:
-		o.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, "traces")
-		return nil
-	case <-ctx.Done():
-		return item.fail(fmt.Errorf("context cancelled while waiting to write trace: %w", ctx.Err()))
-	case <-o.ctx.Done():
-		return item.fail(fmt.Errorf("OTLP gRPC output is shutting down"))
-	}
+	return enqueue(ctx, o, o.traceChan, convertTraceRecord(data), o.resources.of(data.Metadata.Resource), "traces", "trace")
 }
 
 // convertMetricRecord converts an output.MetricRecord to an OTLP metric protobuf.
 func convertMetricRecord(rec output.MetricRecord) *metricspb.Metric {
-	ts := uint64(rec.Metadata.Timestamp.UnixNano()) // #nosec G115 -- Unix nanoseconds are always non-negative for current epoch
+	ts := output.TimeToUnixNanoUint64(rec.Metadata.Timestamp)
 
 	m := &metricspb.Metric{
-		Name:        rec.Name,
-		Description: rec.Description,
-		Unit:        rec.Unit,
+		Name:        otlptext.Valid(rec.Name),
+		Description: otlptext.Valid(rec.Description),
+		Unit:        otlptext.Valid(rec.Unit),
 	}
 
 	attrs := stringMapToKeyValues(rec.Metadata.Attributes)
@@ -69,11 +50,9 @@ func convertMetricRecord(rec output.MetricRecord) *metricspb.Metric {
 
 	case output.MetricTypeSum, output.MetricTypeCounter:
 		dp := &metricspb.NumberDataPoint{
-			TimeUnixNano: ts,
-			Attributes:   attrs,
-		}
-		if start := rec.Metadata.StartTime; !start.IsZero() {
-			dp.StartTimeUnixNano = uint64(start.UnixNano()) // #nosec G115 -- a start of counting is after 1970
+			StartTimeUnixNano: output.TimeToUnixNanoUint64(rec.Metadata.StartTime),
+			TimeUnixNano:      ts,
+			Attributes:        attrs,
 		}
 		setNumberDataPointValue(dp, rec)
 		isMonotonic := rec.Type == output.MetricTypeCounter
@@ -87,14 +66,15 @@ func convertMetricRecord(rec output.MetricRecord) *metricspb.Metric {
 
 	case output.MetricTypeHistogram:
 		dp := &metricspb.HistogramDataPoint{
-			TimeUnixNano:   ts,
-			Attributes:     attrs,
-			Count:          rec.HistogramCount,
-			Sum:            &rec.HistogramSum,
-			Min:            &rec.HistogramMin,
-			Max:            &rec.HistogramMax,
-			ExplicitBounds: rec.HistogramBucketBounds,
-			BucketCounts:   rec.HistogramBucketCounts,
+			StartTimeUnixNano: output.TimeToUnixNanoUint64(rec.Metadata.StartTime),
+			TimeUnixNano:      ts,
+			Attributes:        attrs,
+			Count:             rec.HistogramCount,
+			Sum:               &rec.HistogramSum,
+			Min:               &rec.HistogramMin,
+			Max:               &rec.HistogramMax,
+			ExplicitBounds:    rec.HistogramBucketBounds,
+			BucketCounts:      rec.HistogramBucketCounts,
 		}
 		m.Data = &metricspb.Metric_Histogram{
 			Histogram: &metricspb.Histogram{
@@ -120,13 +100,13 @@ func convertTraceRecord(rec output.TraceRecord) *tracepb.Span {
 	span := &tracepb.Span{
 		TraceId:           hexToBytes(rec.TraceID, 16),
 		SpanId:            hexToBytes(rec.SpanID, 8),
-		Name:              rec.Name,
+		Name:              otlptext.Valid(rec.Name),
 		Kind:              convertSpanKind(rec.Kind),
-		StartTimeUnixNano: uint64(rec.StartTime.UnixNano()), // #nosec G115 -- Unix nanoseconds are always non-negative for current epoch
-		EndTimeUnixNano:   uint64(rec.EndTime.UnixNano()),   // #nosec G115 -- Unix nanoseconds are always non-negative for current epoch
+		StartTimeUnixNano: output.TimeToUnixNanoUint64(rec.StartTime),
+		EndTimeUnixNano:   output.TimeToUnixNanoUint64(rec.EndTime),
 		Status: &tracepb.Status{
 			Code:    tracepb.Status_StatusCode(rec.StatusCode), // #nosec G115 -- StatusCode values are bounded enum constants (0/1/2)
-			Message: rec.StatusMessage,
+			Message: otlptext.Valid(rec.StatusMessage),
 		},
 	}
 
@@ -165,8 +145,8 @@ func stringMapToKeyValues(m map[string]string) []*commonpb.KeyValue {
 	kvs := make([]*commonpb.KeyValue, 0, len(m))
 	for k, v := range m {
 		kvs = append(kvs, &commonpb.KeyValue{
-			Key:   k,
-			Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: v}},
+			Key:   otlptext.Valid(k),
+			Value: otlptext.Value(v),
 		})
 	}
 	return kvs
@@ -180,7 +160,7 @@ func anyMapToKeyValues(m map[string]any) []*commonpb.KeyValue {
 	for k, v := range m {
 		av := toAnyValueSimple(v)
 		if av != nil {
-			kvs = append(kvs, &commonpb.KeyValue{Key: k, Value: av})
+			kvs = append(kvs, &commonpb.KeyValue{Key: otlptext.Valid(k), Value: av})
 		}
 	}
 	return kvs
@@ -191,7 +171,9 @@ func toAnyValueSimple(v any) *commonpb.AnyValue {
 	case nil:
 		return nil
 	case string:
-		return &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: x}}
+		return otlptext.Value(x)
+	case []byte:
+		return otlptext.Bytes(x)
 	case int:
 		return &commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: int64(x)}}
 	case int64:
@@ -204,11 +186,11 @@ func toAnyValueSimple(v any) *commonpb.AnyValue {
 		// Homogeneous string array (e.g. host.ip / host.mac) → OTLP ArrayValue.
 		values := make([]*commonpb.AnyValue, 0, len(x))
 		for _, s := range x {
-			values = append(values, &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: s}})
+			values = append(values, otlptext.Value(s))
 		}
 		return &commonpb.AnyValue{Value: &commonpb.AnyValue_ArrayValue{ArrayValue: &commonpb.ArrayValue{Values: values}}}
 	default:
-		return &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: fmt.Sprintf("%v", x)}}
+		return otlptext.Value(fmt.Sprintf("%v", x))
 	}
 }
 

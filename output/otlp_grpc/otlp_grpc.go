@@ -12,6 +12,7 @@ import (
 
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/otlptext"
 	"github.com/observiq/blitz/internal/workermanager"
 	"github.com/observiq/blitz/output"
 	"github.com/observiq/blitz/telemetry"
@@ -186,6 +187,10 @@ type OTLPGrpc struct {
 	requestTimeout     time.Duration
 	maxQueueSize       int
 	maxExportBatchSize int
+
+	// sending is held for reading by each send on the channels, and for writing to close
+	// them. A send gives up as soon as Stop cancels ctx, so it does not hold up Stop.
+	sending sync.RWMutex
 }
 
 // New creates a new OTLP gRPC output instance using functional options
@@ -300,7 +305,7 @@ func (o *OTLPGrpc) ObserveBlitzOutputQueueSize(_ context.Context, observer metri
 }
 
 // WriteLog sends data to the OTLP gRPC output channel for processing by workers.
-// WriteLog shall not be called after Stop is called.
+// Once Stop has begun, it returns an error.
 // If the provided context is done, WriteLog will return immediately
 // even if the data is not written to the channel.
 func (o *OTLPGrpc) WriteLog(ctx context.Context, data output.LogRecord) error {
@@ -314,17 +319,17 @@ func (o *OTLPGrpc) WriteLog(ctx context.Context, data output.LogRecord) error {
 		parsed, err := data.ParseFunc(data.Message)
 		if err != nil {
 			o.logger.Warn("ParseFunc error; using raw message", zap.Error(err))
-			body = &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: data.Message}}
+			body = otlptext.Value(data.Message)
 		} else {
 			body = o.convertMapToAnyValue(parsed)
 			if body == nil {
 				o.logger.Warn("ParseFunc returned unsupported map; using raw message")
-				body = &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: data.Message}}
+				body = otlptext.Value(data.Message)
 			}
 		}
 
 	} else {
-		body = &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: data.Message}}
+		body = otlptext.Value(data.Message)
 	}
 
 	if !data.Metadata.Timestamp.IsZero() {
@@ -343,22 +348,45 @@ func (o *OTLPGrpc) WriteLog(ctx context.Context, data output.LogRecord) error {
 		TimeUnixNano:         output.TimeToUnixNanoUint64(timestamp),
 		ObservedTimeUnixNano: output.TimeToUnixNanoUint64(time.Now()),
 		SeverityNumber:       severityNumber,
-		SeverityText:         severityText,
+		SeverityText:         otlptext.Valid(severityText),
 		Body:                 body,
 		Attributes:           anyMapToKeyValues(data.Metadata.Attributes),
 	}
 
-	item := hold(ctx, record, o.resources.of(data.Metadata.Resource))
+	return enqueue(ctx, o, o.dataChan, record, o.resources.of(data.Metadata.Resource), "logs", "data")
+}
+
+// enqueue puts v, a record of res, on queue, one of o's channels. It waits for room until
+// ctx ends or Stop begins. The error calls v what.
+func enqueue[T any](ctx context.Context, o *OTLPGrpc, queue chan<- queued[T], v T, res *resource, signal, what string) error {
+	item := hold(ctx, v, res)
+	if err := send(ctx, o, queue, item, what); err != nil {
+		return item.fail(err)
+	}
+	o.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, signal)
+	return nil
+}
+
+// send waits for room in queue. The caller settles an item that is refused, without the
+// lock, since that runs code of others.
+func send[T any](ctx context.Context, o *OTLPGrpc, queue chan<- queued[T], item queued[T], what string) error {
+	o.sending.RLock()
+	defer o.sending.RUnlock()
+	if o.ctx.Err() != nil {
+		return errStopping
+	}
 	select {
-	case o.dataChan <- item:
-		o.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, "logs")
+	case queue <- item:
 		return nil
 	case <-ctx.Done():
-		return item.fail(fmt.Errorf("context cancelled while waiting to write data: %w", ctx.Err()))
+		return fmt.Errorf("context cancelled while waiting to write %s: %w", what, ctx.Err())
 	case <-o.ctx.Done():
-		return item.fail(fmt.Errorf("OTLP gRPC output is shutting down"))
+		return errStopping
 	}
 }
+
+// errStopping refuses a record once Stop has begun.
+var errStopping = errors.New("OTLP gRPC output is shutting down")
 
 // queued is one record waiting for a worker, with its resource and the settle
 // function for its count permit; sent is nil for a record a count run does not
@@ -411,14 +439,16 @@ func (o *OTLPGrpc) Stop(ctx context.Context) error {
 	// Record zero active workers
 	o.metrics.BlitzOutputActiveWorkersGauge.Record(ctx, 0, outputType)
 
-	// Close the channels to ensure workers do not
-	// process new data.
+	// Refuse further writes, and signal the workers to stop.
+	o.cancel()
+
+	// Close the channels once no write sends any more, so that the workers
+	// can drain them to the end.
+	o.sending.Lock()
 	close(o.dataChan)
 	close(o.metricChan)
 	close(o.traceChan)
-
-	// Signal the workers to stop.
-	o.cancel()
+	o.sending.Unlock()
 
 	// Stop the worker manager
 	o.workerManager.Stop()
@@ -542,7 +572,7 @@ func (o *OTLPGrpc) otlpWorker(id int) {
 
 // shutdown moves every record still queued into the batches, sending each
 // batch that fills, then sends the partial batches. Stop closes the channels
-// before it cancels the context, so the drains end. A failed send stops the
+// right after it cancels the context, so the drains end. A failed send stops the
 // drain; the worker's deferred fail and Stop's failQueued settle the rest.
 func (o *OTLPGrpc) shutdown(
 	logsClient collectorlogs.LogsServiceClient,
@@ -871,7 +901,7 @@ func (o *OTLPGrpc) convertMapToAnyValue(m map[string]any) *commonpb.AnyValue {
 			o.logger.Warn("Unsupported value in map; dropping key", zap.String("key", k), zap.String("type", fmt.Sprintf("%T", v)))
 			continue
 		}
-		kvs = append(kvs, &commonpb.KeyValue{Key: k, Value: av})
+		kvs = append(kvs, &commonpb.KeyValue{Key: otlptext.Valid(k), Value: av})
 	}
 	return &commonpb.AnyValue{
 		Value: &commonpb.AnyValue_KvlistValue{
@@ -886,7 +916,9 @@ func (o *OTLPGrpc) toAnyValue(v any) *commonpb.AnyValue {
 	case nil:
 		return nil
 	case string:
-		return &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: x}}
+		return otlptext.Value(x)
+	case []byte:
+		return otlptext.Bytes(x)
 	case bool:
 		return &commonpb.AnyValue{Value: &commonpb.AnyValue_BoolValue{BoolValue: x}}
 	case int:
@@ -926,7 +958,7 @@ func (o *OTLPGrpc) toAnyValue(v any) *commonpb.AnyValue {
 	case []string:
 		values := make([]*commonpb.AnyValue, 0, len(x))
 		for _, s := range x {
-			values = append(values, &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: s}})
+			values = append(values, otlptext.Value(s))
 		}
 		return &commonpb.AnyValue{Value: &commonpb.AnyValue_ArrayValue{ArrayValue: &commonpb.ArrayValue{Values: values}}}
 	case map[string]any:

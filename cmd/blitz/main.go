@@ -51,6 +51,7 @@ import (
 	"github.com/observiq/blitz/output/tcp"
 	"github.com/observiq/blitz/output/udp"
 	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
+	"github.com/observiq/blitz/telemetry"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -237,6 +238,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	// it. They stop last, because outputs can still have records for them.
 	loaded, err := plugins.Launch(ctx, cfg.Plugins, plugins.Options{
 		Logger: logger, MeterProvider: tel.MeterProvider, SharedSeed: pluginSeed(cfg),
+		Restart: pluginRestarts, Clock: runClock,
 	})
 	if err != nil {
 		return pluginError(ctx, logger, nil, err)
@@ -281,6 +283,9 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	}
 	var env *datagen.Environment
 	load := envshare.NewLoad(node) // nil without coordination
+	if load != nil {
+		load.Clock = runClock
+	}
 	if node == nil {
 		env, err = dispatch.BuildEnvironmentContext(ctx, logger, cfg.Environment, cfg.EffectiveGenerators())
 	} else {
@@ -312,7 +317,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		out.SetLaunched(env.Booted())
 	}
 
-	conds, err := dispatch.ConditionsOf(logger, clockwork.NewRealClock(), env)
+	conds, err := dispatch.ConditionsOf(logger, runClock, env)
 	if err != nil { // safety net: building the environment checks the same
 		logger.Error("Failed to follow the simulated machines", zap.Error(err))
 		return err
@@ -325,6 +330,15 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		}
 	}
 
+	producers, err := newProducers(loaded, outputInstance, tel)
+	if err != nil {
+		return fmt.Errorf("connect plugins: %w", err)
+	}
+	var pluginSignals []telemetry.Type
+	if producers != nil {
+		pluginSignals = producers.Signals()
+	}
+
 	// Configure generators
 	effectiveGens := cfg.EffectiveGenerators()
 
@@ -335,7 +349,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	for _, g := range effectiveGens {
 		genTypes = append(genTypes, g.Type)
 	}
-	if err := dispatch.ValidateSignalCompat(genTypes, outSignals); err != nil {
+	if err := dispatch.ValidateSignalCompat(genTypes, outSignals, pluginSignals...); err != nil {
 		logger.Error("output/generator signal mismatch", zap.Error(err))
 		return fmt.Errorf("signal compatibility: %w", err)
 	}
@@ -352,6 +366,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 			zap.String("onFinish", cfg.OnFinish))
 	}
 
+	generatorsEmit := false // whether any generator makes records
 	ordinals := map[config.GeneratorType]int{}
 	for _, genCfg := range effectiveGens {
 		// Same-type entries take successive ordinals so each describes its own host.
@@ -376,6 +391,9 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 			if err != nil {
 				return fmt.Errorf("resolve replay input: %w", err)
 			}
+			if lines > 0 && producers != nil {
+				return errors.New("filegen replay must be the only source of records, and a plugin makes some too")
+			}
 			if lines > 0 && (entryCount <= 0 || lines < entryCount) {
 				entryCount = lines
 			}
@@ -399,7 +417,23 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 			}
 		}
 
+		generatorsEmit = generatorsEmit || len(dispatch.SignalsFor(genCfg.Type)) > 0
 		generators = append(generators, gen)
+	}
+	if producers != nil {
+		// Plugins share the count of the run. The count of an entry in generators:
+		// is for that list alone.
+		runTracker := trackers.run
+		if len(cfg.Generators) == 0 {
+			runTracker = trackers.current()
+		}
+		producers.SetCountTracker(runTracker)
+		if err := producers.CheckCount(generatorsEmit); err != nil {
+			logger.Error("The run could never end", zap.Error(err))
+			return err
+		}
+		producers.JoinCount(&sources)
+		generators = append(generators, producers)
 	}
 
 	// Set up SIGUSR1 restart signal handler
@@ -429,16 +463,19 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		lifecycleMetrics.BlitzStartupDurationHistogram.Record(ctx, runtime.DurationMillis(time.Since(startTime)))
 	}
 
-	lost := waitForFinish(ctx, logger, clockwork.NewRealClock(), tracker, &sources, cfg.OnFinish, nil)
+	runErr := waitForFinish(ctx, logger, runClock, tracker, &sources, cfg.OnFinish, nil)
+	if runErr != nil {
+		logger.Error("Generation count can never be reached, exiting", zap.Error(runErr))
+	}
 
 	stopErr := svc.Stop()
 	stopPlugins()
 	if stopErr != nil {
 		logger.Error("Failed to stop service", zap.Error(stopErr))
-		return errors.Join(lost, stopErr)
+		return errors.Join(runErr, stopErr)
 	}
 
-	if tracker != nil {
+	if tracker != nil && runErr == nil {
 		logger.Info("Telemetry generation completed",
 			zap.Any("generators", genTypes),
 			zap.Int64("records_delivered", tracker.Emitted()))
@@ -447,7 +484,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	if node == nil || node.Err() == nil {
 		logger.Info("blitz shutdown complete")
 	}
-	return lost
+	return runErr
 }
 
 // withReason returns err, with which a run ended, together with why the node ended by
@@ -927,8 +964,9 @@ func loadConfig(v *viper.Viper, path string) (*config.Config, error) {
 // closes. waiting, if set, runs each time the wait has taken the channels,
 // so a test can land a reset strictly after the capture.
 //
-// When no source can go on, the count can never be reached. In exit mode that
-// ends the wait with an error. In idle mode the error is logged.
+// When no source can go on, no further record is started. Unless those on their way
+// reach the count, the wait then ends with an error. In idle mode the error is logged,
+// and a reset starts over.
 func waitForFinish(ctx context.Context, logger *zap.Logger, clock clockwork.Clock, tracker *count.Tracker, sources *count.Sources, onFinish string, waiting func()) error {
 	if tracker == nil {
 		<-ctx.Done()
@@ -936,10 +974,14 @@ func waitForFinish(ctx context.Context, logger *zap.Logger, clock clockwork.Cloc
 	}
 	look := clock.NewTicker(time.Second)
 	defer look.Stop()
-	reported := false
+	var stuck error
 	for {
 		resume := tracker.ResumeC()
 		done := tracker.Done()
+		var drained <-chan struct{} // of a run whose count is out of reach
+		if stuck != nil {
+			drained = tracker.Drain()
+		}
 		if waiting != nil {
 			waiting()
 		}
@@ -947,19 +989,30 @@ func waitForFinish(ctx context.Context, logger *zap.Logger, clock clockwork.Cloc
 		case <-ctx.Done():
 			return nil
 		case <-resume:
-			reported = false
+			stuck = nil
 			continue
 		case <-look.Chan():
-			err := sources.Lost(tracker)
-			switch {
-			case err == nil || reported:
-			case onFinish != "idle":
-				return err
-			default:
-				logger.Error("Generation count can never be reached, idling", zap.Error(err))
-				reported = true
+			if stuck == nil {
+				stuck = sources.Stuck()
 			}
 			continue
+		case <-drained:
+			select {
+			case <-done: // The records on their way were enough.
+			default:
+				err := fmt.Errorf("%d of %d records delivered, %w", tracker.Emitted(), tracker.Count(), stuck)
+				if onFinish != "idle" {
+					return err
+				}
+				logger.Error("Generation count can never be reached, idling", zap.Error(err))
+				select {
+				case <-ctx.Done():
+					return nil
+				case <-resume:
+					stuck = nil
+				}
+				continue
+			}
 		case <-done:
 		}
 		if onFinish != "idle" {
@@ -972,7 +1025,7 @@ func waitForFinish(ctx context.Context, logger *zap.Logger, clock clockwork.Cloc
 			return nil
 		case <-resume:
 			logger.Info("Generation restarted")
-			reported = false
+			stuck = nil
 		}
 	}
 }

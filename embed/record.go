@@ -89,7 +89,8 @@ type MetricPoint struct {
 	HistogramMax float64
 	// HistogramBucketBounds are the explicit bucket boundaries.
 	HistogramBucketBounds []float64
-	// HistogramBucketCounts are the counts for each bucket.
+	// HistogramBucketCounts are the counts for each bucket: one more than there are
+	// bounds, for what is above the last one. A histogram may also have neither.
 	HistogramBucketCounts []uint64
 
 	// Metadata carries timestamp, per-record Attributes, and Resource.
@@ -107,8 +108,8 @@ type MetricPoint struct {
 // metric-attribute typing convention.
 type MetricPointMetadata struct {
 	Timestamp time.Time
-	// StartTime is when the counting of a sum or counter began. Zero means it
-	// is not known.
+	// StartTime is when the counting of a sum, counter or histogram began. Zero
+	// means it is not known.
 	StartTime  time.Time `json:",omitzero"`
 	Attributes map[string]string
 	Resource   map[string]any

@@ -1,0 +1,99 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/open-telemetry/weaver/refs/heads/main/schemas/semconv.schema.json
+groups:
+- id: routing.records
+  type: metric
+  metric_name: "blitz.routing.records"
+  stability: stable
+  brief: "total number of records a producer handed over for routing"
+  instrument: counter
+  unit: "{record}"
+  annotations:
+    exported: true
+  attributes:
+    - id: producer
+      type: string
+      stability: stable
+      requirement_level: required
+      brief: "name of the plugin or generator that made the records"
+      examples: ["medical-device", "json"]
+
+- id: routing.records_dropped
+  type: metric
+  metric_name: "blitz.routing.records_dropped"
+  stability: stable
+  brief: "total number of records that did not reach every consumer that should have had them"
+  instrument: counter
+  unit: "{record}"
+  annotations:
+    exported: true
+  attributes:
+    - id: producer
+      type: string
+      stability: stable
+      requirement_level: required
+      brief: "name of the plugin or generator that made the records"
+      examples: ["medical-device", "json"]
+    - id: drop_reason
+      stability: stable
+      requirement_level: required
+      brief: "why the record was dropped"
+      type:
+        members:
+          - id: undeclared
+            value: undeclared
+            stability: stable
+          - id: unconsumed
+            value: unconsumed
+            stability: stable
+          - id: unusable
+            value: unusable
+            stability: stable
+          - id: failed
+            value: failed
+            stability: stable
+
+- id: routing.ticks
+  type: metric
+  metric_name: "blitz.plugin.ticks"
+  stability: stable
+  brief: "total number of times a plugin was asked for the records of a tick"
+  instrument: counter
+  unit: "{tick}"
+  annotations:
+    exported: true
+  attributes:
+    - id: plugin_name
+      type: string
+      stability: stable
+      requirement_level: required
+      brief: "name of the plugin"
+      examples: ["naming-override", "medical-device"]
+    - id: tick_result
+      stability: stable
+      requirement_level: required
+      brief: "how the tick ended"
+      type:
+        members:
+          - id: completed
+            value: completed
+            stability: stable
+          - id: failed
+            value: failed
+            stability: stable
+
+- id: routing.tick_overruns
+  type: metric
+  metric_name: "blitz.plugin.tick_overruns"
+  stability: stable
+  brief: "total number of ticks that were not done when the next one was due"
+  instrument: counter
+  unit: "{tick}"
+  annotations:
+    exported: true
+  attributes:
+    - id: plugin_name
+      type: string
+      stability: stable
+      requirement_level: required
+      brief: "name of the plugin"
+      examples: ["naming-override", "medical-device"]

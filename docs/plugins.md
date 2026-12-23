@@ -19,6 +19,7 @@ plugins:
 | `path` | | Absolute path of the program. Without it, Blitz looks for a file called `name`, see [Where Blitz looks](#where-blitz-looks). |
 | `args` | | List of arguments for the program. Other users of the machine can see them, so keep credentials in `config`. |
 | `seed` | derived | Seed for the plugin's random choices, see [Seeds](#seeds). |
+| `rate` | `1s` | Time from one request for telemetry to the next, such as `500ms`, for a plugin that makes telemetry. See [Telemetry from plugins](#telemetry-from-plugins). |
 | `priority` | the plugin's own | Rank from -2147483648 to 2147483647 for everything the plugin wants to override in the simulated environment. The highest wins. |
 | `datagen` | | List of surfaces of the simulated environment, such as `naming.hostname`, that this plugin overrides whatever the priorities say. |
 | `config` | | The plugin's own settings. Blitz passes them on without looking inside. |
@@ -31,14 +32,42 @@ generators. If a plugin cannot start, Blitz does not start either. A plugin that
 crashes later is [started again](plugin-interface.md#order-of-calls). When Blitz
 stops, it stops the plugins last.
 
-**What works so far:** Blitz starts and stops plugins, which is all that plugins with
-the Effector capability need. It does not yet exchange telemetry with plugins, or let
-them change the simulated environment. For a plugin that has such a capability, Blitz
-logs a warning that this part of it does nothing. `priority` and `datagen` are
-checked, but change nothing until then.
+**What works so far:** plugins that make telemetry (the Producer capability) and those
+that run something of their own (Effector). Blitz does not yet send telemetry to
+plugins, have them translate it, or let them change the simulated environment. For a
+plugin that has such a capability, Blitz logs a warning that this part of it does
+nothing. `priority` and `datagen` are checked, but change nothing until then.
 
 A Blitz that is [embedded](embed.md) in another program does not run plugins. It
 refuses a configuration that lists any.
+
+## Telemetry from plugins
+
+A plugin that makes logs, metrics, traces or flows needs no generator next to it:
+
+```yaml
+plugins:
+  - name: door-badges
+    rate: 500ms
+output:
+  type: otlp-grpc
+```
+
+- **Rate:** Blitz asks the plugin for telemetry once in each interval, and the plugin
+  decides how much it answers with. There are no workers.
+- **Outputs** get what they can take. If a plugin also makes something that no output
+  takes, Blitz logs a warning at startup and drops it. An output that would get nothing
+  from any generator or plugin is an error, as it is without plugins.
+- **`generator.count`** covers the generators and the plugins together, see
+  [Finite Generation](finite-generation.md#per-telemetry-type-semantics). If a run has a
+  count and no output takes anything it makes, Blitz stops with an error, since the run
+  would never end. The `count` of an entry in `generators:` is for that list alone. The
+  plugins then run until the generators are done.
+- **A file replay** has to be the only source, so Blitz refuses one next to a plugin
+  that makes telemetry.
+- **If a plugin fails for good**, Blitz logs an error and goes on without it. If the run
+  has a count that nothing else can reach, Blitz stops with an error that says how many
+  records were delivered. With `onFinish: idle` it logs the error and stays idle.
 
 ## Where Blitz looks
 

@@ -10,6 +10,12 @@ The OTLP gRPC output transforms log records into OTLP format. Each log record is
 - Body containing the log message
 - The attributes that the generator gave the record, if any
 
+OTLP text has to be UTF-8. A body or an attribute value that is not, such as a line in
+Latin-1, is sent unchanged as `bytes_value`, as the
+[OpenTelemetry specification](https://opentelemetry.io/docs/specs/otel/common/attribute-type-mapping/#string-values)
+says. In fields that hold only text (names, descriptions, units, severity text, status
+messages and attribute keys), the invalid bytes become U+FFFD.
+
 Logs are batched together and sent in ExportLogsServiceRequest messages per the OTLP specification.
 
 ### Resources

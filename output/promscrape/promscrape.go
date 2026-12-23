@@ -145,8 +145,10 @@ func (o *Output) WriteMetric(ctx context.Context, data output.MetricRecord) erro
 	default:
 		return fmt.Errorf("promscrape: unsupported metric type %q for %q", data.Type, data.Name)
 	}
-	if data.Type == embed.MetricTypeHistogram && len(data.HistogramBucketCounts) != len(data.HistogramBucketBounds)+1 {
-		return fmt.Errorf("promscrape: histogram %q has %d bucket counts, want len(bounds)+1 = %d", data.Name, len(data.HistogramBucketCounts), len(data.HistogramBucketBounds)+1)
+	if data.Type == embed.MetricTypeHistogram {
+		if err := prommap.CheckBuckets(data); err != nil {
+			return fmt.Errorf("promscrape: %w", err)
+		}
 	}
 	o.st.put(data)
 	return nil

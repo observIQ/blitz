@@ -155,6 +155,10 @@ func (p *Plugin) Status() Status {
 	return s
 }
 
+// Done returns a channel that is closed when the plugin has failed for good or has
+// stopped.
+func (p *Plugin) Done() <-chan struct{} { return p.done }
+
 // Contribute asks a DatagenProvider for its part of the environment. It may be
 // called any number of times before Run.
 func (p *Plugin) Contribute(ctx context.Context, req *pluginv1.ContributeRequest) (*pluginv1.ContributeResponse, error) {

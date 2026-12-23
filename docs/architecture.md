@@ -334,6 +334,23 @@ to which part of the simulated environment, and refuses plugins that conflict.
 `cmd/blitz` launches plugins before it builds the environment, starts them right
 before the generators, and stops them after the outputs.
 
+### 8. internal/routing Package - Records from Plugins
+
+**Location:** `internal/routing/`
+
+The routing package takes records from [plugins](plugin-interface.md) to the
+outputs. The built-in generators do not use it: they hand their records to the
+outputs directly.
+
+- **Router**: Hands a record to every `Consumer` of its type URL, without decoding
+  or copying it. There is no queue, so a slow consumer slows the plugin down
+- **Producers**: An `embed.ProducerModule` that asks each plugin for records, tick
+  by tick, and takes a count permit for each record
+- **Native consumer**: Turns OTLP and flow records into the types of the `embed`
+  package, for the outputs. The conversion, in both directions, is in
+  `internal/recordwire`. A new field in one of those types also goes there, and a
+  test fails until it does
+
 ## Data Flow
 
 ### 1. Configuration Loading
@@ -483,7 +500,7 @@ How a wait and an outage meet:
 - `f5` speaks for up to three hosts. When one is down, the others go on at their
   own rate.
 - A worker takes no permit from a count while its machine is down. See
-  [Finite Generation](finite-generation.md#machines-that-stay-down).
+  [Finite Generation](finite-generation.md#when-the-count-is-out-of-reach).
 
 A trace crosses machines. When the program's own machine is down, there is no
 trace, and the spans of a request that was under way are lost. When the database

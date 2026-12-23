@@ -400,6 +400,7 @@ plugins:
   - name: door-badges
     path: /opt/acme/door-badges   # optional
     seed: 42                      # optional
+    rate: 500ms                   # optional, for a plugin that makes telemetry
     config:                       # passed to the plugin as it is
       doors: [lobby, pharmacy]
 ```
@@ -652,6 +653,7 @@ Duration values (like `generator.json.rate`, `generator.winevt.rate`, or `genera
 - `output.prometheus-remote-write.batchTimeout` - Must be > 0 when `generator.count` or any `generators:` entry `count` is set
 - `plugins[].name` - Must consist of lowercase letters, digits and hyphens, and be there only once
 - `plugins[].path` - Must be an absolute path
+- `plugins[].rate` - Must be > 0
 - `logging.level` - Must be one of: `debug`, `info`, `warn`, `error`
 - `logging.type` - Must be one of: `stdout`, `file`
 - `logging.file.path` - Required when `logging.type` is `file`

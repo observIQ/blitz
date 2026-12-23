@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/internal/config"
 	"github.com/observiq/blitz/internal/pluginhost"
 	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
@@ -39,6 +40,11 @@ type Options struct {
 	// SharedSeed is what the seed of a plugin without one of its own is derived
 	// from. See config.EnvironmentSeedConfig.ResolveShared.
 	SharedSeed int64
+	// Restart says what happens after a plugin fails. The zero value is the policy
+	// that docs/plugin-interface.md promises.
+	Restart pluginhost.RestartPolicy
+	// Clock times the health checks and restarts. Nil is the real one.
+	Clock clockwork.Clock
 }
 
 // Plugin is a plugin that has been started, together with its configuration.
@@ -87,7 +93,7 @@ func Launch(ctx context.Context, entries []config.Plugin, opts Options) (*Set, e
 	}
 
 	host, err := pluginhost.New(pluginhost.Options{
-		Logger: opts.Logger, MeterProvider: opts.MeterProvider, CheckDescription: checkVersion,
+		Logger: opts.Logger, MeterProvider: opts.MeterProvider, CheckDescription: checkVersion, Restart: opts.Restart, Clock: opts.Clock,
 	})
 	if err != nil {
 		return nil, err // Safety net: only a broken meter provider gets here.
@@ -241,7 +247,6 @@ func notUsedYet(desc *pluginv1.DescribeResponse) []string {
 		name     string
 		declared bool
 	}{
-		{"Producer", desc.GetProducer() != nil},
 		{"Output", desc.GetOutput() != nil},
 		{"Translator", desc.GetTranslator() != nil},
 		{"DatagenProvider", desc.GetDatagenProvider() != nil},

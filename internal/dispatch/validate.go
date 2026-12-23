@@ -21,10 +21,14 @@ type OutputSignals struct {
 // output, and every output must accept a signal some generator emits. Any
 // generator signal or output with zero compatible counterpart is an orphan.
 //
+// pluginSignals are what plugins make. They keep an output busy like those of a
+// generator. One without an output is no orphan: the user chooses a plugin and not
+// what it makes, so internal/routing only warns about it.
+//
 // It attempts every pairing and aggregates all orphans, both directions,
 // into one error, so a run surfaces every misconfiguration at once rather
 // than one per re-run. It returns nil only when nothing is orphaned.
-func ValidateSignalCompat(genTypes []config.GeneratorType, outputs []OutputSignals) error {
+func ValidateSignalCompat(genTypes []config.GeneratorType, outputs []OutputSignals, pluginSignals ...telemetry.Type) error {
 	accepted := make(map[telemetry.Type]bool)
 	for _, o := range outputs {
 		for _, s := range o.Signals {
@@ -36,6 +40,10 @@ func ValidateSignalCompat(genTypes []config.GeneratorType, outputs []OutputSigna
 		for _, s := range SignalsFor(t) {
 			emitted[s] = true
 		}
+	}
+
+	for _, s := range pluginSignals {
+		emitted[s] = true
 	}
 
 	// No signal emitted at all is the degenerate do-nothing config (the

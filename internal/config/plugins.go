@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/viper"
 	"go.yaml.in/yaml/v3"
@@ -30,6 +31,9 @@ type Plugin struct {
 	// Seed is the plugin's seed. Nil or negative derives one from the shared seed
 	// of the environment.
 	Seed *int64 `yaml:"seed,omitempty"`
+	// Rate is the time between requests for records, if the plugin makes any. Nil
+	// is one second, as for a generator.
+	Rate *time.Duration `yaml:"rate,omitempty"`
 	// Priority replaces the priority of every override the plugin claims.
 	Priority *int32 `yaml:"priority,omitempty"`
 	// Datagen lists the datagen surfaces this plugin overrides, whatever the
@@ -117,6 +121,8 @@ func decodePlugin(at string, node *yaml.Node) (Plugin, error) {
 			p.Args, err = texts(at, &value)
 		case "seed":
 			p.Seed, err = integer[int64](at, &value, 64)
+		case "rate":
+			p.Rate, err = duration(at, &value)
 		case "priority":
 			p.Priority, err = integer[int32](at, &value, 32)
 		case "datagen":
@@ -135,7 +141,7 @@ func decodePlugin(at string, node *yaml.Node) (Plugin, error) {
 		}
 	}
 	// A misspelled key must not go unnoticed: it could be the path or the seed.
-	known := []string{"name", "path", "args", "seed", "priority", "datagen", "config"}
+	known := []string{"name", "path", "args", "seed", "rate", "priority", "datagen", "config"}
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		if !slices.Contains(known, key) {
 			return p, fmt.Errorf("%s: unknown key %q, the keys are %s", at, key, strings.Join(known, ", "))
@@ -209,6 +215,14 @@ func integer[T int32 | int64](at string, node *yaml.Node, bits int) (*T, error) 
 		return nil, fmt.Errorf("%s must be an integer of at most %d bits", at, bits)
 	}
 	return &n, nil
+}
+
+func duration(at string, node *yaml.Node) (*time.Duration, error) {
+	d, err := time.ParseDuration(resolve(node).Value)
+	if err != nil {
+		return nil, fmt.Errorf("%s must be a duration such as 500ms", at)
+	}
+	return &d, nil
 }
 
 // maxExactInteger is the largest integer up to which a double holds every one.
@@ -303,6 +317,9 @@ func validatePlugins(plugins []Plugin) error {
 		}
 		if p.Path != "" && !filepath.IsAbs(p.Path) {
 			errs = append(errs, fmt.Errorf("plugins[%d]: path %q has to be absolute", i, p.Path))
+		}
+		if p.Rate != nil && *p.Rate <= 0 {
+			errs = append(errs, fmt.Errorf("plugins[%d]: rate must be positive, got %v", i, *p.Rate))
 		}
 	}
 	return errors.Join(errs...)

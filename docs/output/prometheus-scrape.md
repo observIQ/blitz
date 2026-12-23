@@ -6,7 +6,7 @@ The prometheus-scrape output is a metrics-only pull endpoint. It hosts an HTTP `
 
 The endpoint serves what the OpenTelemetry Collector's `prometheusexporter` (v0.161.0, default settings) would serve for the same points, built with the same Prometheus client library:
 
-- Gauge and non-monotonic Sum become a gauge. Counter becomes a counter. Histogram becomes cumulative `_bucket` series with `le` labels, including `+Inf` from the point's count, plus `_sum` and `_count`. A histogram needs one more bucket count than bounds; `WriteMetric` rejects any other point.
+- Gauge and non-monotonic Sum become a gauge. Counter becomes a counter. Histogram becomes cumulative `_bucket` series with `le` labels, including `+Inf` from the point's count, plus `_sum` and `_count`. A histogram without buckets gets the `+Inf` bucket only. Any other one needs one more bucket count than bounds; `WriteMetric` rejects the rest.
 - Names follow the exporter's default naming with suffixes: the unit becomes a suffix (`s` to `_seconds`, `By` to `_bytes`), counters end in `_total`, and gauges with unit `1` end in `_ratio`, so `system.memory.usage` (unit `By`) becomes `system_memory_usage_bytes`.
 - Attribute names are sanitized to the Prometheus grammar, and empty values are kept. A point with two attributes that sanitize to one label name is not served, and the conversion error is logged.
 - Every series carries `otel_scope_name`, `otel_scope_version`, and `otel_scope_schema_url`, empty because blitz sends an empty instrumentation scope.
