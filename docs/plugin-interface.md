@@ -51,6 +51,63 @@ standard gRPC health service. The handshake's application protocol version is
 always `1`. It says nothing about the version of this interface, which is
 negotiated in `Describe`.
 
+That guide leaves some choices open. Blitz makes them as follows.
+
+**Where to listen**
+
+- On Linux, macOS and FreeBSD, a plugin listens on a Unix socket in the directory
+  that `PLUGIN_UNIX_SOCKET_DIR` names. Blitz makes a new one for each start of a
+  plugin, only the user Blitz runs as can enter it, and Blitz removes it. Blitz
+  refuses any other address, a TCP port included, because other users of the
+  machine could connect to it.
+- On Windows, where go-plugin has no Unix sockets, a plugin listens on
+  `127.0.0.1`. Other users of the same machine can connect to that port.
+- The connection has no TLS. go-plugin can set up mutual TLS (AutoMTLS), but next
+  to a private socket it would add nothing, and the handshake failed when we tried
+  it with a Python plugin (grpcio 1.86).
+
+**Being ready and healthy**
+
+- Print the handshake line once the server accepts calls. The health status of the
+  service `plugin` has to be `SERVING` by then.
+- Blitz repeats the health check while the plugin runs, also during other calls,
+  so give the server more than one thread. A plugin that misses three checks in a
+  row is restarted.
+
+**Environment variables and input**
+
+- A plugin does not inherit Blitz's environment, because that can hold
+  credentials. It gets what programs need to run, such as `PATH`, `HOME`,
+  `TMPDIR`, `TZ` and the locale, and go-plugin's own variables. Everything else
+  belongs in the plugin's configuration.
+- `BLITZ_PLUGIN` is set to `4b1f0c52-6a0e-4d0b-9a55-0f6f3f7f2f6e`. This is the
+  "magic cookie" of go-plugin. A plugin may check it, to print a helpful message
+  when a person starts it by hand. It is not a secret.
+
+**Output**
+
+- After the handshake line, what a plugin prints goes to Blitz's log, at debug
+  level. Lines on standard error in the JSON format of
+  [go-hclog](https://github.com/hashicorp/go-hclog) keep their own level.
+- The last lines on standard error are part of the message when a plugin crashes.
+
+**Exiting**
+
+- If the environment variable `BLITZ_PLUGIN_STDIN` is `held`, exit when standard
+  input reaches its end. Otherwise, ignore standard input.
+- Blitz always sets the variable. It holds standard input open while it wants the
+  plugin, writes nothing to it, and closes it when it is done. The system closes it
+  when Blitz dies. Other go-plugin hosts, such as a test of your own, may pass an
+  empty standard input, which is why the variable has to be checked. `BLITZ_PLUGIN`
+  does not tell them apart.
+- go-plugin does not watch standard input for a plugin. Its own shutdown call is a
+  second way that Blitz asks a plugin to exit, for plugins that have it. A plugin
+  that is still there two seconds later is killed.
+- Blitz then also kills the processes that the plugin started. If Blitz itself is
+  killed, Linux, FreeBSD and Windows end the plugin with it. On macOS only the end
+  of standard input tells it.
+- Ctrl-C in a terminal reaches only Blitz, which then stops its plugins in order.
+
 ## Version negotiation
 
 The version is in the protobuf package name: version 1 is `blitz.plugin.v1`.
@@ -92,10 +149,22 @@ environment has its own `schema_version`, and a plugin that cannot read it fails
 - **`Contribute`, `Initialize` and `OnEnvironmentChange` run alone.** No other
   call is in flight, apart from `Describe`. Every record is therefore made with a
   known snapshot.
+  Blitz starts no new tick while such a call waits, but `Consume` goes on until the
+  running `Generate` is done, which may be waiting for a plugin to take its records.
 - **After a crash**, Blitz starts the plugin again and runs steps 1, 3 and 4 with
   the current environment. It does not call `Contribute` again, because the
-  environment already holds the contributions.
-- **Every call has a deadline.** Stop working when the call is canceled.
+  environment already holds the contributions. `Describe` has to declare the same
+  as the first time, in any order, since Blitz is set up for that.
+- **Restarts are limited.** Blitz waits 1 second before the first one and twice as
+  long before each further one, up to 30 seconds. After 5 in a row it gives up on
+  the plugin and goes on without it. Once a plugin has run for a minute, earlier
+  crashes no longer count.
+- **Every call has a deadline.** Stop working when the call is canceled. A plugin
+  has 30 seconds to become ready, 30 seconds for each call of steps 1 to 4 and for
+  `OnEnvironmentChange`, one minute for `Generate` or `Consume`, and 10 seconds for
+  `Stop`. The time that `Generate` waits for Blitz does not count.
+- **When Blitz stops**, it lets the calls in flight finish, for up to 10 seconds,
+  before it calls `Stop`.
 
 `Initialize` and `OnEnvironmentChange` carry a complete `EnvironmentContext`.
 Keep what you need from it. `Generate` and `Consume` never carry it, so its cost
@@ -298,9 +367,11 @@ and do not include secrets.
 
 | Failed call | Effect |
 |-------------|--------|
-| `Describe`, `Contribute`, `Initialize`, `Start` | Blitz does not start. |
+| `Describe`, `Contribute`, `Initialize`, `Start` | Blitz does not start. After a restart, it counts as another crash. |
 | `Generate` | The records received before the error count. The tick is not repeated, and the next one has the next index. |
 | `Consume` | The whole batch counts as not delivered. After `UNAVAILABLE` Blitz may repeat it, so a record can arrive twice. |
+| `OnEnvironmentChange` | The plugin keeps running. It gets the current environment with the next change or restart. |
+| `Stop` | Blitz reports it and ends the process anyway. |
 
 If only some records of a batch can never be delivered, answer without an error
 and list them in `rejected`. Blitz does not send those again.

@@ -38,6 +38,7 @@ blitz.<component>.<metric_name>
 - **Generator metrics**: `blitz.generator.*` with a required `generator_type` attribute (e.g., `json`, `apache`, `kubernetes`)
 - **Output metrics**: `blitz.output.*` with a required `output_type` attribute (e.g., `tcp`, `udp`, `file`, `otlp-grpc`, `hec`)
 - **HEC-specific metrics**: `blitz.output.hec.*` for metrics unique to the Splunk HEC output
+- **Plugin metrics**: `blitz.plugin.*` with a required `plugin_name` attribute
 
 This approach uses a single set of metric instruments per component type, differentiated by attributes, rather than per-output metric names (e.g., `blitz.output.entries_received{output_type="tcp"}` instead of the old `blitz.tcp.logs.received`).
 
@@ -105,6 +106,20 @@ Exposed only when [coordination](coordination.md) is on.
 
 For details, see [`coordination/monitoring.md`](../coordination/monitoring.md).
 
+## Plugin Metrics
+
+Blitz reports on each [plugin](plugin-interface.md) it runs:
+
+| Metric | Type | Unit | Description |
+|--------|------|------|-------------|
+| `blitz.plugin.state` | Gauge | `1` | 1 for the state the plugin is in, 0 for the others it has been in. The attribute `plugin_state` is `starting`, `running`, `restarting`, `failed`, or `stopped` |
+| `blitz.plugin.restarts` | Counter | `{restart}` | Total number of attempts to start a plugin again after it failed |
+
+A plugin in the state `failed` was given up on, and stays that way until Blitz is
+restarted.
+
+For detailed plugin metric documentation, see [`internal/pluginhost/monitoring.md`](../internal/pluginhost/monitoring.md).
+
 ## Adding New Metrics
 
 Metrics are defined in YAML registry files and generated using OTel Weaver. To add new metrics:
@@ -114,6 +129,7 @@ Metrics are defined in YAML registry files and generated using OTel Weaver. To a
    - Output metrics: `output/monitoring/metric.yaml`
    - HEC-specific metrics: `output/hec/monitoring/metric.yaml`
    - Coordination metrics: `coordination/monitoring/metric.yaml`
+   - Plugin metrics: `internal/pluginhost/monitoring/metric.yaml`
 
 2. **Run code generation**:
    ```bash

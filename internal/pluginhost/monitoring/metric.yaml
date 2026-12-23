@@ -1,0 +1,56 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/open-telemetry/weaver/refs/heads/main/schemas/semconv.schema.json
+groups:
+- id: pluginhost.state
+  type: metric
+  metric_name: "blitz.plugin.state"
+  stability: stable
+  brief: "1 for the state the plugin is in, 0 for the others it has been in"
+  instrument: gauge
+  unit: "1"
+  annotations:
+    exported: true
+  attributes:
+    - id: plugin_name
+      type: string
+      stability: stable
+      requirement_level: required
+      brief: "name of the plugin"
+      examples: ["naming-override", "medical-device"]
+    - id: plugin_state
+      stability: stable
+      requirement_level: required
+      brief: "state of the plugin"
+      type:
+        members:
+          - id: starting
+            value: starting
+            stability: stable
+          - id: running
+            value: running
+            stability: stable
+          - id: restarting
+            value: restarting
+            stability: stable
+          - id: failed
+            value: failed
+            stability: stable
+          - id: stopped
+            value: stopped
+            stability: stable
+
+- id: pluginhost.restarts
+  type: metric
+  metric_name: "blitz.plugin.restarts"
+  stability: stable
+  brief: "total number of attempts to start a plugin again after it failed"
+  instrument: counter
+  unit: "{restart}"
+  annotations:
+    exported: true
+  attributes:
+    - id: plugin_name
+      type: string
+      stability: stable
+      requirement_level: required
+      brief: "name of the plugin"
+      examples: ["naming-override", "medical-device"]
