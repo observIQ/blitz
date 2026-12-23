@@ -477,11 +477,16 @@ func TestDivideOddFleets(t *testing.T) {
 		}
 		return env
 	}
+	book := func(env *Environment) *addressBook {
+		b, err := newAddressBook(env)
+		require.NoError(t, err)
+		return b
+	}
 	nowhere := fleet("one", "two", "three")
-	require.NoError(t, addPartitions(nowhere, newPlacer(1), sharedSeed(1), &EnvironmentOpts{Partitions: instanceNames(2)}))
+	require.NoError(t, addPartitions(nowhere, newPlacer(1), book(nowhere), sharedSeed(1), &EnvironmentOpts{Partitions: instanceNames(2)}))
 	partitionsOf(t, nowhere)
 	more := fleet("one")
-	require.NoError(t, addPartitions(more, newPlacer(1), sharedSeed(1), &EnvironmentOpts{Partitions: instanceNames(3)}))
+	require.NoError(t, addPartitions(more, newPlacer(1), book(more), sharedSeed(1), &EnvironmentOpts{Partitions: instanceNames(3)}))
 	require.Len(t, more.Partitions, 3)
 	partitionsOf(t, more)
 }

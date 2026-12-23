@@ -161,6 +161,27 @@ func filledEnvironment(t *testing.T, bit int) *datagen.Environment {
 		place(env.ObjectStores[i].Location)
 		env.ObjectStores[i].Location.Unit, env.ObjectStores[i].Location.Units = 0, 0
 	}
+	// Every address belongs to one machine and is in the subnet it names.
+	env.Networks[0].CIDR, env.Networks[0].IPv6CIDR, env.Networks[0].Gateway = "10.1.0.0/24", "fd00::/64", "10.1.0.1"
+	host := 1
+	address := func(i *datagen.NetworkInterface) {
+		host++
+		i.IPv4, i.IPv6 = fmt.Sprintf("10.1.0.%d", host), fmt.Sprintf("fd00::%d", host)
+		i.MACAddress, i.SubnetID = fmt.Sprintf("02:00:00:00:00:%02x", host), env.Networks[0].ID
+	}
+	for i := range env.Systems {
+		for j := range env.Systems[i].Interfaces {
+			address(&env.Systems[i].Interfaces[j])
+			address(&env.NetworkSystems[i].Interfaces[j])
+		}
+		for _, m := range []*datagen.NetworkInterface{
+			env.StorageSystems[i].ManagementInterface, env.NetworkSystems[i].ManagementInterface, env.ObjectStores[i].ManagementInterface,
+			env.BackupAppliances[i].ManagementInterface, env.HCINodes[i].ManagementInterface, env.Mainframes[i].ManagementInterface,
+			env.EdgeGateways[i].ManagementInterface,
+		} {
+			address(m)
+		}
+	}
 	// The security identities refer to the others by name.
 	d := env.Directory
 	d.CAHost = env.Systems[0].Hostname

@@ -56,15 +56,16 @@ func namesApplication(t config.GeneratorType) bool {
 // machine or device, as before generators were bound to applications, and that
 // such entries keep their machines beside application generators too. The
 // digests are those of that earlier code, with a domain controller in every fleet
-// that has a Windows server.
+// that has a Windows server. They leave out the addresses, which datagen's
+// TestFleetsWithoutConflictsKeepTheirAddresses covers.
 func TestUnboundConfigsKeepTheirHosts(t *testing.T) {
 	want := map[string]string{
 		besideApplications: "1fd4d18da7ba72cbbd91ed638f188e2d43472209ed6fa5f85d7cc81192d7de06",
-		"servers":          "dc009596acb1026a8f637ca0369e86a7e15416c3db2428db977effe1862f5017",
-		"any host":         "76633f5a6fceb1d067a3657cb6d0db38c5d195a35cfd3c737a042fe4073be221",
-		"os":               "f4760e247f37a39eadd69c93bf56ec1d9dd1892bc9014a94ae69a61cd20735eb",
-		"wel":              "eb5f40d458e7a12fff35b89b59946861302f4a49fcb770fa6eb840942f3a8f6f",
-		"appliances":       "1ad29640d9c50e1670debde5e0582d35962d3346c3672e79b4cc01767ad732f5",
+		"servers":          "5bbf4cd1ce4f6a606f1fe8d0e02c170e8fb4ae64773faa3043c1712438d5b7d6",
+		"any host":         "aa77efec788af97cbccb869edb3f4431e368ffebeeab7c9469c693057ef5e5e6",
+		"os":               "a50a790ebf640feb13d014f1c83c7013adb984901ac1e0a1d901386299bc77ab",
+		"wel":              "1c59363480f8ad458bea1b08791ca75b9eadcb1a3214f90fe39bf8f765a81c69",
+		"appliances":       "e9ccfe334d31ebc16379db4ce694d84d95d7b103d8db0364993e43c4ab9fe51a",
 	}
 	for name, gens := range unboundConfigs() {
 		t.Run(name, func(t *testing.T) {
@@ -76,11 +77,12 @@ func TestUnboundConfigsKeepTheirHosts(t *testing.T) {
 						Counts:     config.EnvironmentCounts{Systems: systems},
 					}, gens)
 					require.NoError(t, err)
+					require.NoError(t, datagen.ValidateAddresses(env))
 					for _, s := range env.Systems {
 						if name == besideApplications {
 							break // application hosts may follow
 						}
-						_, _ = fmt.Fprintln(h, s.Hostname, s.HostID, s.OSInfo.Name, s.Interfaces[0].IPv4, len(s.Applications), len(s.Services))
+						_, _ = fmt.Fprintln(h, s.Hostname, s.HostID, s.OSInfo.Name, len(s.Applications), len(s.Services))
 					}
 					ordinals := map[config.GeneratorType]int{}
 					for _, g := range gens {

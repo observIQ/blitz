@@ -267,7 +267,7 @@ func TestUnusableEnvironments(t *testing.T) {
 	}{
 		"newer schema": {coordination.Payload{Type: payloadType, Version: 2, Data: good(t, 2)}, envwire.ErrUnsupportedVersion, "got 2"},
 		"other type":   {coordination.Payload{Type: "x.Y", Version: 1, Data: good(t, 1)}, nil, "x.Y"},
-		"inconsistent": {coordination.Payload{Type: payloadType, Version: 1, Data: unknownAdmin(t)}, nil, "nobody"},
+		"inconsistent": {coordination.Payload{Type: payloadType, Version: 1, Data: unknownAdmin(t)}, nil, "run the same Blitz version everywhere"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			url := startServer(t)
