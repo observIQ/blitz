@@ -2,11 +2,13 @@ describe package('blitz') do
     it { should be_installed }
 end
 
-describe file('/usr/bin/blitz') do
+%w[blitz blitz-lua].each do |program|
+describe file("/usr/bin/#{program}") do
     its('mode') { should cmp '0755' }
     its('owner') { should eq 'root' }
     its('group') { should eq 'root' }
     its('type') { should cmp 'file' }
+end
 end
 
 describe file('/etc/blitz/config.yaml') do

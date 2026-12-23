@@ -2,8 +2,10 @@ describe package('blitz') do
     it { should_not be_installed }
 end
 
-describe file('/usr/bin/blitz') do
+%w[blitz blitz-lua].each do |program|
+describe file("/usr/bin/#{program}") do
     it { should_not exist }
+end
 end
 
 # Uninstall should not remove user.

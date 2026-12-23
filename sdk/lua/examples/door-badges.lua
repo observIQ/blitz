@@ -1,0 +1,26 @@
+local plugin = {
+  name = "door-badges",
+  version = "1.0.0",
+  produces = {blitz.LOGS},
+}
+
+function plugin:initialize()
+  self.doors = self.config.doors or {"lobby"}
+  if type(self.doors) ~= "table" or #self.doors == 0 then
+    error(blitz.ConfigError("doors has to be a list with at least one name"))
+  end
+end
+
+function plugin:produce(tick)
+  local user = tick.random:choice(self.environment.users)
+  local door = tick.random:choice(self.doors)
+  local time = blitz.format_time(tick.time_unix_nano, "%Y-%m-%dT%H:%M:%SZ")
+  return blitz.log_record{
+    body = string.format("%s badge accepted user=%s door=%s", time, user.username, door),
+    time_unix_nano = tick.time_unix_nano,
+    severity_text = "INFO",
+    resource = {["host.name"] = "badge-" .. door, ["telemetry.source"] = self.name},
+  }
+end
+
+return plugin

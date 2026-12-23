@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/known/anypb"
 )
 
 // Mode is how a contribution relates to what Blitz has built in.
@@ -81,8 +82,10 @@ type Contribution struct {
 	// Environment has only the granted fields, each with at least one entry. The SDK
 	// sets schema_version.
 	Environment *environmentv1.Environment
-	// Identities has messages of the granted types. Every plugin can read them, so they
-	// are no place for secrets.
+	// Identities has messages of the granted types. An *anypb.Any stands for the
+	// message it holds. Set proto.MarshalOptions.Deterministic when you pack one
+	// yourself, or a map in it makes each answer differ. Every plugin can read them, so
+	// they are no place for secrets.
 	Identities []proto.Message
 }
 
@@ -168,9 +171,12 @@ func (r *ContributeRequest) response(c *Contribution) (*pluginv1.ContributeRespo
 		resp.Environment.SchemaVersion = schemaVersion
 	}
 	for _, message := range c.Identities {
-		identity, err := pack(message)
-		if err != nil {
-			return nil, fmt.Errorf("an identity cannot be sent: %w", err)
+		identity, isPacked := message.(*anypb.Any)
+		if !isPacked {
+			var err error
+			if identity, err = pack(message); err != nil {
+				return nil, fmt.Errorf("an identity cannot be sent: %w", err)
+			}
 		}
 		if err := r.checkGranted("identity." + string(identity.MessageName())); err != nil {
 			return nil, err

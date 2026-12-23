@@ -36,11 +36,30 @@ builds:
       - -X github.com/observiq/blitz/internal/build.BuildPlatform={{ if .Env.BUILD_HOST_OS }}{{ .Env.BUILD_HOST_OS }}/{{ .Env.BUILD_HOST_ARCH }}{{ else }}unknown{{ end }}
       - -X github.com/observiq/blitz/internal/build.BinaryPlatform={{ .Os }}/{{ .Arch }}
       - -X github.com/observiq/blitz/internal/build.Commit={{ .FullCommit }}
+  # Runs plugins that are Lua scripts, see sdk/lua/README.md.
+  - id: blitz-lua
+    main: ./sdk/lua/cmd/blitz-lua
+    binary: blitz-lua
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - freebsd
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
 
 archives:
   - id: archive
     builds:
       - blitz
+      - blitz-lua
     format: tar.gz
     format_overrides:
       - goos: windows
@@ -75,6 +94,7 @@ nfpms:
       - rpm
     builds:
       - blitz
+      - blitz-lua
     bindir: /usr/bin
     scripts:
       preinstall: package/scripts/preinstall.sh

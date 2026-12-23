@@ -69,6 +69,7 @@ jobs:
               - 'internal/datagen/os_releases.json' # Is part of the binary.
               - 'internal/datagen/programs/**' # Is part of the binary.
               - 'sdk/go/**'
+              - 'sdk/lua/**'
               # Tests compare the code with these.
               - 'docs/os-releases.md'
               - 'docs/plugin-interface.md'

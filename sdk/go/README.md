@@ -177,6 +177,9 @@ surfaces and what an answer has to have. `Contribute` answers for the surfaces i
   supports. The nodes in `Base` that Blitz generated do not have it. In a cluster
   of a type that Blitz does not know they also need `MaxFailedNodes`, how many nodes it can
   lose.
+- **Give messages, not bytes.** The SDK packs the same identity the same way each time, also
+  one with a map. If you pack an `*anypb.Any` yourself, use `anypb.MarshalFrom` with
+  `proto.MarshalOptions{Deterministic: true}`, since `anypb.New` changes the order of a map.
 - **Every plugin can read identities** that you contribute, those of other authors
   included. Keep secrets out of them.
 

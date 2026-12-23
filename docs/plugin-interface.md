@@ -15,8 +15,8 @@ A plugin that handles network flows also needs
 generated packages under `github.com/observiq/blitz/proto/blitz`. In this page,
 the *host* is Blitz.
 
-There are SDKs for [Go](../sdk/go/README.md) and [Python](../sdk/python/README.md)
-that take care of most of this page.
+There are SDKs for [Go](../sdk/go/README.md), [Python](../sdk/python/README.md) and
+[Lua](../sdk/lua/README.md) that take care of most of this page.
 
 [plugins.md](plugins.md) describes how a user configures a plugin.
 

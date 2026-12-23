@@ -2,8 +2,8 @@
 
 A plugin is a separate program that adds to Blitz. This page is for people who run
 plugins. [plugin-interface.md](plugin-interface.md) is for people who write them, and the
-SDKs for [Go](../sdk/go/README.md) and [Python](../sdk/python/README.md) make that
-easier.
+SDKs for [Go](../sdk/go/README.md), [Python](../sdk/python/README.md) and
+[Lua](../sdk/lua/README.md) make that easier.
 
 Blitz runs a plugin when the `plugins:` list of its configuration file names it, and
 only then. A program that merely lies in a plugin directory is never started.
@@ -223,6 +223,9 @@ what a plugin does.
 - **Two things are not checked:** groups that can write, and access control lists.
   On Windows, permissions are access control lists, so there Blitz checks none. Keep
   plugins in a directory that only administrators can write to.
+- **Files in `args` are not checked** either, such as the script of a
+  [Lua plugin](../sdk/lua/README.md#install-and-run). Who can change such a file
+  decides what the plugin does.
 - **Settings in `config` are not logged** by Blitz. A plugin gets them over a private
   connection and not as arguments or environment variables. What the plugin itself
   prints does go to Blitz's log.
@@ -320,7 +323,7 @@ The packaged service asks Blitz to stop, and Blitz then stops its plugins
 
 The service also forbids programs to create code while they run
 (`MemoryDenyWriteExecute=true`). Plugins that depend on a just-in-time compiler, such
-as those for Node.js or Java, do not start that way. Go and Python plugins do. To
+as those for Node.js or Java, do not start that way. Go, Python and Lua plugins do. To
 allow it for such a plugin, run `systemctl edit blitz` and add:
 
 ```ini

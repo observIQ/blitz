@@ -17,6 +17,7 @@ import (
 	environmentv1 "github.com/observiq/blitz/proto/blitz/environment/v1"
 	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/anypb"
 )
 
 // Plugin describes a plugin and holds its code. A capability is declared by
@@ -208,6 +209,13 @@ func (s *Snapshot) Instance() string { return s.context.GetInstance() }
 // environment. The machines that belong to each instance do not depend on that: they
 // are in the partitions of Environment.
 func (s *Snapshot) Peers() []string { return slices.Clone(s.context.GetPeerInstances()) }
+
+// ExtraIdentities returns the identities of all types that DatagenProvider plugins
+// contributed, unopened. Identities is the convenient way when the type is known
+// at compile time.
+func (s *Snapshot) ExtraIdentities() []*anypb.Any {
+	return slices.Clone(s.context.GetExtraIdentities())
+}
 
 // Identities returns the identities of one type that DatagenProvider plugins
 // contributed, such as Identities[*acme.InfusionPump](snapshot).

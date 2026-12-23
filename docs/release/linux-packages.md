@@ -6,6 +6,7 @@ This document explains what the Linux packages install and how to run the servic
 
 - Binaries
   - `/usr/bin/blitz`
+  - `/usr/bin/blitz-lua`, which runs [plugins written in Lua](../../sdk/lua/README.md)
 - Configuration
   - `/etc/blitz/config.yaml` (source: [`package/config.yaml`](../../package/config.yaml))
     - Owner: `blitz:blitz`
