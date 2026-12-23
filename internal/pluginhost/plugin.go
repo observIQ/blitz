@@ -212,6 +212,7 @@ func (p *Plugin) Run(ctx context.Context, req *pluginv1.InitializeRequest) error
 	}
 	p.unlock()
 	if err == nil {
+		p.logger.Info("plugin is running")
 		return nil
 	}
 	p.startFailed <- err // It has room, because only the first Run gets here.

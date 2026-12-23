@@ -355,6 +355,47 @@ the results to the end before it sends the next batch. A record may give no
 result or several. The results of a batch are all returned at that point: a
 Translator holds nothing back for a later batch.
 
+## Start and Stop
+
+An Effector does its work between `Start` and `Stop`, such as running a server.
+Blitz asks for nothing in between. What the plugin does is its own affair.
+
+**Start**
+
+- Answer once the side effects are there, for example when the server accepts
+  connections. Blitz starts its generators after that, so an output can send to the
+  server from the first record on. Outputs exist earlier. One that connects at once,
+  such as `tcp`, logs failed attempts until the server is up, and keeps trying.
+- Keep working after the answer. The context of the call ends with it, so do not tie
+  the work to that context.
+- All plugins start at the same time, and stop at the same time. Do not count on
+  another plugin being there first. Try again instead.
+- If the work fails later, exit or stop reporting `SERVING`. Blitz then restarts the
+  plugin.
+
+**Stop**
+
+- Blitz calls `Stop` after its outputs have sent their last records. It also calls it
+  before it restarts a plugin that is unhealthy but still runs, and after a `Start`
+  that failed or ran out of time, even if that call is still busy. So `Stop` has to
+  undo half a start, and succeed when nothing runs.
+- Undo everything before you answer, because the process ends right after. When the
+  10 seconds are over, Blitz kills it.
+
+**When there is no Stop**
+
+After a crash, or when Blitz itself is killed, nobody has called `Stop`. The next
+`Start` comes in a new process, and has to cope with what the old one left behind:
+
+- Files, and objects in other systems, are still there. Use names that the next
+  `Start` can find again, and replace or remove what it finds.
+- The system closes the ports of the old process, but may keep one reserved for a
+  while. Set `SO_REUSEADDR` on Linux and macOS, as Go does by itself.
+- After a crash, Blitz kills the processes that the plugin had started. On Linux, macOS
+  and FreeBSD it cannot reach one that has left the process group, such as a daemon.
+  There, nobody ends them either when Blitz itself is killed.
+- While a plugin restarts, its side effects are gone. Clients have to connect again.
+
 ## Contributing to the environment
 
 A DatagenProvider contributes to *surfaces*. A surface is a named part of how

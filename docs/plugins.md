@@ -38,6 +38,12 @@ not yet have plugins translate telemetry, or let them change the simulated envir
 For a plugin that has such a capability, Blitz logs a warning that this part of it does
 nothing. `priority` and `datagen` are checked, but change nothing until then.
 
+A plugin that only acts outside of Blitz, such as one that runs a server, needs no
+generator and no output. The `plugins:` list alone is a complete configuration. Blitz
+then runs until it is stopped, even if the plugin fails for good. That is also so with a
+`generator.count`, because there is nothing to count. It logs a warning in that case.
+With `onFinish: idle`, plugins keep running after the count is reached.
+
 A Blitz that is [embedded](embed.md) in another program does not run plugins. It
 refuses a configuration that lists any.
 
@@ -141,6 +147,21 @@ what a plugin does.
   connection and not as arguments or environment variables. What the plugin itself
   prints does go to Blitz's log.
 
+## Watching plugins
+
+The log has a line for each change: `plugin is running`, `plugin failed and will be
+started again`, `plugin is running again`, `plugin failed for good` and `plugin
+stopped`. The [metrics](metrics.md#plugin-metrics) have the current state of each
+plugin and the number of restarts:
+
+```text
+blitz_blitz_plugin_state_ratio{plugin_name="door-badges",plugin_state="running"} 1
+blitz_blitz_plugin_restarts_total{plugin_name="door-badges"} 2
+```
+
+Blitz keeps running without a plugin that has failed for good, even if it has nothing
+else to do. To notice that, watch for the state `failed`.
+
 ## When plugins compete
 
 A plugin can offer to override a part of the simulated environment, a *surface* such
@@ -222,3 +243,7 @@ connection to it. For example:
 docker run --tmpfs /tmp -v "$PWD/plugins:/usr/share/blitz/plugins:ro" \
   -v "$PWD/config.yaml:/config.yaml:ro" ghcr.io/observiq/blitz:latest --config /config.yaml
 ```
+
+When Blitz stops, each plugin has 10 seconds to clean up, after the outputs have sent
+their last records. `docker stop` kills the container after 10 seconds in total, so give
+it more time with `-t`.

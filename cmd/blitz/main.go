@@ -366,6 +366,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	var generators []embed.ProducerModule
 	var trackers countTrackers
 	var sources count.Sources
+	countable := false // something draws from a count
 	// generator.count is run-level: next to a generators: list it bounds the
 	// whole run and takes precedence over entry counts.
 	if len(cfg.Generators) > 0 && cfg.Generator.Count > 0 {
@@ -430,6 +431,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 						return outputs.plugins.Stuck(signal)
 					})
 				}
+				countable = true
 			}
 		}
 
@@ -448,11 +450,15 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 			return err
 		}
 		producers.JoinCount(&sources)
+		countable = countable || runTracker != nil
 		generators = append(generators, producers)
 	}
 
 	// Set up SIGUSR1 restart signal handler
 	tracker := trackers.current()
+	if tracker != nil && !countable {
+		logger.Warn("nothing in this configuration counts towards generator.count, so blitz runs until it is stopped")
+	}
 	setupRestartSignal(ctx, logger, tracker)
 
 	svc, err := service.New(logger, generators, outputs, tel)
