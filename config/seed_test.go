@@ -148,6 +148,14 @@ func TestSeedEnvOverrideWins(t *testing.T) {
 	}
 }
 
+// TestSeedInPlaceOfTheSeedConfig covers a seed one level too high, which was
+// dropped without an error when an override set another.
+func TestSeedInPlaceOfTheSeedConfig(t *testing.T) {
+	_, err := config.Load([]byte("generator: {type: json}\noutput: {type: nop}\nenvironment: {seed_config: 5}\n"),
+		config.LoadOpts{EnvOverrides: map[string]string{"environment.seed_config.shared": "7"}})
+	require.ErrorContains(t, err, "environment.seed_config has to be a section")
+}
+
 // TestEnvironmentSeedViaEnvOverrides backs the docs/datagen.md claim that
 // embedded hosts can set environment.seed_config keys through EnvOverrides.
 func TestEnvironmentSeedViaEnvOverrides(t *testing.T) {
@@ -157,4 +165,12 @@ func TestEnvironmentSeedViaEnvOverrides(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, cfg.Environment.SeedConfig.Users)
 	require.Equal(t, int64(0), *cfg.Environment.SeedConfig.Users)
+}
+
+// TestEnvironmentSeedOmittedStaysUnset: the loader declares no seed value, so
+// an omitted key stays nil rather than becoming a deterministic 0.
+func TestEnvironmentSeedOmittedStaysUnset(t *testing.T) {
+	cfg, err := config.Load([]byte("generator:\n  type: json\n"), config.LoadOpts{})
+	require.NoError(t, err)
+	require.Zero(t, cfg.Environment.SeedConfig, "every seed key is nil")
 }

@@ -2,13 +2,14 @@ package config
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/observiq/blitz/internal/datagen"
-	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func i64(v int64) *int64 { return &v }
@@ -153,25 +154,25 @@ func TestEnvironmentConfig_Validate(t *testing.T) {
 	}
 }
 
-// TestBindSeedEnvReadsPrefixedNames pins that each seed key reads its
-// BLITZ_ENVIRONMENT_SEED_CONFIG_* variable, with or without the key in YAML.
-func TestBindSeedEnvReadsPrefixedNames(t *testing.T) {
-	t.Setenv("BLITZ_ENVIRONMENT_SEED_CONFIG_SHARED", "5")
-	t.Setenv("BLITZ_ENVIRONMENT_SEED_CONFIG_NETWORK_SYSTEMS", "0")
-	v := viper.New()
-	v.SetConfigType("yaml")
-	require.NoError(t, v.ReadConfig(strings.NewReader("environment:\n  seed_config:\n    shared: 1\n")))
-	require.NoError(t, BindSeedEnv(v))
-	// Unmarshal the whole tree, as the CLI does: UnmarshalKey skips bound
-	// env values under a nested key.
-	var root struct {
-		Environment EnvironmentConfig `mapstructure:"environment"`
+// TestEnvironmentConfig_Build_UsesEverySeedKey pins that each seed_config key
+// reaches the datagen seed of the same name, including keys added later.
+func TestEnvironmentConfig_Build_UsesEverySeedKey(t *testing.T) {
+	var cfg EnvironmentConfig
+	seeds := reflect.ValueOf(&cfg.SeedConfig).Elem()
+	want := map[string]int64{}
+	for i := range seeds.NumField() {
+		key, _, _ := strings.Cut(seeds.Type().Field(i).Tag.Get("yaml"), ",")
+		want[key] = int64(100 + i)
+		seeds.Field(i).Set(reflect.ValueOf(i64(want[key])))
 	}
-	require.NoError(t, v.Unmarshal(&root))
-	cfg := root.Environment
-	require.NotNil(t, cfg.SeedConfig.Shared)
-	require.Equal(t, int64(5), *cfg.SeedConfig.Shared, "the env var beats the YAML value")
-	require.NotNil(t, cfg.SeedConfig.NetworkSystems, "a key absent from YAML still reads its env var")
-	require.Equal(t, int64(0), *cfg.SeedConfig.NetworkSystems)
-	require.Nil(t, cfg.SeedConfig.Users, "an unset variable leaves the key unset")
+
+	core, logs := observer.New(zap.InfoLevel)
+	_, err := cfg.Build(zap.New(core), nil, nil, 0)
+	require.NoError(t, err)
+
+	got := logs.FilterMessage("datagen seeds initialized").All()
+	require.Len(t, got, 1)
+	for key, seed := range want {
+		require.Equal(t, seed, got[0].ContextMap()[key], key)
+	}
 }
