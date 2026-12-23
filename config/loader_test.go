@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
 
@@ -597,4 +598,80 @@ func TestLoadModules_FollowsConditions(t *testing.T) {
 	consumer.mu.Lock()
 	defer consumer.mu.Unlock()
 	require.Equal(t, "patched", consumer.recs[0].Metadata.Resource["os.version"])
+}
+
+// TestLoadModules_ChangeEvents runs a timeline and compares it, as the log tells
+// it, with what the generators send: nothing while a machine or program is down,
+// and the new version from then on.
+func TestLoadModules_ChangeEvents(t *testing.T) {
+	core, logs := observer.New(zapcore.InfoLevel)
+	consumer := &recordingConsumer{}
+	modules, err := config.LoadModules([]byte(`
+environment:
+  counts: {systems: 6}
+  seed_config: {shared: 130} # both hosts get a new version of their program
+  change_events: {enabled: true, duration: 6s}
+generators:
+  - {type: json, json: {workers: 1, rate: 5ms}}
+  - {type: nginx, nginx: {workers: 1, rate: 5ms}}
+output: {type: nop}
+metrics: {port: 19000}
+`), config.EmbedOpts{Logger: zap.New(core), LogConsumer: consumer})
+	require.NoError(t, err)
+	for _, m := range modules {
+		require.NoError(t, m.Start(context.Background()))
+		t.Cleanup(func() { require.NoError(t, m.Stop(context.Background())) })
+	}
+	planned := logs.FilterMessage("change events planned").All()
+	require.Len(t, planned, 1)
+	last := planned[0].ContextMap()["last"].(time.Time)
+	require.Eventually(t, func() bool { return time.Now().After(last.Add(2 * time.Second)) }, 20*time.Second, 50*time.Millisecond)
+	consumer.mu.Lock()
+	defer consumer.mu.Unlock()
+
+	// Records are stamped just before or after the state is read.
+	const slack = 200 * time.Millisecond
+	compared := map[string]int{}
+	changes := logs.FilterMessage("change event").All()
+	for i, entry := range changes {
+		c := entry.ContextMap()
+		kind := c["kind"].(string)
+		attribute := map[string]string{"deploy": "service.version", "upgrade": "service.version", "patch": "os.version"}[kind]
+		outage, _ := c["outage"].(time.Duration)
+		if attribute == "" || outage == 0 {
+			continue
+		}
+		software, _ := c["software"].(string)
+		// Until the next change of the same thing.
+		down, up, until := c["time"].(time.Time), c["time"].(time.Time).Add(outage), last.Add(time.Hour)
+		for _, later := range changes[i+1:] {
+			if l := later.ContextMap(); l["machine"] == c["machine"] && l["kind"] == kind && l["software"] == c["software"] {
+				until = l["time"].(time.Time)
+				break
+			}
+		}
+		for _, r := range consumer.recs {
+			res := r.Metadata.Resource
+			if "system/"+res["host.name"].(string) != c["machine"] || (software != "" && res["service.name"] != c["subject"]) {
+				continue
+			}
+			at := r.Metadata.Timestamp
+			require.False(t, at.After(down.Add(slack)) && at.Before(up.Add(-slack)), "a record while %v is down for a %s", c["machine"], kind)
+			if at.After(up.Add(slack)) && at.Before(until.Add(-slack)) {
+				if kind == "patch" && res["os.version"] != c["to"] {
+					require.Equal(t, c["to"], res["os.build_id"])
+				} else {
+					require.Equal(t, c["to"], res[attribute])
+				}
+				compared[kind+" after"]++
+			}
+			if at.Before(down.Add(-slack)) && kind != "patch" {
+				require.NotEqual(t, c["to"], res[attribute])
+				compared[kind+" before"]++
+			}
+		}
+	}
+	for _, what := range []string{"deploy before", "deploy after", "upgrade before", "upgrade after", "patch after"} {
+		require.Positive(t, compared[what], "no records %s: %v", what, compared)
+	}
 }

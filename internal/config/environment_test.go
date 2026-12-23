@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/spf13/viper"
@@ -259,4 +260,37 @@ func TestEnvironmentConfig_Build_UsesEverySeedKey(t *testing.T) {
 	for key, seed := range want {
 		require.Equal(t, seed, got[0].ContextMap()[key], key)
 	}
+}
+
+func TestEnvironmentConfig_ChangeEvents(t *testing.T) {
+	month := 30 * 24 * time.Hour
+	for name, tc := range map[string]struct {
+		cfg  EnvironmentChangeEvents
+		want datagen.ChangeOpts
+		err  string
+	}{
+		"off":                   {EnvironmentChangeEvents{}, datagen.ChangeOpts{}, ""},
+		"off, with a duration":  {EnvironmentChangeEvents{Duration: time.Minute}, datagen.ChangeOpts{}, ""},
+		"defaults":              {EnvironmentChangeEvents{Enabled: true}, datagen.ChangeOpts{Duration: 10 * time.Minute, Period: month}, ""},
+		"set":                   {EnvironmentChangeEvents{Enabled: true, Duration: time.Hour, Period: 2 * time.Hour}, datagen.ChangeOpts{Duration: time.Hour, Period: 2 * time.Hour}, ""},
+		"real time":             {EnvironmentChangeEvents{Enabled: true, Duration: time.Hour, Period: time.Hour}, datagen.ChangeOpts{Duration: time.Hour, Period: time.Hour}, ""},
+		"longer than a month":   {EnvironmentChangeEvents{Enabled: true, Duration: 2 * month}, datagen.ChangeOpts{Duration: 2 * month, Period: 2 * month}, ""},
+		"negative duration":     {EnvironmentChangeEvents{Duration: -1}, datagen.ChangeOpts{}, "duration must not be negative"},
+		"negative period":       {EnvironmentChangeEvents{Period: -1}, datagen.ChangeOpts{}, "period must not be negative"},
+		"period under duration": {EnvironmentChangeEvents{Enabled: true, Period: time.Minute}, datagen.ChangeOpts{}, "period 1m0s must not be shorter than duration 10m0s"},
+		"too short":             {EnvironmentChangeEvents{Enabled: true, Duration: time.Millisecond}, datagen.ChangeOpts{}, "duration must be at least 1s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := EnvironmentConfig{ChangeEvents: tc.cfg}.Validate()
+			if tc.err != "" {
+				require.ErrorContains(t, err, "environment change_events "+tc.err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, tc.cfg.opts())
+		})
+	}
+	env, err := EnvironmentConfig{SeedConfig: EnvironmentSeedConfig{Shared: i64(3)}, ChangeEvents: EnvironmentChangeEvents{Enabled: true}}.Build(nil, nil, nil, 0)
+	require.NoError(t, err)
+	require.NotEmpty(t, env.ChangeEvents)
 }

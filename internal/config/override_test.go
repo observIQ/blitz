@@ -215,6 +215,10 @@ func getTestOverrideFlagsArgs() []string {
 		"--environment-seed-config-physical-locations=12",
 		"--environment-seed-config-security=13",
 		"--environment-seed-config-relationships=14",
+		"--environment-seed-config-change-events=15",
+		"--environment-change-events-enabled=true",
+		"--environment-change-events-duration=20m",
+		"--environment-change-events-period=100h",
 	}
 }
 
@@ -420,6 +424,10 @@ func getTestOverrideEnvs() map[string]string {
 		"BLITZ_ENVIRONMENT_SEED_CONFIG_PHYSICAL_LOCATIONS":       "22",
 		"BLITZ_ENVIRONMENT_SEED_CONFIG_SECURITY":                 "23",
 		"BLITZ_ENVIRONMENT_SEED_CONFIG_RELATIONSHIPS":            "24",
+		"BLITZ_ENVIRONMENT_SEED_CONFIG_CHANGE_EVENTS":            "25",
+		"BLITZ_ENVIRONMENT_CHANGE_EVENTS_ENABLED":                "true",
+		"BLITZ_ENVIRONMENT_CHANGE_EVENTS_DURATION":               "30m",
+		"BLITZ_ENVIRONMENT_CHANGE_EVENTS_PERIOD":                 "200h",
 	}
 }
 
@@ -960,7 +968,8 @@ func TestOverrideFlags(t *testing.T) {
 			PhysicalLocations: i64(12),
 			Security:          i64(13),
 			Relationships:     i64(14),
-		}},
+			ChangeEvents:      i64(15),
+		}, ChangeEvents: EnvironmentChangeEvents{Enabled: true, Duration: 20 * time.Minute, Period: 100 * time.Hour}},
 		Metrics: Metrics{
 			Port: 8080,
 		},
@@ -1267,7 +1276,8 @@ func TestOverrideEnvs(t *testing.T) {
 			PhysicalLocations: i64(22),
 			Security:          i64(23),
 			Relationships:     i64(24),
-		}},
+			ChangeEvents:      i64(25),
+		}, ChangeEvents: EnvironmentChangeEvents{Enabled: true, Duration: 30 * time.Minute, Period: 200 * time.Hour}},
 		Metrics: Metrics{
 			Port: 9100,
 		},

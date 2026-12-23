@@ -30,6 +30,7 @@ func generated(t *testing.T) *datagen.Environment {
 		NetworkCount:    6,
 		RequiredHosts:   []datagen.HostRequirement{{OS: datagen.OSESXi}},
 		RequiredVendors: []datagen.ApplianceVendor{datagen.VendorF5, datagen.VendorPaloAlto},
+		Changes:         datagen.ChangeOpts{Duration: time.Hour, Period: 2000 * time.Hour},
 	})
 	require.NoError(t, err)
 	return env
@@ -338,6 +339,10 @@ func TestToProtoRejects(t *testing.T) {
 		"related to nobody":    {&datagen.Environment{Relationships: []*datagen.Relationship{{Type: datagen.TalksTo, From: datagen.Endpoint{MachineID: "system/nobody"}}}}, `"system/nobody"`},
 		"endless cluster":      {&datagen.Environment{HCINodes: slices.Repeat([]*datagen.HCINodeIdentity{nutanix}, 49)}, `"big" has more than 48 nodes`},
 		"unknown cluster":      {&datagen.Environment{HCINodes: []*datagen.HCINodeIdentity{{ClusterName: "big"}}}, `"big" has the type "no software with no hypervisor"`},
+		"nil user program":     {&datagen.Environment{UserPrograms: []*datagen.UserProgram{nil}}, "user_programs[0] is nil"},
+		"nil change event":     {&datagen.Environment{ChangeEvents: []*datagen.ChangeEvent{nil}}, "change_events[0] is nil"},
+		"change event time":    {&datagen.Environment{ChangeEvents: []*datagen.ChangeEvent{{Time: year10000}}}, "change_events.time"},
+		"change to nobody":     {&datagen.Environment{ChangeEvents: []*datagen.ChangeEvent{{Time: fixedNow, Kind: datagen.ChangeDeploy, Target: datagen.Endpoint{MachineID: "system/nobody"}}}}, `"system/nobody"`},
 		"network device admin": {&datagen.Environment{NetworkSystems: []*datagen.NetworkSystemIdentity{{AdminUserRef: alice}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -369,6 +374,9 @@ func TestFromProtoRejects(t *testing.T) {
 		"related to nobody": {&environmentv1.Environment{Relationships: []*environmentv1.Relationship{{Type: "talks_to", From: &environmentv1.RelationshipEndpoint{MachineId: "system/nobody"}}}}, `"system/nobody"`},
 		"endless cluster":   {&environmentv1.Environment{HciNodes: slices.Repeat([]*environmentv1.HciNode{nutanix}, 100_000)}, `"big" has more than 48 nodes`},
 		"unknown cluster":   {&environmentv1.Environment{HciNodes: []*environmentv1.HciNode{{ClusterName: "big"}}}, `"big" has the type "no software with no hypervisor"`},
+		"nil user program":  {&environmentv1.Environment{UserPrograms: []*environmentv1.UserProgram{nil}}, "user_programs[0] is nil"},
+		"nil change event":  {&environmentv1.Environment{ChangeEvents: []*environmentv1.ChangeEvent{nil}}, "change_events[0] is nil"},
+		"change to nobody":  {&environmentv1.Environment{ChangeEvents: []*environmentv1.ChangeEvent{{Time: timestamppb.New(fixedNow), Kind: "deploy", Target: &environmentv1.RelationshipEndpoint{MachineId: "system/nobody"}}}}, `"system/nobody"`},
 		"unknown admin":     {&environmentv1.Environment{NetworkSystems: []*environmentv1.NetworkSystem{{AdminUsername: "alice"}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {

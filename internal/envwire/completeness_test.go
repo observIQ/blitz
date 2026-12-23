@@ -183,6 +183,12 @@ func filledEnvironment(t *testing.T, bit int) *datagen.Environment {
 		r.From = datagen.Endpoint{MachineID: env.Machines()[i].ID, Software: env.Systems[i].Services[i].Name}
 		r.To = datagen.Endpoint{MachineID: env.Machines()[1-i].ID, Software: env.Systems[1-i].Applications[i].Name}
 	}
+	// Change events happen to machines, in order, and their numbers are factors.
+	for i, c := range env.ChangeEvents {
+		c.Target, c.ErrorShare = env.Relationships[i].From, 0.25+float64(i)/2
+		c.Rate, c.Latency, c.PeerRate = c.Rate/100, c.Latency/100, c.PeerRate/100
+		c.Peers = []datagen.Endpoint{env.Relationships[i].To, env.Relationships[1-i].To}
+	}
 	env.ServiceAccounts[0].Kind = datagen.ServiceAccountObjectStore
 	env.ServiceAccounts[0].ObjectStore = env.ObjectStores[1].Hostname
 	return env
