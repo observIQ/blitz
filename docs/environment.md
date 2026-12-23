@@ -56,6 +56,11 @@ environment:
 
 Counts must not be negative; the config is rejected at load time otherwise.
 
+Every `seed_config` key can also be set by a CLI flag or an environment
+variable, such as `--environment-seed-config-shared` or
+`BLITZ_ENVIRONMENT_SEED_CONFIG_SHARED`. See
+[Environment Seed Configuration](configuration.md#environment-seed-configuration).
+
 Several instances can share one environment. See
 [Coordinating Several Instances](coordination.md).
 
@@ -196,4 +201,5 @@ Linux and macOS hosts use the lowercase style.
 Given the same `seed_config` (and a fixed time anchor for time-dependent fields
 like certificate validity windows), the generated environment is reproducible
 run to run. Omit the seeds for a fresh randomized fleet each run; pin them for
-reproducible fixtures, demos, and snapshot tests.
+reproducible fixtures, demos, and snapshot tests. This holds only
+[within the same Blitz version](datagen.md#seed-value-contract).

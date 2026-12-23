@@ -3,11 +3,8 @@ package config
 
 import (
 	"fmt"
-	"reflect"
-	"strings"
 
 	"github.com/observiq/blitz/internal/datagen"
-	"github.com/spf13/viper"
 	"go.uber.org/zap"
 )
 
@@ -161,21 +158,6 @@ func validateNetworks(networks []*datagen.NetworkIdentity) error {
 	for _, n := range networks {
 		if err := n.Validate(); err != nil {
 			return err
-		}
-	}
-	return nil
-}
-
-// BindSeedEnv binds each environment.seed_config key to its
-// BLITZ_ENVIRONMENT_SEED_CONFIG_* variable, so the variable applies whether or
-// not the YAML sets the key. The keys have no CLI flags.
-func BindSeedEnv(v *viper.Viper) error {
-	t := reflect.TypeFor[EnvironmentSeedConfig]()
-	for i := range t.NumField() {
-		name, _, _ := strings.Cut(t.Field(i).Tag.Get("mapstructure"), ",")
-		key := "environment.seed_config." + name
-		if err := v.BindEnv(key, createEnvName(key)); err != nil {
-			return fmt.Errorf("bind %s: %w", key, err)
 		}
 	}
 	return nil

@@ -760,9 +760,6 @@ func loadConfig(v *viper.Viper, path string) (*config.Config, error) {
 		}
 	}
 
-	if err := config.BindSeedEnv(v); err != nil {
-		return nil, err
-	}
 	config.MigrateDeprecatedKeys(v)
 
 	if err := config.ValidateExclusiveOutputConfig(v, config.CLIExplicit(cliFlags)); err != nil {

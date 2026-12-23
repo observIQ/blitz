@@ -33,6 +33,8 @@ Deterministic generation is controlled by seeds. A shared seed applies to all id
 - **`0` or any positive integer** → used verbatim as a deterministic seed. `0` is a legitimate seed value, not a sentinel.
 - **Omitted YAML key** → resolves to the field's default. The viper/config layer defaults each seed to `-1` (randomize), so leaving a key out is equivalent to writing `-1`.
 
+**Seeds are deterministic only within the same Blitz version.** Another version can give different output for the same seed. To repeat a run exactly, use the version that made it.
+
 The Go API exposes `datagen.NewSeedConfig()` which returns a `*SeedConfig` with every field initialized to `-1`. Production code should obtain SeedConfig values via that constructor or via the config-loading path (which applies the `-1` defaults). A bare `&datagen.SeedConfig{}` literal yields zero-valued fields, which the contract treats as deterministic seed 0 across the board — useful in tests, but not what you want for a randomized run.
 
 In blitz configs the seeds live under `environment.seed_config`. Each
@@ -51,16 +53,41 @@ environment:
     # deterministic seed.
 ```
 
-These keys have no CLI flags. Each reads an environment variable named after
-it, such as `BLITZ_ENVIRONMENT_SEED_CONFIG_SHARED`, which overrides the YAML.
-Embedded hosts can set them through `LoadOpts.EnvOverrides` (e.g.
-`environment.seed_config.shared`).
+Each key also has a CLI flag and an environment variable named after its YAML
+path. `environment.seed_config.storage_systems` is
+`--environment-seed-config-storage-systems` and
+`BLITZ_ENVIRONMENT_SEED_CONFIG_STORAGE_SYSTEMS`. A flag overrides the variable,
+which overrides the YAML. The full list is in
+[configuration.md](configuration.md#environment-seed-configuration).
+
+```bash
+blitz --config blitz.yaml --environment-seed-config-shared 12345
+```
+
+Embedded hosts have no flags and set the keys through `LoadOpts.EnvOverrides`
+(e.g. `environment.seed_config.shared`).
 
 On startup, `Init()` logs all effective seeds for reproducibility:
 
 ```
 INFO  datagen seeds initialized  {"shared": 12345, "systems": 99999, "users": 88888, ...}
 ```
+
+### Adding a seed type
+
+1. In `internal/datagen/seed.go`, add the `IdentityType` constant, the
+   `SeedConfig` field, its `-1` in `NewSeedConfig`, its `ResolveSeed` case, and
+   its field in the `Init` log line, named after the YAML key.
+2. In `internal/config/environment.go`, add a `*int64` field to
+   `EnvironmentSeedConfig` with matching `yaml` and `mapstructure` tags, and copy
+   it in `Build`. The field alone creates the flag and environment variable.
+3. Generate the new identities from their own RNG, after the existing stages,
+   so seeded output for the other types does not change.
+4. Add the flag and variable to the argument lists and expected configs in
+   `internal/config/override_test.go`.
+5. Add the key to the examples here and in [environment.md](environment.md), and
+   to the table in [configuration.md](configuration.md#environment-seed-configuration).
+6. Run `make completion` and `make man`.
 
 ## Pool[T] Type
 

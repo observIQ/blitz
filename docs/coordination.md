@@ -119,7 +119,8 @@ Instances run on different machines, so not everything can repeat exactly.
 | The latest value of each state, once an instance has caught up. | Which intermediate values of a state an instance sees. |
 
 A new run of the whole simulation builds a new environment. With fixed seeds it
-is the same except for certificate dates.
+is the same except for certificate dates. That holds only
+[within the same Blitz version](datagen.md#seed-value-contract).
 
 ## Using the bus from Go
 
