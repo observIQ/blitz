@@ -38,13 +38,14 @@ func effector(name string) *pluginv1.DescribeResponse {
 	return &pluginv1.DescribeResponse{Name: name, InterfaceVersions: []uint32{1}, Effector: &pluginv1.EffectorCapability{}}
 }
 
-// pluginRun is a run of the blitz command with one plugin.
+// pluginRun is a run of the blitz command with one plugin, or two.
 type pluginRun struct {
 	plugin  plugintest.Plugin
-	entry   string // more lines for the plugin's entry
-	more    string // more YAML
-	source  string // the YAML of the generators, one with a count of 5 without it
-	output  string // the YAML of the output, a file without it, or the outputs: list
+	entry   string             // more lines for the plugin's entry
+	more    string             // more YAML
+	source  string             // the YAML of the generators, one with a count of 5 without it
+	output  string             // the YAML of the output, a file without it, the outputs: list, or none
+	sink    *plugintest.Plugin // a second plugin, "sink"
 	journal string
 	log     string
 	out     string // the file of the default output
@@ -81,8 +82,16 @@ func (r *pluginRun) prepare(t *testing.T) {
 		r.source = "generator: {type: json, count: 5, json: {workers: 1, rate: 1ms}}"
 	}
 	output := r.output
-	if !strings.HasPrefix(output, "outputs:") {
+	if output == "none" {
+		output = ""
+	} else if !strings.HasPrefix(output, "outputs:") {
 		output = "output: " + output
+	}
+	if r.sink != nil {
+		r.sink.Journal = filepath.Join(dir, "sink-journal")
+		plugintest.Install(t, filepath.Join(dir, "plugins"), "sink")
+		sinkArgs := plugintest.Args(t, *r.sink)
+		r.entry += fmt.Sprintf("\n  - name: sink\n    args: ['%s', '%s']", sinkArgs[0], strings.ReplaceAll(sinkArgs[1], "'", "''"))
 	}
 	path := filepath.Join(dir, "blitz.yaml")
 	require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, `

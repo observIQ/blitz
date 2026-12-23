@@ -118,10 +118,10 @@ func TestFailures(t *testing.T) {
 		"both take all":                {nil, nil, nil, nil, 0, 0},
 		"one cannot use a record":      {fail(unusable, 0), nil, nil, nil, 0, 0},
 		"none can use a record":        {fail(unusable, 0, 1), fail(unusable, 1), ErrDropped, errDown, 1, 0},
-		"one fails":                    {fail(errDown, 1), nil, errDown, ErrDropped, 0, 1},
+		"one fails":                    {fail(errDown, 1), nil, nil, nil, 0, 1},
 		"one fails, one cannot use it": {fail(unusable, 1), fail(errDown, 1), errDown, ErrDropped, 0, 1},
 		"both fail":                    {fail(errDown, 0, 1), fail(errDown, 1), errDown, ErrDropped, 0, 2},
-		"a failure counts more":        {fail(unusable, 0), func(context.Context, []*pluginv1.Record) []Failure { return []Failure{{0, unusable}, {1, errDown}} }, errDown, ErrDropped, 1, 1},
+		"a failure counts more":        {fail(unusable, 0, 1), func(context.Context, []*pluginv1.Record) []Failure { return []Failure{{0, unusable}, {1, errDown}} }, errDown, ErrDropped, 1, 1},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

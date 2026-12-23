@@ -16,7 +16,7 @@ type Records struct {
 	// PerTick is the number of records in each tick. They are logs, "tick 0 line 0"
 	// and so on.
 	PerTick int
-	// TypeURL makes the records empty ones of this type instead.
+	// TypeURL makes them records of this type instead, with that text as the payload.
 	TypeURL string
 	// CrashAt, if not 0, is the tick in which the first process dies, after half of
 	// the records. It needs a Journal.
@@ -33,10 +33,11 @@ func (s *server) Generate(req *pluginv1.GenerateRequest, stream grpc.ServerStrea
 		if dies && line == s.Records.PerTick/2 {
 			os.Exit(7)
 		}
-		record := &pluginv1.Record{Payload: &anypb.Any{TypeUrl: s.Records.TypeURL}}
+		text := fmt.Sprintf("tick %d line %d", index, line)
+		record := &pluginv1.Record{Payload: &anypb.Any{TypeUrl: s.Records.TypeURL, Value: []byte(text)}}
 		if s.Records.TypeURL == "" {
 			var err error
-			record, err = recordwire.EncodeLog(embed.LogRecord{Message: fmt.Sprintf("tick %d line %d", index, line)})
+			record, err = recordwire.EncodeLog(embed.LogRecord{Message: text})
 			must(err)
 		}
 		if err := stream.Send(&pluginv1.GenerateResponse{Records: []*pluginv1.Record{record}}); err != nil {

@@ -50,6 +50,8 @@ type Plugin struct {
 	Environment string
 	// Records is what it makes, if its Description has a Producer.
 	Records Records
+	// Sink is what it does with the records it gets, if its Description has an Output.
+	Sink Sink
 }
 
 type wire struct {
@@ -60,6 +62,7 @@ type wire struct {
 	Hang        string
 	Environment string
 	Records     Records
+	Sink        Sink
 }
 
 // Main runs the tests, or a plugin when Blitz has started the test binary as one.
@@ -87,7 +90,7 @@ func Args(t *testing.T, p Plugin) []string {
 		restarted, err = protojson.Marshal(p.Restarted)
 		require.NoError(t, err)
 	}
-	arg, err := json.Marshal(wire{description, restarted, p.Journal, p.Refuse, p.Hang, p.Environment, p.Records})
+	arg, err := json.Marshal(wire{description, restarted, p.Journal, p.Refuse, p.Hang, p.Environment, p.Records, p.Sink})
 	require.NoError(t, err)
 	return []string{marker, string(arg)}
 }
@@ -136,6 +139,7 @@ type server struct {
 	wire
 	description *pluginv1.DescribeResponse
 	first       bool // whether this is the first process
+	delivered   int  // records that Consume has written
 }
 
 func serve(arg string) {

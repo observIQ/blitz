@@ -8,10 +8,12 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/observiq/blitz/embed"
+	"github.com/observiq/blitz/internal/dispatch"
 	"github.com/observiq/blitz/output"
 	flowout "github.com/observiq/blitz/output/flow"
 	"github.com/observiq/blitz/output/nop"
 	"github.com/observiq/blitz/output/stdout"
+	"github.com/observiq/blitz/telemetry"
 )
 
 // TestFanOutTakesWholeBatches pins that a generator writing to a fan-out
@@ -55,4 +57,41 @@ func TestFlowOutputIsTheFlowConsumer(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = o.Stop(context.Background()) })
 	require.Same(t, o, consumersFor(o, embed.NopTelemetry()).FlowConsumer)
+}
+
+// TestGeneratorsKeepTheirWayWithoutOutputPlugins pins that the built-in outputs get
+// telemetry as before, with nothing in between.
+func TestGeneratorsKeepTheirWayWithoutOutputPlugins(t *testing.T) {
+	o := &runOutputs{builtIn: benchOutput{}}
+	require.Equal(t, consumersFor(o.builtIn, embed.NopTelemetry()), o.consumers("json", embed.NopTelemetry()))
+}
+
+func TestRunOutputsSupportEverySignalOnce(t *testing.T) {
+	logs, both := []telemetry.Type{telemetry.Logs}, []telemetry.Type{telemetry.Logs, telemetry.Flows}
+	o := &runOutputs{signals: []dispatch.OutputSignals{{Signals: logs}, {Signals: both}}}
+	require.Equal(t, both, o.SupportedTelemetry())
+}
+
+type benchOutput struct{}
+
+func (benchOutput) WriteLog(context.Context, output.LogRecord) error { return nil }
+func (benchOutput) Stop(context.Context) error                       { return nil }
+func (benchOutput) SupportedTelemetry() []telemetry.Type             { return []telemetry.Type{telemetry.Logs} }
+
+// BenchmarkGeneratorWrite compares the consumer that a generator gets with the plain
+// one of the output.
+func BenchmarkGeneratorWrite(b *testing.B) {
+	o := &runOutputs{builtIn: benchOutput{}}
+	for name, c := range map[string]embed.LogConsumer{
+		"plain": consumersFor(o.builtIn, embed.NopTelemetry()).LogConsumer,
+		"run":   o.consumers("json", embed.NopTelemetry()).LogConsumer,
+	} {
+		b.Run(name, func(b *testing.B) {
+			batch := []embed.LogRecord{{Message: "a line"}}
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = c.ConsumeLogs(context.Background(), batch)
+			}
+		})
+	}
 }

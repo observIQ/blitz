@@ -13,10 +13,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/config"
 	"github.com/observiq/blitz/internal/datagen"
@@ -165,42 +167,6 @@ metrics: {port: %d}
 			return
 		}
 		require.Less(t, up, 10*time.Second, "nothing was sent")
-	}
-}
-
-// TestTheExporterBootsWhenBlitzIsLaunched pins the way of the launch time from the
-// CLI to the output and to the flow generator.
-func TestTheExporterBootsWhenBlitzIsLaunched(t *testing.T) {
-	for name, more := range map[string]string{"one output": "", "two outputs": "  - {type: flow, flow: {host: 127.0.0.1, port: %[1]d, protocol: netflow-v5}}"} {
-		t.Run(name, func(t *testing.T) {
-			srv, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-			require.NoError(t, err)
-			defer srv.Close()
-			launched := time.Now()
-			origFile := configFile
-			t.Cleanup(func() { configFile = origFile })
-			configFile = writeConfig(t, fmt.Sprintf(`metrics: {port: %[2]d}
-generators:
-  - {type: flow, count: 50, flow: {workers: 1, rate: 1ms, seed: 1}}
-outputs:
-  - {type: flow, flow: {host: 127.0.0.1, port: %[1]d, protocol: netflow-v5}}
-`+more, srv.LocalAddr().(*net.UDPAddr).Port, freePort(t)))
-			require.NoError(t, run(nil, nil))
-			most := uint32(time.Since(launched).Milliseconds())
-			require.NoError(t, srv.SetReadDeadline(time.Now().Add(5*time.Second)))
-			buf := make([]byte, 1500)
-			for range 50 {
-				n, _, err := srv.ReadFromUDP(buf)
-				require.NoError(t, err)
-				uptime := binary.BigEndian.Uint32(buf[4:8])
-				require.LessOrEqual(t, uptime, most)
-				for r := buf[24:n]; len(r) >= 48; r = r[48:] {
-					first, last := binary.BigEndian.Uint32(r[24:]), binary.BigEndian.Uint32(r[28:])
-					require.LessOrEqual(t, first, last)
-					require.LessOrEqual(t, last, uptime)
-				}
-			}
-		})
 	}
 }
 
@@ -492,4 +458,57 @@ func runToStdout(t *testing.T, yaml string) [][]byte {
 	data, err := os.ReadFile(path) // #nosec G304 -- test temp file
 	require.NoError(t, err)
 	return bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+}
+
+// TestTheExporterBootsWhenBlitzIsLaunched pins the way of the launch time from the
+// CLI to the output and to the flow generator.
+func TestTheExporterBootsWhenBlitzIsLaunched(t *testing.T) {
+	for name, more := range map[string]string{"one output": "", "two outputs": "  - {type: flow, flow: {host: 127.0.0.1, port: %[1]d, protocol: netflow-v5}}"} {
+		t.Run(name, func(t *testing.T) {
+			srv, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			require.NoError(t, err)
+			defer srv.Close()
+			// Blitz was launched ten seconds ago, and has been busy since then.
+			now := time.Now()
+			before := runClock
+			t.Cleanup(func() { runClock = before })
+			runClock = &lateClock{Clock: before, first: now.Add(-10 * time.Second)}
+			origFile := configFile
+			t.Cleanup(func() { configFile = origFile })
+			configFile = writeConfig(t, fmt.Sprintf(`metrics: {port: %[2]d}
+generators:
+  - {type: flow, count: 50, flow: {workers: 1, rate: 1ms, seed: 1}}
+outputs:
+  - {type: flow, flow: {host: 127.0.0.1, port: %[1]d, protocol: netflow-v5}}
+`+more, srv.LocalAddr().(*net.UDPAddr).Port, freePort(t)))
+			require.NoError(t, run(nil, nil))
+			require.NoError(t, srv.SetReadDeadline(time.Now().Add(5*time.Second)))
+			buf := make([]byte, 1500)
+			for range 50 {
+				n, _, err := srv.ReadFromUDP(buf)
+				require.NoError(t, err)
+				uptime := binary.BigEndian.Uint32(buf[4:8])
+				require.GreaterOrEqual(t, uptime, uint32(10_000))
+				require.Less(t, uptime, uint32(70_000))
+				for r := buf[24:n]; len(r) >= 48; r = r[48:] {
+					first, last := binary.BigEndian.Uint32(r[24:]), binary.BigEndian.Uint32(r[28:])
+					require.LessOrEqual(t, first, last)
+					require.LessOrEqual(t, last, uptime)
+				}
+			}
+		})
+	}
+}
+
+// lateClock says at first that it is an earlier time.
+type lateClock struct {
+	clockwork.Clock
+	once  sync.Once
+	first time.Time
+}
+
+func (c *lateClock) Now() time.Time {
+	now := c.Clock.Now()
+	c.once.Do(func() { now = c.first })
+	return now
 }
