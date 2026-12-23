@@ -353,7 +353,8 @@ this through one shared hook, in `internal/condition`.
   and changed resource attributes. Effects that overlap combine. Absent wins, the
   factors multiply, the higher share of failures wins, and so does the later
   attribute.
-- `dispatch.EffectsOf` derives the effects from the simulated environment. The
+- `dispatch.EffectsOf` derives the effects from the
+  [change events](environment.md#change-events) of the simulated environment. The
   CLI and `config.LoadModules` both build their hooks from it with
   `dispatch.ConditionsOf`, and `ForEmbedAt` gives each generator the hook of the
   machine it describes. A generator that speaks for one application, such as

@@ -54,6 +54,9 @@ func (e *encoder) environment(env *datagen.Environment) *environmentv1.Environme
 		AccessPolicies:  pointers(c, "access_policies", env.AccessPolicies, encodeAccessPolicy),
 
 		Relationships: pointers(c, "relationships", env.Relationships, encodeRelationship),
+
+		ChangeEvents: pointers(c, "change_events", env.ChangeEvents, e.changeEvent),
+		UserPrograms: pointers(c, "user_programs", env.UserPrograms, encodeUserProgram),
 	}
 }
 
@@ -617,6 +620,29 @@ func encodeRelationship(r *datagen.Relationship) *environmentv1.Relationship {
 		Transport:      r.Transport,
 		Port:           int64(r.Port),
 		OpenedByTarget: r.OpenedByTarget,
+	}
+}
+
+func encodeUserProgram(p *datagen.UserProgram) *environmentv1.UserProgram {
+	return &environmentv1.UserProgram{Runtime: p.Runtime, Name: p.Name, Version: p.Version}
+}
+
+func (e *encoder) changeEvent(c *datagen.ChangeEvent) *environmentv1.ChangeEvent {
+	return &environmentv1.ChangeEvent{
+		Time:       e.timestamp("change_events.time", c.Time),
+		Kind:       string(c.Kind),
+		Target:     encodeEndpoint(c.Target),
+		Subject:    c.Subject,
+		From:       c.From,
+		To:         c.To,
+		Os:         optional(c.OS, encodeOSInfo),
+		Outage:     int64(c.Outage),
+		Lasts:      int64(c.Lasts),
+		Rate:       c.Rate,
+		ErrorShare: c.ErrorShare,
+		Latency:    c.Latency,
+		Peers:      values(c.Peers, func(p *datagen.Endpoint) *environmentv1.RelationshipEndpoint { return encodeEndpoint(*p) }),
+		PeerRate:   c.PeerRate,
 	}
 }
 

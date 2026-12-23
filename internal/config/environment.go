@@ -2,7 +2,9 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
+	"time"
 
 	"github.com/observiq/blitz/internal/datagen"
 	"go.uber.org/zap"
@@ -18,6 +20,8 @@ type EnvironmentConfig struct {
 	SeedConfig EnvironmentSeedConfig `yaml:"seed_config,omitempty" mapstructure:"seed_config,omitempty"`
 	// Counts controls how many of each identity type are generated.
 	Counts EnvironmentCounts `yaml:"counts,omitempty" mapstructure:"counts,omitempty"`
+	// ChangeEvents makes the environment change during the run.
+	ChangeEvents EnvironmentChangeEvents `yaml:"change_events,omitempty" mapstructure:"change_events,omitempty"`
 }
 
 // EnvironmentSeedConfig mirrors datagen.SeedConfig as optional YAML keys. An
@@ -40,6 +44,52 @@ type EnvironmentSeedConfig struct {
 	PhysicalLocations *int64 `yaml:"physical_locations,omitempty" mapstructure:"physical_locations,omitempty"`
 	Security          *int64 `yaml:"security,omitempty" mapstructure:"security,omitempty"`
 	Relationships     *int64 `yaml:"relationships,omitempty" mapstructure:"relationships,omitempty"`
+	ChangeEvents      *int64 `yaml:"change_events,omitempty" mapstructure:"change_events,omitempty"`
+}
+
+// EnvironmentChangeEvents configures the deploys, patches, incidents and other
+// changes that happen to the environment. The zero value turns them off.
+type EnvironmentChangeEvents struct {
+	Enabled bool `yaml:"enabled,omitempty" mapstructure:"enabled,omitempty"`
+	// Duration is the time in which all of them happen, from the start on. 0 =
+	// DefaultChangeEventsDuration.
+	Duration time.Duration `yaml:"duration,omitempty" mapstructure:"duration,omitempty"`
+	// Period is the time they would take in a real fleet, which Duration stands
+	// for. 0 = DefaultChangeEventsPeriod, or Duration when that is longer.
+	Period time.Duration `yaml:"period,omitempty" mapstructure:"period,omitempty"`
+}
+
+const (
+	// DefaultChangeEventsDuration is long enough for a short test run.
+	DefaultChangeEventsDuration = 10 * time.Minute
+	// DefaultChangeEventsPeriod holds each kind of change that a fleet sees in a
+	// month.
+	DefaultChangeEventsPeriod = 30 * 24 * time.Hour
+)
+
+// opts returns the options for datagen, with the defaults filled in.
+func (c EnvironmentChangeEvents) opts() datagen.ChangeOpts {
+	if !c.Enabled {
+		return datagen.ChangeOpts{}
+	}
+	d := cmp.Or(c.Duration, DefaultChangeEventsDuration)
+	return datagen.ChangeOpts{Duration: d, Period: cmp.Or(c.Period, max(DefaultChangeEventsPeriod, d))}
+}
+
+// validate checks the durations, also when the events are off.
+func (c EnvironmentChangeEvents) validate() error {
+	d := cmp.Or(c.Duration, DefaultChangeEventsDuration)
+	switch {
+	case c.Duration < 0:
+		return fmt.Errorf("environment change_events duration must not be negative, got %s", c.Duration)
+	case c.Period < 0:
+		return fmt.Errorf("environment change_events period must not be negative, got %s", c.Period)
+	case d < time.Second:
+		return fmt.Errorf("environment change_events duration must be at least 1s, got %s", d)
+	case c.Period > 0 && c.Period < d:
+		return fmt.Errorf("environment change_events period %s must not be shorter than duration %s", c.Period, d)
+	}
+	return nil
 }
 
 // EnvironmentCounts mirrors the count fields of datagen.EnvironmentOpts. A zero
@@ -59,9 +109,9 @@ type EnvironmentCounts struct {
 	DomainAdmins     int `yaml:"domain_admins,omitempty" mapstructure:"domain_admins,omitempty"`
 }
 
-// Validate checks the environment configuration: counts must not be negative,
-// there must be SIDs for the users and addresses for the networks, and the hyperconverged
-// nodes must be enough for a cluster.
+// Validate checks the environment configuration: counts must not be negative or too
+// high, and the hyperconverged nodes must be enough for a cluster. The change events
+// must fit in their time.
 func (e EnvironmentConfig) Validate() error {
 	counts := map[string]int{
 		"systems":           e.Counts.Systems,
@@ -91,7 +141,7 @@ func (e EnvironmentConfig) Validate() error {
 	if n := e.Counts.HCINodes; n > 0 && n < datagen.MinHCICluster {
 		return fmt.Errorf("environment count %q must be at least %d, the smallest cluster, got %d", "hci_nodes", datagen.MinHCICluster, n)
 	}
-	return nil
+	return e.ChangeEvents.validate()
 }
 
 // Build resolves the configured Environment, hydrating a datagen.SeedConfig
@@ -154,6 +204,9 @@ func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.Appliance
 	if sc.Relationships != nil {
 		seeds.Relationships = *sc.Relationships
 	}
+	if sc.ChangeEvents != nil {
+		seeds.ChangeEvents = *sc.ChangeEvents
+	}
 	seeds.Init(logger)
 
 	opts := &datagen.EnvironmentOpts{
@@ -173,6 +226,7 @@ func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.Appliance
 		RequiredVendors:      vendors,
 		RequiredHosts:        hosts,
 		RequiredRouters:      routers,
+		Changes:              e.ChangeEvents.opts(),
 		Logger:               logger,
 	}
 

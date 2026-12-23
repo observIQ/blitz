@@ -52,9 +52,10 @@ environment:
     systems: 99999               # per-type overrides (optional)
     users: 88888
     # groups, services, applications, networks, domains, storage_systems,
-    # network_systems, machine_types, time, physical_locations, security, and
-    # relationships fall back to shared when omitted or set to -1; setting any of
-    # them to 0 or a positive int gives that type its own deterministic seed.
+    # network_systems, machine_types, time, physical_locations, security,
+    # relationships, and change_events fall back to shared when omitted or set to
+    # -1; setting any of them to 0 or a positive int gives that type its own
+    # deterministic seed.
 ```
 
 Each key also has a CLI flag and an environment variable named after its YAML
@@ -584,7 +585,7 @@ sets off scanners.
 
 ## Machine relationships
 
-The last stage of `GenerateEnvironment` fills `Relationships`.
+A late stage of `GenerateEnvironment` fills `Relationships`.
 [environment.md](environment.md#relationships) describes what they are. The list
 holds only the ones that were drawn. Do not read it directly:
 `NewRelationshipGraph` adds the ones that the environment tells in another way.
@@ -654,3 +655,32 @@ so, derive it in `relationship_graph.go`. Otherwise draw it in
 `relationship_assign.go` with `choose`, which keeps the other choices when a
 machine is added. Give it a port only from the vendor's documentation or the IANA
 registry.
+
+## Change events
+
+With `EnvironmentOpts.Changes` set, the last stage of `GenerateEnvironment` fills
+`ChangeEvents`, in order of time. [environment.md](environment.md#change-events)
+describes what they are. The rest of the environment stays as it was before the
+first event, so a consumer that wants to know the present version of something has
+to go through the events up to now.
+
+```go
+for _, c := range env.ChangeEvents {
+    fmt.Println(c.Time, c.Kind, c.Target.MachineID, c.Target.Software, c.From, c.To) // "... upgrade system/thor-web-01 nginx 1.24.0 1.26.1"
+}
+```
+
+- `Outage` is how long the target is down from `Time` on, and `End` when that is
+  over. `Rate`, `ErrorShare` and `Latency` hold from then on, for `Lasts` or for
+  good. A consumer can apply an event of a kind it does not know.
+- `UserPrograms` has the program in each runtime with its version before the first
+  event, also when no release of it fits into the run.
+- `internal/dispatch` turns the events into the effects that generators follow (see
+  [Machine State](architecture.md#machine-state)).
+- `releases.go` has the later releases of each product and operating system, with
+  the vendor's page for each. Add only releases that a vendor has published. When you
+  change a version in the application templates or the operating system pools,
+  update the list as well. `TestReleaseListsAreInOrder` checks that they fit.
+- `ValidateChangeEvents` refuses an event that is out of order, that happens to a
+  machine or software that is not there, or that has a value outside its range. A
+  generated or decoded environment always passes.

@@ -2,6 +2,7 @@ package envwire
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/observiq/blitz/internal/datagen"
 	environmentv1 "github.com/observiq/blitz/proto/blitz/environment/v1"
@@ -57,6 +58,9 @@ func (d *decoder) environment(pb *environmentv1.Environment) *datagen.Environmen
 		AccessPolicies:  pointers(c, "access_policies", pb.GetAccessPolicies(), d.accessPolicy),
 
 		Relationships: pointers(c, "relationships", pb.GetRelationships(), d.relationship),
+
+		ChangeEvents: pointers(c, "change_events", pb.GetChangeEvents(), d.changeEvent),
+		UserPrograms: pointers(c, "user_programs", pb.GetUserPrograms(), decodeUserProgram),
 	}
 }
 
@@ -630,6 +634,33 @@ func (d *decoder) relationship(pb *environmentv1.Relationship) *datagen.Relation
 		Port:           d.int("relationships.port", pb.GetPort()),
 		OpenedByTarget: pb.GetOpenedByTarget(),
 	}
+}
+
+func decodeUserProgram(pb *environmentv1.UserProgram) *datagen.UserProgram {
+	return &datagen.UserProgram{Runtime: pb.GetRuntime(), Name: pb.GetName(), Version: pb.GetVersion()}
+}
+
+func (d *decoder) changeEvent(pb *environmentv1.ChangeEvent) *datagen.ChangeEvent {
+	c := &datagen.ChangeEvent{
+		Time:       d.time("change_events.time", pb.GetTime()),
+		Kind:       datagen.ChangeKind(pb.GetKind()),
+		Target:     decodeEndpoint(pb.GetTarget()),
+		Subject:    pb.GetSubject(),
+		From:       pb.GetFrom(),
+		To:         pb.GetTo(),
+		Outage:     time.Duration(pb.GetOutage()),
+		Lasts:      time.Duration(pb.GetLasts()),
+		Rate:       pb.GetRate(),
+		ErrorShare: pb.GetErrorShare(),
+		Latency:    pb.GetLatency(),
+		Peers:      pointers(&d.converter, "peers", pb.GetPeers(), decodeEndpoint),
+		PeerRate:   pb.GetPeerRate(),
+	}
+	if pb.GetOs() != nil {
+		os := decodeOSInfo(pb.GetOs())
+		c.OS = &os
+	}
+	return c
 }
 
 func decodeEndpoint(pb *environmentv1.RelationshipEndpoint) datagen.Endpoint {

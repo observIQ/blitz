@@ -46,6 +46,13 @@ environment:
     physical_locations: 111 # the rack or other place every machine is in
     security: 112       # accounts, credentials, certificates and access rights
     relationships: 113  # what depends on, talks to, replicates to and backs up to what
+    change_events: 114  # what changes during the run, and when
+
+  # Deploys, patches, incidents and other changes during the run. Off by default.
+  change_events:
+    enabled: false
+    duration: 10m       # all of them happen in this time from the start (default 10m)
+    period: 720h        # the time they would take in a real fleet (default 30 days)
 
   # How many of each identity type to generate. A zero (omitted) count uses the
   # datagen default shown below.
@@ -432,6 +439,91 @@ share an environment agree on all relationships.
 
 In Go, a `datagen.RelationshipGraph` answers who relates to whom and what a
 failure affects. See [Machine relationships](datagen.md#machine-relationships).
+
+## Change events
+
+With `environment.change_events.enabled: true`, the environment changes while Blitz
+runs. The telemetry of a machine is different from the time of the change on, so you
+can test whether a dashboard, an alert or an analysis finds what happened.
+
+```yaml
+environment:
+  seed_config: {shared: 42}
+  change_events: {enabled: true, duration: 30m}
+```
+
+| Kind | What happens | What changes in the telemetry |
+|------|--------------|-------------------------------|
+| `deploy` | A new release of the user's own program, which runs in IIS, .NET, Node.js or Java. About once a week for each. | Nothing from the program while it restarts. Then a new `service.version`, and twice the latency until its caches are warm. |
+| `config_change` | A new configuration of a program, a web server, PostgreSQL or a network device. | It sends 0.4, 2 or 3 times as many records, for good. |
+| `patch` | A later release of the operating system. About once a month for each system. | Nothing from the whole machine while it reboots. Then a new `os.version` or `os.build_id`, and `os.description`. |
+| `upgrade` | A later release of an installed product. About half of the products get one. | Nothing from the product while it restarts. Then a new `service.version`, or `process.runtime.version` for a language runtime. |
+| `scale_in`, `scale_out` | A server leaves a load balancer's pool, and comes back. | Nothing from its web server in between. The others in the pool send more, as much as it is missing. |
+| `incident` | A production machine or program is slow and failing for a while. One in three starts with a crash. | 20% to 50% more errors, and 3 to 8 times the latency. |
+| `credential_rotation` | The password of a domain account that software runs as gets replaced on the day it is [due](#security-identities). | 30% more errors for a short time, until every machine has the new one. |
+| `certificate_renewal` | A web server gets a new certificate on the day the old one expires. | Nothing from it while it restarts. |
+
+Which generators show errors and latency, and where, is in
+[Machine State](architecture.md#machine-state). The others show the gaps, the rates
+and the attributes. The `process` scraper of `hostmetrics` also shows a restart by
+its new process IDs and start times, and a reboot by counters that begin again.
+
+**What to compare with.** Blitz logs the whole plan at the start: one
+`change event` line for each, with its time, kind, machine, software, versions and
+effect.
+
+**Versions.** While the events are on, records of a program or product carry
+`service.name` and `service.version` from the start, so there is a version before
+the first change too. A `service.name` that a generator sets itself stays. The
+names follow the OpenTelemetry semantic conventions. A product only ever gets a
+version that its vendor has released. IIS, Db2, IBM Java and Oracle Database, and
+Fedora Linux, get none, because this list has no later release for them.
+`service.version` of a deploy belongs to a made-up program such as `order-service`.
+
+> The `otlp-grpc` output does not send the generators' resource attributes yet, so
+> the versions do not show there. Gaps, rates, errors and latency do.
+
+**Time.** A fleet changes over weeks, and a run takes minutes. So `duration` stands
+for `period`: with the defaults, 10 minutes stand for 30 days, and a certificate
+that expires in 15 days gets renewed after 5 minutes. Set both to the same value for
+real time. Only the time between events shrinks in this way. An outage lasts as long
+as a real one, from seconds to minutes, but at most 1/40 of `duration`: 15 seconds
+in 10 minutes. It takes at least 3 seconds, or a quarter of `duration` if that is
+less, so that a generator at its default rate misses a record. With a longer
+interval, choose a longer `duration`. Errors and latency last up to a tenth of
+`duration`, and at least 6 seconds in a run that has room for it. After `duration`
+nothing new happens.
+
+Blitz sets the times when it builds the environment. An embedding program that starts
+its modules much later misses the first events.
+
+**Order.** A change reaches development and test first, then staging, then
+production, and a quarter of a tier at a time. Standbys go before their primaries.
+A machine has one outage at a time, and the two of a pair are never down
+together, nor more than half of the servers that can replace each other. What does
+not fit in `duration` any more does not happen, so a short run has fewer changes.
+
+**Repeating a run.** The `change_events` seed decides what happens, and when,
+counted from the start. Turning the events on changes nothing else about the
+environment. [Instances that share an environment](coordination.md) agree on all of
+them.
+
+Some things do not happen:
+
+- Computers and group managed service accounts replace their own passwords, and
+  machines renew their own certificates, domain controllers too. Nothing notices, so
+  there is no event.
+- An object store takes a new certificate without a restart, so that is no event
+  either.
+- Access keys have no date on which they are due, and people's passwords are on no
+  machine.
+- An event does not spread to the machines that depend on its target. Only `traces`
+  fail when the database or cache of their program is down.
+- `json`, `traces` and `fix` speak for a program in a runtime. On a host without one
+  they follow only what happens to the whole machine.
+
+`generator.count` still delivers the full count, because a record that a machine
+could not send does not count.
 
 ## Projected resource attributes
 
