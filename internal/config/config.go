@@ -69,6 +69,9 @@ func (c *Config) Validate() error {
 	} else if err := c.Generator.Validate(); err != nil {
 		return err
 	}
+	if err := c.validatePlacements(); err != nil {
+		return err
+	}
 	if len(c.Outputs) > 0 {
 		for i, o := range c.Outputs {
 			if err := o.Validate(); err != nil {

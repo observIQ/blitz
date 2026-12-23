@@ -244,6 +244,28 @@ user := env.Users[r.Intn(len(env.Users))]
 system := env.Systems[r.Intn(len(env.Systems))]
 ```
 
+### Which generators run on a machine
+
+The environment records every configured generator on the machine it describes:
+a system, or a network device for `palo-alto`, `flow`, and the BIG-IP side of
+`f5`. The bindings are complete before any generator is constructed.
+`GeneratorsOn` returns them in config order and is safe for concurrent use:
+
+```go
+for _, m := range env.Machines() {
+    for _, b := range env.GeneratorsOn(m) {
+        fmt.Println(m.ID, b.Type, b.Application, b.Workers, b.Rate) // "system/ceres-db-15 postgres PostgreSQL 1 1s"
+    }
+}
+```
+
+With only a pointer to a machine, pass `datagen.Machine{Identity: system}`. It has
+to be the environment's own pointer, not a copy such as the one `WithHostname`
+returns.
+
+Bindings do not travel with an environment sent to another process. The reader
+[makes them again](environment-schema.md#generators-and-their-machines).
+
 ## OS Types (`OSType`)
 
 A `SystemIdentity` carries an `OSType`: the operating system of a real OS host,

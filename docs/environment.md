@@ -85,7 +85,9 @@ same host for a given environment — so a component attributes every record it
 emits to one consistent machine, and distinct components spread across the
 fleet. Several entries of one type in a `generators:` list take successive
 hosts (entry 0, entry 1, ...), so two `hostmetrics` entries describe two
-machines while the environment has enough eligible ones.
+machines while the environment has enough eligible ones. To put several
+generators on one host, see
+[Placing generators on one machine](#placing-generators-on-one-machine).
 
 ### Host-limited generators
 
@@ -98,10 +100,13 @@ component name picks among the eligible hosts only.
 | `wel`          | Windows; role per `role` (unset: DC, server, or workstation) | Windows Event Log exists only on Windows; the event pool follows the host's role |
 | `kubernetes`   | Linux servers                   | CRI-O container logs come from Linux nodes      |
 | `hostmetrics`  | the configured `os` (unset: linux), any role | it emits that OS's metric set       |
-| `apache-common`, `apache-combined`, `apache-error`, `nginx`, `postgres`, `json`, `fix`, `traces` | servers that run applications, any OS | server software never runs on a router, workstation, or DC, or on a server whose OS runs no applications |
+| `postgres`     | servers running PostgreSQL      | the logs come from that server's database       |
+| `nginx`        | servers running nginx           | the logs come from that server's nginx          |
+| `apache-common`, `apache-combined`, `apache-error` | servers running Apache HTTP Server | the logs come from that server's Apache |
+| `json`, `fix`, `traces` | servers that run applications, any OS | server software never runs on a router, workstation, or DC, or on a server whose OS runs no applications |
 | `okta`, `filegen` | any                          | the source is not host-bound                    |
 | `palo-alto`    | a Palo Alto device from `network_systems` | it describes a firewall, not a host (see below) |
-| `f5`           | an F5 device from `network_systems`, plus a Linux server for NGINX Plus | BIG-IP modules describe the load balancer; NGINX runs on a server |
+| `f5`           | an F5 device from `network_systems`, plus a Linux server running nginx when an NGINX product is enabled | BIG-IP modules describe the load balancer; NGINX runs on a server |
 | `flow`         | a routing device from `network_systems`, of `exporterVendor` when set | flows come from the device that forwards the traffic |
 
 Entries of the same generator type get their own hosts, even when their
@@ -111,6 +116,61 @@ fleet has fewer eligible hosts than the entries need (no domain controller for a
 the environment adds the rest, deterministically per seed and after the drawn
 hosts, so the drawn fleet is unchanged and every entry describes a real
 environment host of its own. Every host's hostname is unique within the fleet.
+
+A generator tied to an application works the same way: when no host (or not
+one for every entry) runs PostgreSQL, the environment adds a server with
+PostgreSQL installed. Added application hosts follow every other host, and
+generators tied to no application pass over them, so adding a `postgres` entry
+to a config does not move its `json` or `hostmetrics` entries.
+
+> **Changed output.** Earlier versions put `postgres`, `nginx`, the `apache-*`
+> generators, and the NGINX products of `f5` on any server that runs
+> applications, whether or not it ran theirs. A seeded config with one of these
+> can resolve them to a different host than before, so their `host.*`, `os.*`,
+> and `deployment.environment.name` attributes shift once. Other generators
+> keep their hosts.
+
+### Placing generators on one machine
+
+Set the same `machine` on several `generators:` entries to run them on one
+simulated host. This config describes a server that runs a database, an app
+beside it, and that server's own metrics:
+
+```yaml
+generators:
+  - type: postgres
+    machine: shop-db
+  - type: json
+    machine: shop-db
+  - type: hostmetrics
+    machine: shop-db
+  - type: nginx       # no machine: the environment picks a host
+```
+
+`machine` is a label that groups entries, not a hostname. The environment picks
+a host that meets every member's requirement, or adds one, and all members
+carry its identity. Each label is a machine of its own. Entries without
+`machine` still get hosts apart from the placed entries of their type, as
+described above. The key belongs to a list entry, so like the rest of the
+entry it has no flag or environment variable.
+
+In a [coordinated simulation](coordination.md#the-shared-environment), only the
+instance that provides the environment can add a host for a placement.
+
+A placement no machine can satisfy is rejected when the config loads, naming
+the entries in conflict and the reason:
+
+```
+machine "m1" cannot run both generators[0] (wel) and generators[1] (postgres): no windows server runs PostgreSQL
+```
+
+These are rejected too:
+
+- `machine` on a generator that describes no host: `palo-alto`, `flow`, `nop`,
+  `winevt`, and `f5` with no NGINX product enabled. On an `f5` entry with one,
+  `machine` places the NGINX server; the BIG-IP device is still its own.
+- `machine` together with the entry's own host name (`hostmetrics` and `traces`
+  `hostname`, `wel` `computer`), since it would split the machine's identity.
 
 ### Appliance generators
 

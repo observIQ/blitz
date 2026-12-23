@@ -74,11 +74,20 @@ On a server with permissions, an instance publishes and subscribes to
   instance is not used, and Blitz warns if there is one.
 - **It suits every generator.** The provider cannot know what the others run. So
   it adds one host or device of each kind that a generator can require (a domain
-  controller, an AIX host, a Palo Alto firewall) unless the fleet already has
-  one. A coordinated environment is therefore larger than the configured counts.
-  An instance with several entries that need the same kind of host may get the
-  same host for two of them. Raise the provider's `environment.counts` to avoid
-  it.
+  controller, an AIX host, a Linux host running PostgreSQL, a Palo Alto firewall)
+  unless the fleet already has one. A coordinated environment is therefore larger
+  than the configured counts. An instance with several entries that need the same
+  kind of host may get the same host for two of them. Raise the provider's
+  `environment.counts` to avoid it.
+- **A `machine` group needs one host that suits all of it.** The provider makes
+  sure of that for its own groups (see
+  [Placing generators on one machine](environment.md#placing-generators-on-one-machine)),
+  but it does not know those of the other instances. There, a group always finds
+  a host when it has at most one application (`nginx`, `apache-*`, `postgres` or
+  `f5`) and the rest can run on a Linux server. Another mix, or a second group
+  with the same needs, may not. Blitz then exits with an error that names the
+  `machine`, rather than spread the group over several hosts. Raise the
+  provider's `environment.counts.systems`, or run that group on the provider.
 - **It outlives its provider.** Every instance passes the snapshot on. A new
   instance can join after the provider has gone, and a restarted provider takes
   the running environment back instead of building another. A new one is built

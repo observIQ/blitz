@@ -131,6 +131,7 @@ func (e *encoder) system(s *datagen.SystemIdentity) *environmentv1.System {
 		Image:        optional(s.Image, encodeHostImage),
 		Services:     pointers(c, "services", s.Services, encodeService),
 		Applications: pointers(c, "applications", s.Applications, encodeApplication),
+		BuiltForApps: s.BuiltForApps,
 		Clock:        optional(s.Clock, encodeMachineClock),
 	}
 }

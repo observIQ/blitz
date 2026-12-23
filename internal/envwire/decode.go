@@ -134,6 +134,7 @@ func (d *decoder) system(pb *environmentv1.System) *datagen.SystemIdentity {
 		Image:        optional(pb.GetImage(), decodeHostImage),
 		Services:     pointers(c, "services", pb.GetServices(), decodeService),
 		Applications: pointers(c, "applications", pb.GetApplications(), decodeApplication),
+		BuiltForApps: pb.GetBuiltForApps(),
 		Clock:        optional(pb.GetClock(), d.machineClock),
 	}
 }

@@ -9,3 +9,17 @@ var Names = []string{"asm", "afm", "apm", "dns", "audit", "nginx-plus", "nginx-a
 
 // Known reports whether name is an F5 product.
 func Known(name string) bool { return slices.Contains(Names, name) }
+
+// HostOf returns the kind of machine the named product logs from, as its
+// registration declares it. Like Names, it is for callers that do not import
+// the generator.
+func HostOf(name string) Host {
+	switch name {
+	case "nginx-plus", "nginx-app-protect":
+		return HostNGINX
+	case "f5os":
+		return HostPlatform
+	default:
+		return HostBIGIP
+	}
+}

@@ -179,6 +179,11 @@ generators:
       cache-enabled: false
 ```
 
+Entries that set the same `machine` label describe one simulated host, such as
+a database and the app beside it. `machine` is set in the list entry only and
+has no flag or environment variable. See
+[Placing generators on one machine](environment.md#placing-generators-on-one-machine).
+
 | YAML Path | Flag Name | Environment Variable | Default | Description |
 |-----------|-----------|---------------------|---------|-------------|
 | `generator.type` | `--generator-type` | `BLITZ_GENERATOR_TYPE` | `nop` | Generator type. Valid values: `nop`, `json`, `winevt`, `wel`, `palo-alto`, `apache-common`, `apache-combined`, `apache-error`, `nginx`, `postgres`, `kubernetes`, `filegen`, `okta`, `hostmetrics`, `traces`, `fix`, `flow`, `f5` |
@@ -538,6 +543,7 @@ Duration values (like `generator.json.rate`, `generator.winevt.rate`, or `genera
 - `logging.type` - Must be one of: `stdout`, `file`
 - `logging.file.path` - Required when `logging.type` is `file`
 - `generator.type` - Must be one of: `nop`, `json`, `winevt`, `wel`, `palo-alto`, `apache-common`, `apache-combined`, `apache-error`, `nginx`, `postgres`, `kubernetes`, `filegen`, `okta`, `hostmetrics`, `traces`, `fix`, `flow`, `f5`
+- `generators[].machine` - Entries sharing a label must be able to run on one host (see [environment.md](environment.md#placing-generators-on-one-machine))
 - `output.type` - Must be one of: `nop`, `stdout`, `tcp`, `udp`, `syslog`, `otlp-grpc`, `file`, `hec`, `flow`, `prometheus-remote-write`, `prometheus-scrape`
 
 ## Error Handling

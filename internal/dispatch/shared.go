@@ -50,12 +50,9 @@ func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.L
 	if err != nil {
 		return nil, err
 	}
-	if err := checkEnvironment(env, gens); err != nil {
-		// Safety net: this build's provider covers every generator, so it takes
-		// one that ran another version.
-		return nil, err
+	if err := BindGenerators(env, gens); err != nil {
+		return nil, fmt.Errorf("the environment of instance %q does not suit this one: %w", coord.EnvironmentProvider, err)
 	}
-	claimPinnedExporters(env, gens)
 	return env, nil
 }
 
@@ -63,13 +60,22 @@ func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.L
 // other instances run, which the provider cannot know: on top of what gens
 // need, it has one host or device for each kind a generator can require.
 func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator) (*datagen.Environment, error) {
-	vendors, hosts, others := RequiredAppliances(gens), RequiredHosts(gens), otherGenerators()
+	placements, err := config.Placements(gens)
+	if err != nil {
+		return nil, err
+	}
+	others := otherGenerators()
+	otherPlacements, err := config.Placements(others)
+	if err != nil {
+		return nil, err // safety net: otherGenerators places only what fits together
+	}
+	vendors, hosts, otherHosts := RequiredAppliances(gens), RequiredHosts(gens, placements), RequiredHosts(others, otherPlacements)
 	for _, v := range RequiredAppliances(others) {
 		if !slices.Contains(vendors, v) {
 			vendors = append(vendors, v)
 		}
 	}
-	for _, h := range RequiredHosts(others) {
+	for _, h := range otherHosts {
 		if !slices.ContainsFunc(hosts, func(have datagen.HostRequirement) bool { return reflect.DeepEqual(have, h) }) {
 			hosts = append(hosts, h)
 		}
@@ -78,7 +84,9 @@ func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig,
 }
 
 // otherGenerators holds one generator for each distinct requirement that
-// hostRequirement, applianceVendor and exporterVendor can return.
+// config.Generator.HostRequirement, applianceVendor and exporterVendor can
+// return. Each application is placed with Linux host metrics, so another instance
+// can put the two on one machine as well.
 func otherGenerators() []config.Generator {
 	gens := []config.Generator{
 		{Type: config.GeneratorTypePaloAlto},
@@ -89,6 +97,10 @@ func otherGenerators() []config.Generator {
 	for _, role := range []welcatalog.MachineRole{welcatalog.RoleDC, welcatalog.RoleMember, welcatalog.RoleWorkstation} {
 		gens = append(gens, config.Generator{Type: config.GeneratorTypeWel, Wel: config.WelGeneratorConfig{Role: string(role)}})
 	}
+	for _, app := range []config.GeneratorType{config.GeneratorTypeNginx, config.GeneratorTypeApache, config.GeneratorTypePostgres} {
+		gens = append(gens, config.Generator{Type: app, Machine: string(app)},
+			config.Generator{Type: config.GeneratorTypeHostMetrics, Machine: string(app)})
+	}
 	for _, os := range datagen.OSTypes() {
 		gens = append(gens, config.Generator{Type: config.GeneratorTypeHostMetrics, HostMetrics: config.HostMetricsGeneratorConfig{OS: string(os)}})
 	}
@@ -96,31 +108,4 @@ func otherGenerators() []config.Generator {
 		gens = append(gens, config.Generator{Type: config.GeneratorTypeFlow, Flow: config.FlowGeneratorConfig{ExporterVendor: vendor}})
 	}
 	return gens
-}
-
-// checkEnvironment reports a generator that env has no host or device for. It
-// would otherwise describe the machine Blitz runs on, which is in no shared
-// environment.
-func checkEnvironment(env *datagen.Environment, gens []config.Generator) error {
-	// A selection is remembered, so select from a copy.
-	probe := &datagen.Environment{Systems: env.Systems, NetworkSystems: env.NetworkSystems}
-	for i, g := range gens {
-		var found bool
-		switch g.Type {
-		case config.GeneratorTypeNop, config.GeneratorTypeWinevt:
-			found = true // they describe no simulated host
-		case config.GeneratorTypePaloAlto:
-			found = applianceIdentity(probe, g, i) != nil
-		case config.GeneratorTypeFlow:
-			found = flowExporter(probe, g, i) != nil
-		case config.GeneratorTypeF5:
-			found = applianceIdentity(probe, g, i) != nil && hostIdentity(probe, g, i) != nil
-		default:
-			found = hostIdentity(probe, g, i) != nil
-		}
-		if !found {
-			return fmt.Errorf("the shared environment has no host or device that a %s generator can describe, run the same Blitz version everywhere", g.Type)
-		}
-	}
-	return nil
 }
