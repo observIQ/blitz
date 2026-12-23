@@ -44,6 +44,7 @@ const (
 	serviceSQLServer = "MSSQLSERVER"
 	virtualPrefix    = `NT SERVICE\`
 	appPoolPrefix    = `IIS APPPOOL\`
+	virtualSIDPrefix = "S-1-5-80-"
 	accountKRBTGT    = "krbtgt"
 	accountAppPool   = appPoolPrefix + "DefaultAppPool" // of the default web site
 	accountSQLServer = virtualPrefix + serviceSQLServer
@@ -73,6 +74,41 @@ var sharedAccounts = map[string]struct {
 
 // tierCodes keep account names within Active Directory's limits.
 var tierCodes = map[DeploymentTier]string{TierProd: "prod", TierStaging: "stage", TierTest: "test", TierDev: "dev"}
+
+// derivedName reports whether Blitz can give the name to an account that machines share
+// or, when they are joined to a domain, to one of the domain: krbtgt, or a computer or
+// group managed account, which end in $.
+func derivedName(name string, joined bool) bool {
+	name = strings.ToLower(name)
+	if joined && (name == accountKRBTGT || strings.HasSuffix(name, "$")) {
+		return true
+	}
+	for _, account := range sharedAccounts {
+		if !joined && account.kind != ServiceAccountObjectStore {
+			continue // the others are accounts of the domain
+		}
+		for _, tier := range tierCodes {
+			if name == sharedAccountName(account.name, tier) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func sharedAccountName(program, tier string) string { return "svc-" + program + "-" + tier }
+
+// derivedSID reports whether Blitz can give the SID to krbtgt, a computer, a group of
+// computers or a service.
+func derivedSID(sid, domainSID string) bool {
+	if strings.HasPrefix(sid, virtualSIDPrefix) {
+		return true
+	}
+	rid, inDomain := strings.CutPrefix(sid, domainSID+"-")
+	n, err := strconv.ParseUint(rid, 10, 32)
+	return inDomain && err == nil &&
+		(n == ridKRBTGT || n >= ridDomainComputers && n <= ridCertPublishers || n >= firstNewRID)
+}
 
 // webApps are the applications that serve HTTPS.
 var webApps = []string{appIIS, AppNginx, AppApacheHTTPServer}
@@ -351,10 +387,12 @@ func (a *securityAssigner) serviceAccounts() []*ServiceAccount {
 		for _, v := range s.Services {
 			if !builtInAccount(v.Account) {
 				account := onHost(v.Account)
-				account.Services = append(account.Services, v.Name)
+				if !slices.Contains(account.Services, v.Name) { // a plugin's host can have it twice
+					account.Services = append(account.Services, v.Name)
+				}
 			}
 		}
-		for _, app := range s.Applications {
+		for _, app := range s.Programs() {
 			name := hostAccounts[app.Name]
 			if app.Name == AppPostgreSQL && s.OSInfo.Type == OSOpenBSD {
 				name = "_postgresql"
@@ -375,7 +413,7 @@ func (a *securityAssigner) serviceAccounts() []*ServiceAccount {
 				// recorded that a Windows host can use them.
 				template.kind = ServiceAccountDomainUser
 			}
-			name = "svc-" + template.name + "-" + tierCodes[s.Tier]
+			name = sharedAccountName(template.name, tierCodes[s.Tier])
 			account := shared[name]
 			if account == nil {
 				r := a.rng("service_account", name)
@@ -415,7 +453,9 @@ func builtInAccount(name string) bool {
 
 // serviceSID returns the SID of the virtual account of a Windows service, which
 // Windows computes from the service's name.
-func serviceSID(service string) string { return virtualSID("S-1-5-80", strings.ToUpper(service)) }
+func serviceSID(service string) string {
+	return virtualSID(strings.TrimSuffix(virtualSIDPrefix, "-"), strings.ToUpper(service))
+}
 
 // appPoolSID is serviceSID for the account of an IIS application pool.
 func appPoolSID(pool string) string { return virtualSID("S-1-5-82", strings.ToLower(pool)) }

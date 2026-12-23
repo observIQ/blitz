@@ -143,7 +143,9 @@ type EnvironmentContext struct {
 	// Starts at 1 and grows with every change.
 	Revision uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	// Identities that DatagenProvider plugins contributed and that Environment
-	// has no message for. A plugin skips the types it does not know.
+	// has no message for. Every plugin gets all of them, so they hold no real
+	// secrets. A plugin skips the types it does not know. The field of the same
+	// name in environment is empty.
 	ExtraIdentities []*anypb.Any `protobuf:"bytes,3,rep,name=extra_identities,json=extraIdentities,proto3" json:"extra_identities,omitempty"`
 	// Name of the Blitz instance that runs this plugin. Empty when the
 	// environment is not shared between instances.
@@ -657,8 +659,8 @@ type SurfaceClaim struct {
 	// Whether the plugin adds to the surface or overrides it. A plugin that can
 	// do both makes two claims.
 	Mode ContributionMode `protobuf:"varint,2,opt,name=mode,proto3,enum=blitz.plugin.v1.ContributionMode" json:"mode,omitempty"`
-	// Rank among plugins that override the same surface. The highest wins. The
-	// user can set another rank, or assign the surface to a plugin outright.
+	// Not used. Only the user's configuration ranks plugins, or one could replace
+	// a part of Blitz unasked.
 	Priority      int32 `protobuf:"varint,3,opt,name=priority,proto3" json:"priority,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -869,9 +871,11 @@ type NameSubject struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The naming surface that asks, such as "naming.hostname".
 	Surface string `protobuf:"bytes,1,opt,name=surface,proto3" json:"surface,omitempty"`
-	// Position among everything this surface names, from 0. The host may split
-	// the subjects over calls in any way, so a name follows from the seed and the
-	// subject, never from the call it arrived in.
+	// Position among everything this surface names, from 0. What is added to the
+	// environment later gets the positions behind the others, so they keep
+	// theirs. The host may split the subjects over calls in any way and order, so
+	// a name follows from the seed and the subject, never from the call it
+	// arrived in or from its place there.
 	Index uint64 `protobuf:"varint,2,opt,name=index,proto3" json:"index,omitempty"`
 	// The name Blitz gives it otherwise.
 	DefaultName string `protobuf:"bytes,3,opt,name=default_name,json=defaultName,proto3" json:"default_name,omitempty"`
@@ -886,6 +890,11 @@ type NameSubject struct {
 	//	*NameSubject_User
 	//	*NameSubject_Group
 	//	*NameSubject_Network
+	//	*NameSubject_ObjectStore
+	//	*NameSubject_BackupAppliance
+	//	*NameSubject_HciNode
+	//	*NameSubject_Mainframe
+	//	*NameSubject_EdgeGateway
 	Subject       isNameSubject_Subject `protobuf_oneof:"subject"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1003,6 +1012,51 @@ func (x *NameSubject) GetNetwork() *v1.Network {
 	return nil
 }
 
+func (x *NameSubject) GetObjectStore() *v1.ObjectStore {
+	if x != nil {
+		if x, ok := x.Subject.(*NameSubject_ObjectStore); ok {
+			return x.ObjectStore
+		}
+	}
+	return nil
+}
+
+func (x *NameSubject) GetBackupAppliance() *v1.BackupAppliance {
+	if x != nil {
+		if x, ok := x.Subject.(*NameSubject_BackupAppliance); ok {
+			return x.BackupAppliance
+		}
+	}
+	return nil
+}
+
+func (x *NameSubject) GetHciNode() *v1.HciNode {
+	if x != nil {
+		if x, ok := x.Subject.(*NameSubject_HciNode); ok {
+			return x.HciNode
+		}
+	}
+	return nil
+}
+
+func (x *NameSubject) GetMainframe() *v1.Mainframe {
+	if x != nil {
+		if x, ok := x.Subject.(*NameSubject_Mainframe); ok {
+			return x.Mainframe
+		}
+	}
+	return nil
+}
+
+func (x *NameSubject) GetEdgeGateway() *v1.EdgeGateway {
+	if x != nil {
+		if x, ok := x.Subject.(*NameSubject_EdgeGateway); ok {
+			return x.EdgeGateway
+		}
+	}
+	return nil
+}
+
 type isNameSubject_Subject interface {
 	isNameSubject_Subject()
 }
@@ -1037,6 +1091,31 @@ type NameSubject_Network struct {
 	Network *v1.Network `protobuf:"bytes,15,opt,name=network,proto3,oneof"`
 }
 
+type NameSubject_ObjectStore struct {
+	// An object storage cluster.
+	ObjectStore *v1.ObjectStore `protobuf:"bytes,16,opt,name=object_store,json=objectStore,proto3,oneof"`
+}
+
+type NameSubject_BackupAppliance struct {
+	// A backup appliance.
+	BackupAppliance *v1.BackupAppliance `protobuf:"bytes,17,opt,name=backup_appliance,json=backupAppliance,proto3,oneof"`
+}
+
+type NameSubject_HciNode struct {
+	// A node of a hyperconverged cluster.
+	HciNode *v1.HciNode `protobuf:"bytes,18,opt,name=hci_node,json=hciNode,proto3,oneof"`
+}
+
+type NameSubject_Mainframe struct {
+	// A mainframe.
+	Mainframe *v1.Mainframe `protobuf:"bytes,19,opt,name=mainframe,proto3,oneof"`
+}
+
+type NameSubject_EdgeGateway struct {
+	// An edge gateway.
+	EdgeGateway *v1.EdgeGateway `protobuf:"bytes,20,opt,name=edge_gateway,json=edgeGateway,proto3,oneof"`
+}
+
 func (*NameSubject_System) isNameSubject_Subject() {}
 
 func (*NameSubject_StorageSystem) isNameSubject_Subject() {}
@@ -1048,6 +1127,16 @@ func (*NameSubject_User) isNameSubject_Subject() {}
 func (*NameSubject_Group) isNameSubject_Subject() {}
 
 func (*NameSubject_Network) isNameSubject_Subject() {}
+
+func (*NameSubject_ObjectStore) isNameSubject_Subject() {}
+
+func (*NameSubject_BackupAppliance) isNameSubject_Subject() {}
+
+func (*NameSubject_HciNode) isNameSubject_Subject() {}
+
+func (*NameSubject_Mainframe) isNameSubject_Subject() {}
+
+func (*NameSubject_EdgeGateway) isNameSubject_Subject() {}
 
 // ContributeResponse holds the contributions. Each family of surfaces has its
 // own field, and a field that was not asked for stays empty.
@@ -1150,7 +1239,8 @@ type SeedContribution struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The granted surface, such as "seed.users".
 	Surface string `protobuf:"bytes,1,opt,name=surface,proto3" json:"surface,omitempty"`
-	// The seed. Any value is valid, 0 and negative included.
+	// The seed. Any value is valid. The sign of a negative one is dropped by
+	// clearing its highest bit.
 	Seed          int64 `protobuf:"varint,2,opt,name=seed,proto3" json:"seed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2116,7 +2206,7 @@ const file_blitz_plugin_v1_plugin_proto_rawDesc = "" +
 	"\rname_subjects\x18\x06 \x03(\v2\x1c.blitz.plugin.v1.NameSubjectR\fnameSubjects\"_\n" +
 	"\fSurfaceGrant\x12\x18\n" +
 	"\asurface\x18\x01 \x01(\tR\asurface\x125\n" +
-	"\x04mode\x18\x02 \x01(\x0e2!.blitz.plugin.v1.ContributionModeR\x04mode\"\xe1\x03\n" +
+	"\x04mode\x18\x02 \x01(\x0e2!.blitz.plugin.v1.ContributionModeR\x04mode\"\xc2\x06\n" +
 	"\vNameSubject\x12\x18\n" +
 	"\asurface\x18\x01 \x01(\tR\asurface\x12\x14\n" +
 	"\x05index\x18\x02 \x01(\x04R\x05index\x12!\n" +
@@ -2127,7 +2217,12 @@ const file_blitz_plugin_v1_plugin_proto_rawDesc = "" +
 	"\x0enetwork_system\x18\f \x01(\v2#.blitz.environment.v1.NetworkSystemH\x00R\rnetworkSystem\x120\n" +
 	"\x04user\x18\r \x01(\v2\x1a.blitz.environment.v1.UserH\x00R\x04user\x123\n" +
 	"\x05group\x18\x0e \x01(\v2\x1b.blitz.environment.v1.GroupH\x00R\x05group\x129\n" +
-	"\anetwork\x18\x0f \x01(\v2\x1d.blitz.environment.v1.NetworkH\x00R\anetworkB\t\n" +
+	"\anetwork\x18\x0f \x01(\v2\x1d.blitz.environment.v1.NetworkH\x00R\anetwork\x12F\n" +
+	"\fobject_store\x18\x10 \x01(\v2!.blitz.environment.v1.ObjectStoreH\x00R\vobjectStore\x12R\n" +
+	"\x10backup_appliance\x18\x11 \x01(\v2%.blitz.environment.v1.BackupApplianceH\x00R\x0fbackupAppliance\x12:\n" +
+	"\bhci_node\x18\x12 \x01(\v2\x1d.blitz.environment.v1.HciNodeH\x00R\ahciNode\x12?\n" +
+	"\tmainframe\x18\x13 \x01(\v2\x1f.blitz.environment.v1.MainframeH\x00R\tmainframe\x12F\n" +
+	"\fedge_gateway\x18\x14 \x01(\v2!.blitz.environment.v1.EdgeGatewayH\x00R\vedgeGatewayB\t\n" +
 	"\asubject\"\xdc\x02\n" +
 	"\x12ContributeResponse\x127\n" +
 	"\x05seeds\x18\x01 \x03(\v2!.blitz.plugin.v1.SeedContributionR\x05seeds\x12:\n" +
@@ -2255,6 +2350,11 @@ var file_blitz_plugin_v1_plugin_proto_goTypes = []any{
 	(*v1.User)(nil),                     // 41: blitz.environment.v1.User
 	(*v1.Group)(nil),                    // 42: blitz.environment.v1.Group
 	(*v1.Network)(nil),                  // 43: blitz.environment.v1.Network
+	(*v1.ObjectStore)(nil),              // 44: blitz.environment.v1.ObjectStore
+	(*v1.BackupAppliance)(nil),          // 45: blitz.environment.v1.BackupAppliance
+	(*v1.HciNode)(nil),                  // 46: blitz.environment.v1.HciNode
+	(*v1.Mainframe)(nil),                // 47: blitz.environment.v1.Mainframe
+	(*v1.EdgeGateway)(nil),              // 48: blitz.environment.v1.EdgeGateway
 }
 var file_blitz_plugin_v1_plugin_proto_depIdxs = []int32{
 	34, // 0: blitz.plugin.v1.Record.payload:type_name -> google.protobuf.Any
@@ -2280,44 +2380,49 @@ var file_blitz_plugin_v1_plugin_proto_depIdxs = []int32{
 	41, // 20: blitz.plugin.v1.NameSubject.user:type_name -> blitz.environment.v1.User
 	42, // 21: blitz.plugin.v1.NameSubject.group:type_name -> blitz.environment.v1.Group
 	43, // 22: blitz.plugin.v1.NameSubject.network:type_name -> blitz.environment.v1.Network
-	16, // 23: blitz.plugin.v1.ContributeResponse.seeds:type_name -> blitz.plugin.v1.SeedContribution
-	17, // 24: blitz.plugin.v1.ContributeResponse.values:type_name -> blitz.plugin.v1.ValueContribution
-	35, // 25: blitz.plugin.v1.ContributeResponse.environment:type_name -> blitz.environment.v1.Environment
-	34, // 26: blitz.plugin.v1.ContributeResponse.identities:type_name -> google.protobuf.Any
-	19, // 27: blitz.plugin.v1.ContributeResponse.profiles:type_name -> blitz.plugin.v1.ProfileContribution
-	18, // 28: blitz.plugin.v1.ValueContribution.values:type_name -> blitz.plugin.v1.WeightedValue
-	37, // 29: blitz.plugin.v1.ProfileContribution.settings:type_name -> google.protobuf.Struct
-	2,  // 30: blitz.plugin.v1.InitializeRequest.environment_context:type_name -> blitz.plugin.v1.EnvironmentContext
-	37, // 31: blitz.plugin.v1.InitializeRequest.config:type_name -> google.protobuf.Struct
-	2,  // 32: blitz.plugin.v1.OnEnvironmentChangeRequest.environment_context:type_name -> blitz.plugin.v1.EnvironmentContext
-	25, // 33: blitz.plugin.v1.GenerateRequest.tick:type_name -> blitz.plugin.v1.Tick
-	8,  // 34: blitz.plugin.v1.GenerateRequest.translation:type_name -> blitz.plugin.v1.Translation
-	36, // 35: blitz.plugin.v1.Tick.time:type_name -> google.protobuf.Timestamp
-	1,  // 36: blitz.plugin.v1.GenerateResponse.records:type_name -> blitz.plugin.v1.Record
-	1,  // 37: blitz.plugin.v1.ConsumeRequest.records:type_name -> blitz.plugin.v1.Record
-	8,  // 38: blitz.plugin.v1.ConsumeRequest.translation:type_name -> blitz.plugin.v1.Translation
-	29, // 39: blitz.plugin.v1.ConsumeResponse.rejected:type_name -> blitz.plugin.v1.RejectedRecord
-	3,  // 40: blitz.plugin.v1.PluginService.Describe:input_type -> blitz.plugin.v1.DescribeRequest
-	12, // 41: blitz.plugin.v1.PluginService.Contribute:input_type -> blitz.plugin.v1.ContributeRequest
-	20, // 42: blitz.plugin.v1.PluginService.Initialize:input_type -> blitz.plugin.v1.InitializeRequest
-	22, // 43: blitz.plugin.v1.PluginService.OnEnvironmentChange:input_type -> blitz.plugin.v1.OnEnvironmentChangeRequest
-	24, // 44: blitz.plugin.v1.PluginService.Generate:input_type -> blitz.plugin.v1.GenerateRequest
-	27, // 45: blitz.plugin.v1.PluginService.Consume:input_type -> blitz.plugin.v1.ConsumeRequest
-	30, // 46: blitz.plugin.v1.PluginService.Start:input_type -> blitz.plugin.v1.StartRequest
-	32, // 47: blitz.plugin.v1.PluginService.Stop:input_type -> blitz.plugin.v1.StopRequest
-	4,  // 48: blitz.plugin.v1.PluginService.Describe:output_type -> blitz.plugin.v1.DescribeResponse
-	15, // 49: blitz.plugin.v1.PluginService.Contribute:output_type -> blitz.plugin.v1.ContributeResponse
-	21, // 50: blitz.plugin.v1.PluginService.Initialize:output_type -> blitz.plugin.v1.InitializeResponse
-	23, // 51: blitz.plugin.v1.PluginService.OnEnvironmentChange:output_type -> blitz.plugin.v1.OnEnvironmentChangeResponse
-	26, // 52: blitz.plugin.v1.PluginService.Generate:output_type -> blitz.plugin.v1.GenerateResponse
-	28, // 53: blitz.plugin.v1.PluginService.Consume:output_type -> blitz.plugin.v1.ConsumeResponse
-	31, // 54: blitz.plugin.v1.PluginService.Start:output_type -> blitz.plugin.v1.StartResponse
-	33, // 55: blitz.plugin.v1.PluginService.Stop:output_type -> blitz.plugin.v1.StopResponse
-	48, // [48:56] is the sub-list for method output_type
-	40, // [40:48] is the sub-list for method input_type
-	40, // [40:40] is the sub-list for extension type_name
-	40, // [40:40] is the sub-list for extension extendee
-	0,  // [0:40] is the sub-list for field type_name
+	44, // 23: blitz.plugin.v1.NameSubject.object_store:type_name -> blitz.environment.v1.ObjectStore
+	45, // 24: blitz.plugin.v1.NameSubject.backup_appliance:type_name -> blitz.environment.v1.BackupAppliance
+	46, // 25: blitz.plugin.v1.NameSubject.hci_node:type_name -> blitz.environment.v1.HciNode
+	47, // 26: blitz.plugin.v1.NameSubject.mainframe:type_name -> blitz.environment.v1.Mainframe
+	48, // 27: blitz.plugin.v1.NameSubject.edge_gateway:type_name -> blitz.environment.v1.EdgeGateway
+	16, // 28: blitz.plugin.v1.ContributeResponse.seeds:type_name -> blitz.plugin.v1.SeedContribution
+	17, // 29: blitz.plugin.v1.ContributeResponse.values:type_name -> blitz.plugin.v1.ValueContribution
+	35, // 30: blitz.plugin.v1.ContributeResponse.environment:type_name -> blitz.environment.v1.Environment
+	34, // 31: blitz.plugin.v1.ContributeResponse.identities:type_name -> google.protobuf.Any
+	19, // 32: blitz.plugin.v1.ContributeResponse.profiles:type_name -> blitz.plugin.v1.ProfileContribution
+	18, // 33: blitz.plugin.v1.ValueContribution.values:type_name -> blitz.plugin.v1.WeightedValue
+	37, // 34: blitz.plugin.v1.ProfileContribution.settings:type_name -> google.protobuf.Struct
+	2,  // 35: blitz.plugin.v1.InitializeRequest.environment_context:type_name -> blitz.plugin.v1.EnvironmentContext
+	37, // 36: blitz.plugin.v1.InitializeRequest.config:type_name -> google.protobuf.Struct
+	2,  // 37: blitz.plugin.v1.OnEnvironmentChangeRequest.environment_context:type_name -> blitz.plugin.v1.EnvironmentContext
+	25, // 38: blitz.plugin.v1.GenerateRequest.tick:type_name -> blitz.plugin.v1.Tick
+	8,  // 39: blitz.plugin.v1.GenerateRequest.translation:type_name -> blitz.plugin.v1.Translation
+	36, // 40: blitz.plugin.v1.Tick.time:type_name -> google.protobuf.Timestamp
+	1,  // 41: blitz.plugin.v1.GenerateResponse.records:type_name -> blitz.plugin.v1.Record
+	1,  // 42: blitz.plugin.v1.ConsumeRequest.records:type_name -> blitz.plugin.v1.Record
+	8,  // 43: blitz.plugin.v1.ConsumeRequest.translation:type_name -> blitz.plugin.v1.Translation
+	29, // 44: blitz.plugin.v1.ConsumeResponse.rejected:type_name -> blitz.plugin.v1.RejectedRecord
+	3,  // 45: blitz.plugin.v1.PluginService.Describe:input_type -> blitz.plugin.v1.DescribeRequest
+	12, // 46: blitz.plugin.v1.PluginService.Contribute:input_type -> blitz.plugin.v1.ContributeRequest
+	20, // 47: blitz.plugin.v1.PluginService.Initialize:input_type -> blitz.plugin.v1.InitializeRequest
+	22, // 48: blitz.plugin.v1.PluginService.OnEnvironmentChange:input_type -> blitz.plugin.v1.OnEnvironmentChangeRequest
+	24, // 49: blitz.plugin.v1.PluginService.Generate:input_type -> blitz.plugin.v1.GenerateRequest
+	27, // 50: blitz.plugin.v1.PluginService.Consume:input_type -> blitz.plugin.v1.ConsumeRequest
+	30, // 51: blitz.plugin.v1.PluginService.Start:input_type -> blitz.plugin.v1.StartRequest
+	32, // 52: blitz.plugin.v1.PluginService.Stop:input_type -> blitz.plugin.v1.StopRequest
+	4,  // 53: blitz.plugin.v1.PluginService.Describe:output_type -> blitz.plugin.v1.DescribeResponse
+	15, // 54: blitz.plugin.v1.PluginService.Contribute:output_type -> blitz.plugin.v1.ContributeResponse
+	21, // 55: blitz.plugin.v1.PluginService.Initialize:output_type -> blitz.plugin.v1.InitializeResponse
+	23, // 56: blitz.plugin.v1.PluginService.OnEnvironmentChange:output_type -> blitz.plugin.v1.OnEnvironmentChangeResponse
+	26, // 57: blitz.plugin.v1.PluginService.Generate:output_type -> blitz.plugin.v1.GenerateResponse
+	28, // 58: blitz.plugin.v1.PluginService.Consume:output_type -> blitz.plugin.v1.ConsumeResponse
+	31, // 59: blitz.plugin.v1.PluginService.Start:output_type -> blitz.plugin.v1.StartResponse
+	33, // 60: blitz.plugin.v1.PluginService.Stop:output_type -> blitz.plugin.v1.StopResponse
+	53, // [53:61] is the sub-list for method output_type
+	45, // [45:53] is the sub-list for method input_type
+	45, // [45:45] is the sub-list for extension type_name
+	45, // [45:45] is the sub-list for extension extendee
+	0,  // [0:45] is the sub-list for field type_name
 }
 
 func init() { file_blitz_plugin_v1_plugin_proto_init() }
@@ -2332,6 +2437,11 @@ func file_blitz_plugin_v1_plugin_proto_init() {
 		(*NameSubject_User)(nil),
 		(*NameSubject_Group)(nil),
 		(*NameSubject_Network)(nil),
+		(*NameSubject_ObjectStore)(nil),
+		(*NameSubject_BackupAppliance)(nil),
+		(*NameSubject_HciNode)(nil),
+		(*NameSubject_Mainframe)(nil),
+		(*NameSubject_EdgeGateway)(nil),
 	}
 	file_blitz_plugin_v1_plugin_proto_msgTypes[23].OneofWrappers = []any{
 		(*GenerateRequest_Tick)(nil),

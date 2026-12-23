@@ -40,6 +40,9 @@ type EnvironmentConfig struct {
 	Failures EnvironmentFailures `yaml:"failures,omitempty" mapstructure:"failures,omitempty"`
 	// Traffic lets the generators show the traffic between the machines.
 	Traffic EnvironmentTraffic `yaml:"traffic,omitempty" mapstructure:"traffic,omitempty"`
+
+	// drawnSeed is the random shared seed that ResolveSharedSeed drew.
+	drawnSeed *int64
 }
 
 // EnvironmentOSShare is an operating system that machines of the environment run.
@@ -215,15 +218,48 @@ func SeedKeys() []string {
 	return keys
 }
 
-// ResolveShared replaces a shared seed that is omitted or negative with a random
-// one, and returns the seed. Build does the same by itself. This is for what needs
-// the seed before the environment exists.
-func (s *EnvironmentSeedConfig) ResolveShared() int64 {
-	if s.Shared == nil || *s.Shared < 0 {
-		seed := rand.Int64() // #nosec G404 -- a seed for simulated data
-		s.Shared = &seed
+// set gives the seed with a key of environment.seed_config a value.
+func (s *EnvironmentSeedConfig) set(key string, seed int64) error {
+	i := slices.Index(SeedKeys(), key)
+	if i < 0 {
+		return fmt.Errorf("environment seed_config has no key %q", key) // Safety net: plugins are checked before.
 	}
-	return *s.Shared
+	reflect.ValueOf(s).Elem().Field(i).Set(reflect.ValueOf(&seed))
+	return nil
+}
+
+// Settled lists the surfaces that a plugin could override and that the configuration
+// has a value for, each with the name of its setting.
+func (e EnvironmentConfig) Settled() map[string]string {
+	out := map[string]string{}
+	seeds := reflect.ValueOf(e.SeedConfig)
+	for i, key := range SeedKeys() {
+		// A negative seed says that there is none.
+		if seed := seeds.Field(i).Interface().(*int64); seed != nil && *seed >= 0 {
+			out["seed."+key] = "environment.seed_config." + key
+		}
+	}
+	switch {
+	case e.DomainName != "":
+		out["environment.domain"] = "environment.domain_name"
+	case e.DomainType != "":
+		out["environment.domain"] = "environment.domain_type"
+	}
+	return out
+}
+
+// ResolveSharedSeed returns the shared seed for what needs it before the environment exists. If
+// it is omitted or negative, it draws a random one. BuildWith then tries that one first, and
+// others when it gives an impossible environment.
+func (e *EnvironmentConfig) ResolveSharedSeed() int64 {
+	if shared := e.SeedConfig.Shared; shared != nil && *shared >= 0 {
+		return *shared
+	}
+	if e.drawnSeed == nil {
+		seed := rand.Int64() // #nosec G404 -- a seed for simulated data
+		e.drawnSeed = &seed
+	}
+	return *e.drawnSeed
 }
 
 // EnvironmentCounts mirrors the count fields of datagen.EnvironmentOpts. A zero
@@ -313,23 +349,36 @@ func (e EnvironmentConfig) RequestedDomain(hosts []datagen.HostRequirement) (dat
 // vendors are appliance vendors and hosts are host requirements the
 // configured generators describe; the environment always holds a device of
 // each vendor and a system meeting each requirement (see
-// dispatch.BuildEnvironment). partitions are the instances that divide the
-// environment, if any do. Each then has such machines of its own.
-func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.ApplianceVendor, hosts []datagen.HostRequirement, routers int, partitions ...string) (*datagen.Environment, error) {
-	return e.BuildFor(context.Background(), logger, vendors, hosts, routers, nil, partitions...)
+// dispatch.BuildEnvironment).
+func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.ApplianceVendor, hosts []datagen.HostRequirement, routers int) (*datagen.Environment, error) {
+	return e.BuildWith(context.Background(), logger, Needs{Vendors: vendors, Hosts: hosts, Routers: routers}, nil)
 }
 
-// BuildFor is Build for generators that are known already: bind binds them to
-// their machines, and one of the failures then reaches what they describe. See
-// datagen.EnvironmentOpts.Bind. When a random shared seed gives an impossible
-// environment, it tries others until ctx is done (see datagen.TrySeeds), and calls bind
-// for each.
-func (e EnvironmentConfig) BuildFor(ctx context.Context, logger *zap.Logger, vendors []datagen.ApplianceVendor, hosts []datagen.HostRequirement, routers int, bind func(*datagen.Environment) error, partitions ...string) (*datagen.Environment, error) {
+// Needs is what the generators and the instances need of an environment. The fields are
+// those of datagen.EnvironmentOpts.
+type Needs struct {
+	Vendors              []datagen.ApplianceVendor
+	Hosts                []datagen.HostRequirement
+	Routers              int
+	VendorsFor, HostsFor []string // what needs them, for errors
+	OwnRouters           int      // those of Routers that this instance needs itself
+	// Partitions are the instances that divide the environment, if any do. Each then has
+	// such machines of its own.
+	Partitions []string
+	// Bind binds generators that are known already to their machines, and one of the
+	// failures then reaches what they describe. It may be nil.
+	Bind func(*datagen.Environment) error
+}
+
+// BuildWith is Build with a contributor, which may be nil. Its errors come back as they
+// are. When a random shared seed gives an impossible environment, it tries others until
+// ctx is done (see datagen.TrySeeds), and calls needs.Bind for each.
+func (e EnvironmentConfig) BuildWith(ctx context.Context, logger *zap.Logger, needs Needs, contributor datagen.Contributor) (*datagen.Environment, error) {
 	if logger == nil {
 		logger = zap.NewNop()
 	}
 
-	domainType, err := e.RequestedDomain(hosts)
+	domainType, err := e.RequestedDomain(needs.Hosts)
 	if err != nil {
 		return nil, fmt.Errorf("environment domain_type: %w", err)
 	}
@@ -338,8 +387,20 @@ func (e EnvironmentConfig) BuildFor(ctx context.Context, logger *zap.Logger, ven
 		return nil, err
 	}
 
+	now := time.Now()
 	seeds := datagen.NewSeedConfig()
 	sc := e.SeedConfig
+	if contributor != nil {
+		contributed, err := contributor.Seeds(now)
+		if err != nil {
+			return nil, err
+		}
+		for key, seed := range contributed {
+			if err := sc.set(key, seed); err != nil {
+				return nil, err // Safety net, see set.
+			}
+		}
+	}
 	if sc.Shared != nil {
 		seeds.Shared = *sc.Shared
 	}
@@ -414,18 +475,30 @@ func (e EnvironmentConfig) BuildFor(ctx context.Context, logger *zap.Logger, ven
 		MainframeCount:       e.Counts.Mainframes,
 		EdgeGatewayCount:     e.Counts.EdgeGateways,
 		DomainAdminsCount:    e.Counts.DomainAdmins,
-		RequiredVendors:      vendors,
-		RequiredHosts:        hosts,
-		RequiredRouters:      routers,
+		RequiredVendors:      needs.Vendors,
+		RequiredHosts:        needs.Hosts,
+		RequiredRouters:      needs.Routers,
+		VendorsNeededBy:      needs.VendorsFor,
+		HostsNeededBy:        needs.HostsFor,
+		NeededRouters:        needs.OwnRouters,
+		Contributor:          contributor,
+		Now:                  now,
 		Changes:              e.ChangeEvents.opts(),
 		Failures:             e.Failures.opts(e.ChangeEvents),
 		Traffic:              e.Traffic.Enabled,
-		Partitions:           partitions,
+		Partitions:           needs.Partitions,
 		Logger:               logger,
-		Bind:                 bind,
+		Bind:                 needs.Bind,
 	}
 
+	var first []int64
+	if e.drawnSeed != nil {
+		first = []int64{*e.drawnSeed} // the plugins have theirs from it
+	}
 	return datagen.TrySeeds(ctx, logger, seeds, func(seeds *datagen.SeedConfig) (*datagen.Environment, error) {
+		if contributor != nil {
+			contributor.Begin()
+		}
 		opts := opts // generating fills in defaults
 		env, err := genEnvironment(seeds, &opts)
 		if err != nil {
@@ -439,7 +512,7 @@ func (e EnvironmentConfig) BuildFor(ctx context.Context, logger *zap.Logger, ven
 			return nil, fmt.Errorf("environment: %w", err)
 		}
 		return env, nil
-	})
+	}, first...)
 }
 
 // genEnvironment is the environment-composition seam. Build calls through it so

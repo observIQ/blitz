@@ -3,8 +3,10 @@ package datagen
 import (
 	"fmt"
 	"math/rand"
+	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf16"
 )
 
 // Name pools — 50 first names and 50 surnames.
@@ -66,20 +68,20 @@ type UserIdentity struct {
 
 // generateUserIdentity creates a random user identity within the given domain. It also
 // returns the RID in the SID.
-func generateUserIdentity(r *rand.Rand, domain *DomainIdentity) (*UserIdentity, int, error) {
+func generateUserIdentity(r *rand.Rand, domain *DomainIdentity, values userValues) (*UserIdentity, int, error) {
 	if domain == nil {
 		return nil, 0, fmt.Errorf("datagen: generateUserIdentity: domain must not be nil")
 	}
-	first := FirstNames.Random(r)
-	last := Surnames.Random(r)
+	first := values[valueFirstName].random(r)
+	last := values[valueSurname].random(r)
 
-	username := string(first[0]) + last // "jsmith"
+	username := strings.ToLower(string(first[0]) + last) // "jsmith"
 	displayName := titleCase(first) + " " + titleCase(last)
-	upn := first + "." + last + "@" + domain.Name
+	upn := strings.ToLower(first+"."+last) + "@" + domain.Name
 	email := upn
 
 	// Build DN
-	dept := Departments.Random(r)
+	dept := values[valueDepartment].random(r)
 	parts := strings.Split(domain.Name, ".")
 	dcParts := make([]string, len(parts))
 	for i, p := range parts {
@@ -90,7 +92,7 @@ func generateUserIdentity(r *rand.Rand, domain *DomainIdentity) (*UserIdentity, 
 	rid := r.Intn(endUserRID-firstUserRID) + firstUserRID // #nosec G404
 	sid := fmt.Sprintf("%s-%d", domain.DomainSID, rid)
 
-	title := Titles.Random(r)
+	title := values[valueTitle].random(r)
 
 	return &UserIdentity{
 		FirstName:   first,
@@ -104,6 +106,21 @@ func generateUserIdentity(r *rand.Rand, domain *DomainIdentity) (*UserIdentity, 
 		Title:       title,
 		DN:          dn,
 	}, rid, nil
+}
+
+// maxUsernameLength is what Active Directory has for the sAMAccountName of a user.
+const maxUsernameLength = 20
+
+// maxDepartmentLength is what Active Directory has for the department of a user.
+const maxDepartmentLength = 64
+
+// checkLength says whether value fits into an attribute of Active Directory, which has
+// its strings in UTF-16 and so counts a character outside of the first 65536 twice.
+func checkLength(what, value string, most int) error {
+	if n := len(utf16.Encode([]rune(value))); n > most {
+		return fmt.Errorf("the %s %q has %d characters, and Active Directory takes up to %d", what, value, n, most)
+	}
+	return nil
 }
 
 // The RIDs that users draw from. Those of groups are among them.
@@ -151,7 +168,7 @@ func (u *userRIDs) take(rid int) int {
 	return i + firstUserRID
 }
 
-// GenerateUsers produces a deterministic set of users from a seed.
+// generateUsers produces a deterministic set of users from a seed.
 //
 // When two generated users would share a sAMAccountName (Username), the
 // second and subsequent collisions get a numeric suffix that propagates
@@ -160,21 +177,27 @@ func (u *userRIDs) take(rid int) int {
 // consistent. In real AD, sAMAccountName, UPN, and mail must all be unique;
 // the suffix scheme mirrors that.
 //
+// A Username that gets too long with its suffix is shortened in front of it. When that
+// one is taken, the user gets the next suffix. This comes last, so it changes no
+// Username that fits.
+//
 // A user whose SID another user or a group has gets the next free one. It is an error
 // when there are more users than SIDs.
-func GenerateUsers(seed int64, count int, domain *DomainIdentity) ([]*UserIdentity, error) {
+func generateUsers(seed int64, count int, domain *DomainIdentity, values userValues) ([]*UserIdentity, error) {
 	r := rand.New(rand.NewSource(seed)) // #nosec G404
 	users := make([]*UserIdentity, count)
-	seen := make(map[string]int)
+	seen := make(map[string]int) // the last suffix of each Username without one
+	taken := make(map[string]bool, count)
+	var long []*UserIdentity
 	rids := newUserRIDs(endUserRID)
 	if count > rids.free {
 		rids = newUserRIDs(firstNewRID) // where the RIDs of machines start
 	}
 	if count > rids.free {
-		return nil, fmt.Errorf("datagen: GenerateUsers: a domain has SIDs for %d users, not for %d", rids.free, count)
+		return nil, fmt.Errorf("datagen: generateUsers: a domain has SIDs for %d users, not for %d", rids.free, count)
 	}
 	for i := range users {
-		u, drawn, err := generateUserIdentity(r, domain)
+		u, drawn, err := generateUserIdentity(r, domain, values)
 		if err != nil {
 			return nil, err
 		}
@@ -182,20 +205,42 @@ func GenerateUsers(seed int64, count int, domain *DomainIdentity) ([]*UserIdenti
 		if rid := rids.take(drawn); rid != drawn {
 			u.SID = fmt.Sprintf("%s-%d", domain.DomainSID, rid)
 		}
-		seen[u.Username]++
-		if seen[u.Username] > 1 {
-			disambiguateUser(u, seen[u.Username])
-		}
 		users[i] = u
+		next := seen[u.Username] + 1
+		if next > 1 && len(u.Username)+len(strconv.Itoa(next)) > maxUsernameLength {
+			long = append(long, u)
+			continue
+		}
+		seen[u.Username] = next
+		if next > 1 {
+			disambiguateUser(u, next)
+		}
+		taken[u.Username] = true
+	}
+	for _, u := range long {
+		name := u.Username
+		seen[name]++
+		for taken[numberedUsername(name, seen[name])] {
+			seen[name]++
+		}
+		disambiguateUser(u, seen[name])
+		taken[u.Username] = true
 	}
 	return users, nil
 }
 
+// numberedUsername returns name with a number behind it, and without as much of its end
+// as it takes to stay within maxUsernameLength.
+func numberedUsername(name string, number int) string {
+	digits := strconv.Itoa(number)
+	return name[:min(len(name), maxUsernameLength-len(digits))] + digits
+}
+
 // disambiguateUser appends a numeric suffix to all identifier-bearing fields
 // of u so the user remains internally consistent after a Username collision.
-// suffix is the duplicate index (>= 2 by construction in GenerateUsers).
+// suffix is the duplicate index (>= 2 by construction in generateUsers).
 func disambiguateUser(u *UserIdentity, suffix int) {
-	u.Username = fmt.Sprintf("%s%d", u.Username, suffix)
+	u.Username = numberedUsername(u.Username, suffix)
 	// UPN and Email share the local@domain shape; rebuild the local part.
 	if at := strings.IndexByte(u.UPN, '@'); at != -1 {
 		u.UPN = fmt.Sprintf("%s%d%s", u.UPN[:at], suffix, u.UPN[at:])

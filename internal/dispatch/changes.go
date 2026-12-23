@@ -69,7 +69,7 @@ func versionsAtStart(env *datagen.Environment) []condition.Effect {
 		if !ok {
 			continue
 		}
-		for _, app := range s.Applications {
+		for _, app := range s.Programs() {
 			attrs := versionAttributes(datagen.ChangeUpgrade, app.Name, app.Name, app.Version)
 			if p := programs[app.Name]; p != nil {
 				maps.Copy(attrs, versionAttributes(datagen.ChangeDeploy, app.Name, p.Name, p.Version))

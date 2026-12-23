@@ -228,8 +228,8 @@ func (q osQuery) at(c osCandidate, share float64) OSInfo {
 }
 
 // nextOSRelease returns the release that a patch brings a machine to: the next build of
-// the same release. It returns false when this package knows none, as for a release or a
-// kernel that is not in the data.
+// the same release. It returns false when this package knows none, as for a machine of a
+// plugin with a release or a kernel of its own.
 func nextOSRelease(o OSInfo) (OSInfo, bool) {
 	for _, f := range osReleases().Families {
 		if f.OS != o.Type && (o.Type != OSOpenStackKVM || f.OS != OSLinux) {

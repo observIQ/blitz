@@ -20,8 +20,8 @@ plugins:
 | `args` | | List of arguments for the program. Other users of the machine can see them, so keep credentials in `config`. |
 | `seed` | derived | Seed for the plugin's random choices, see [Seeds](#seeds). |
 | `rate` | `1s` | Time from one request for telemetry to the next, such as `500ms`, for a plugin that makes telemetry. See [Telemetry from plugins](#telemetry-from-plugins). |
-| `priority` | the plugin's own | Rank from -2147483648 to 2147483647 for everything the plugin wants to override in the simulated environment. The highest wins. |
-| `datagen` | | List of surfaces of the simulated environment, such as `naming.hostname`, that this plugin overrides whatever the priorities say. |
+| `priority` | | Rank from -2147483648 to 2147483647. It lets the plugin override every part of the simulated environment that it offers to, and ranks its translations. The highest wins. See [When plugins compete](#when-plugins-compete). |
+| `datagen` | | List of surfaces of the simulated environment, such as `naming.hostname`, that this plugin may override, whatever the priorities say. |
 | `config` | | The plugin's own settings. Blitz passes them on without looking inside. |
 
 A key that is not in this table is an error. Since plugins are a list, there are no
@@ -32,11 +32,10 @@ generators. If a plugin cannot start, Blitz does not start either. A plugin that
 crashes later is [started again](plugin-interface.md#order-of-calls). When Blitz
 stops, it stops the plugins last.
 
-**What works so far:** plugins that make telemetry (the Producer capability), deliver it
-(Output), translate it (Translator), or run something of their own (Effector). Blitz does
-not yet let plugins change the simulated environment. For a plugin that wants to, it
-logs a warning that this part of it does nothing. `datagen`, and `priority` for that
-purpose, are checked, but change nothing until then.
+A plugin can make telemetry (the Producer capability), deliver it (Output), translate it
+(Translator), run something of its own (Effector), and
+[change the simulated environment](#changing-the-simulated-environment)
+(DatagenProvider).
 
 A plugin that only acts outside of Blitz, such as one that runs a server, needs no
 generator and no output. The `plugins:` list alone is a complete configuration. Blitz
@@ -141,6 +140,50 @@ output:
 - **When Blitz stops**, translators finish after the generators and before the outputs.
   They have up to half of the 30 seconds, and the outputs up to half of the rest.
 
+## Changing the simulated environment
+
+A plugin can bring its own machines, users, networks, names and more into the
+[simulated environment](environment.md). The generators then use them like the built-in
+ones, and other plugins get them too:
+
+```yaml
+plugins:
+  - name: hospital-names       # offers to replace the host names
+    datagen: [naming.hostname]
+  - name: infusion-pumps       # adds machines
+```
+
+- **Adding** needs no setting. What is built in stays, with the same names and
+  addresses. Rack positions, relationships, change events and failures can come out
+  differently, since they depend on how many machines there are.
+- **Replacing** a built-in part, a *surface* such as `naming.hostname`, needs your
+  permission. List the surface under `datagen`, or give the plugin a `priority`. If a
+  plugin can only replace, and its entry does not allow it, Blitz does not start. The
+  error shows the lines that would allow it.
+- **A `priority` allows all of it.** If you set one for the sake of
+  [translations](#translating-telemetry), the plugin may also replace everything that it
+  offers to.
+- **The log** has a line for each surface: which plugin has replaced it and because of
+  which setting, or which plugins have added to it and how much. It also names a plugin that
+  only adds to a surface that it could replace, and how to allow that.
+- **Your own settings** and a plugin can contradict each other. If you set
+  `environment.seed_config.users`, `environment.domain_name` or `environment.domain_type`
+  and a plugin overrides the same thing, Blitz does not start. Remove one of the two.
+- **A [domain](environment.md#domain)** is there only when somebody asks for it. A plugin
+  that replaces the domain does that. One that brings a group or a domain controller does
+  not, so set `environment.domain_name` for it.
+- **Mistakes of a plugin**, such as an address that is taken, stop Blitz at startup with an
+  error that names the plugin. If the shared seed is random, Blitz first
+  [tries others](datagen.md#seeds-that-give-an-impossible-environment), since the plugin may
+  fit another environment. A plugin that gives another answer when it is asked twice stops
+  Blitz at once, since such a run could not be repeated.
+- **Without the plugin**, the same seed gives the built-in environment again.
+- **With several [coordinated](coordination.md) instances**, only the plugins of the
+  `environmentProvider` contribute. List them there. On other instances, and when the
+  environment of an earlier run is still in use, Blitz logs a warning that they do not.
+
+[The interface](plugin-interface.md#contributing-to-the-environment) has all surfaces.
+
 ## Where Blitz looks
 
 For a plugin without `path`, Blitz looks in these directories and takes the first
@@ -203,11 +246,14 @@ A plugin can offer to override a part of the simulated environment, a *surface* 
 as `naming.hostname`. Only one plugin can override a surface. Blitz decides like this:
 
 1. The plugin that lists the surface under `datagen` overrides it.
-2. Otherwise, the plugin with the highest priority does. That is the `priority` of its
-   entry, or without one, the priority that the plugin gives itself.
-3. If two plugins share the highest priority, Blitz does not start.
+2. Otherwise, of the plugins with a `priority` in their entry, the one with the highest
+   does. If two share the highest, Blitz does not start.
+3. Otherwise nobody does. The built-in part stays, and plugins that can also add to it do
+   that. For a plugin that can only override, Blitz does not start.
 
-For example, this settles a tie between two plugins that both offer host names:
+A priority that a plugin gives itself does not count.
+
+For example, this settles which of two plugins that both offer host names is used:
 
 ```yaml
 plugins:
@@ -215,6 +261,8 @@ plugins:
     datagen: [naming.hostname]
   - name: factory-names
 ```
+
+The other one may still do everything else that it can.
 
 Any number of plugins can add to a surface without replacing what is there.
 
@@ -252,6 +300,11 @@ does not change the others.
 
 If the shared seed is random, so are the seeds of the plugins. The log shows the seed
 of each plugin. Set `seed` to that number to repeat what it did.
+
+A plugin gets its seed when it starts, before there is an environment. If the first random
+seed gives an [impossible environment](datagen.md#seeds-that-give-an-impossible-environment),
+Blitz takes another one, and the plugins keep theirs. To repeat such a run, set the shared
+seed that was used last, and `seed` for each plugin.
 
 ## With systemd
 

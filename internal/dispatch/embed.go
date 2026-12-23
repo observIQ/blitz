@@ -399,18 +399,52 @@ func flowExporter(env *datagen.Environment, genCfg config.Generator, ordinal int
 // datagen.Environment.GeneratorsOn). Both loaders build through it so they
 // cannot drift.
 func BuildEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator) (*datagen.Environment, error) {
-	return BuildEnvironmentContext(context.Background(), logger, envCfg, gens)
+	return BuildEnvironmentWith(context.Background(), logger, envCfg, gens, nil)
 }
 
-// BuildEnvironmentContext is BuildEnvironment that tries no further random seed once ctx
-// is done.
-func BuildEnvironmentContext(ctx context.Context, logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator) (*datagen.Environment, error) {
+// BuildEnvironmentWith is BuildEnvironment with a contributor, which may be nil. It
+// tries no further random seed once ctx is done.
+func BuildEnvironmentWith(ctx context.Context, logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator, contributor datagen.Contributor) (*datagen.Environment, error) {
 	placements, err := config.Placements(gens)
 	if err != nil {
 		return nil, err
 	}
-	return envCfg.BuildFor(ctx, logger, RequiredAppliances(gens), RequiredHosts(gens, placements), RequiredRouters(gens),
-		func(env *datagen.Environment) error { return BindGenerators(env, gens) })
+	needs := needsOf(gens, placements)
+	needs.Bind = func(env *datagen.Environment) error { return BindGenerators(env, gens) }
+	return envCfg.BuildWith(ctx, logger, needs, contributor)
+}
+
+// needsOf lists what gens need of an environment, and which of them needs it.
+func needsOf(gens []config.Generator, placements []config.Placement) config.Needs {
+	n := config.Needs{
+		Vendors: RequiredAppliances(gens), Hosts: RequiredHosts(gens, placements), Routers: RequiredRouters(gens),
+	}
+	n.OwnRouters = n.Routers
+	for _, g := range gens {
+		if len(RequiredAppliances([]config.Generator{g})) > 0 {
+			n.VendorsFor = append(n.VendorsFor, neededBy(g, describesDevice(g)))
+		}
+	}
+	// In the order of RequiredHosts.
+	for _, p := range placements {
+		n.HostsFor = append(n.HostsFor, fmt.Sprintf("machine %q of the generators", p.Machine))
+	}
+	for _, g := range gens {
+		if len(RequiredHosts([]config.Generator{g}, nil)) > 0 {
+			n.HostsFor = append(n.HostsFor, neededBy(g, g.DescribesHost()))
+		}
+	}
+	return n
+}
+
+// neededBy names g in an error, or is "" when no record of g describes the machine. An
+// F5 generator gets a device and a server whatever products it has, so that they do not
+// change the seeded environment.
+func neededBy(g config.Generator, describes bool) string {
+	if !describes {
+		return ""
+	}
+	return fmt.Sprintf("the %s generator", g.Type)
 }
 
 // BindGenerators resolves every generator's machine in env and records the

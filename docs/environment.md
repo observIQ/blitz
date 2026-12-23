@@ -140,6 +140,10 @@ Linux distributions.
   PostgreSQL 10. [Programs](programs.md) says where the versions come from.
 - **CentOS Linux 8** is there only when it is listed. Its support ended in 2021, so every
   machine has its last kernel.
+- **[Plugins](plugins.md#changing-the-simulated-environment) are not bound to the list.**
+  Machines that a plugin adds come on top of `counts.systems`, and those that replace the
+  built-in ones can run any system. The list still has to have what the generators need,
+  even when a plugin brings such a machine.
 
 `os_mix` is a list, so it has no flag or environment variable. Blitz does not start when:
 
@@ -181,6 +185,7 @@ does:
 | `environment.domain_type` | It says what the domain controllers run. |
 | `environment.counts.domain_admins` above 0 | Its members are in a group of the domain. |
 | A `wel` generator with `role: dc` | It describes a domain controller. |
+| A [plugin](plugins.md#changing-the-simulated-environment) that replaces the domain | The domain is what it brings. |
 
 Other settings do not: `counts.groups` and `seed_config.domains` have an effect only
 in an environment with a domain, and `domain` of the `wel` generator only changes what
@@ -527,7 +532,7 @@ two machines fill the same unit, and each fills as many as the real model does.
 | Access switches (Catalyst 9300) | In a wiring closet at `site-01`, outside the datacenter, up to eight to a closet. |
 | Other network devices | In the network racks. Two of the same model, usually a redundant pair, are in different racks. |
 | Storage arrays and backup appliances | In racks for each kind, apart from each other. A backup appliance is as high as its capacity needs. |
-| Hyperconverged nodes and object store nodes | A cluster is in three neighboring racks, evenly spread. |
+| Hyperconverged nodes and object store nodes | A cluster is in three neighboring racks, evenly spread. One from a plugin that does not fit there also fills others. |
 | Mainframes | A frame of their own, which counts as a rack with nothing else in it. |
 | Edge gateways | At a field site of their own, `field-01` and up, on a wall or a DIN rail. |
 
@@ -743,7 +748,9 @@ How many nodes a hyperconverged cluster can lose is what its vendor documents fo
 of that type and size with the default settings. The clusters that Blitz generates run
 HyperFlex. One of three or four nodes goes on without one of them, and a larger one without
 two. If it loses more, it shuts down. A vSAN cluster that loses more has some objects that
-nobody can reach, but its hosts go on, so they are degraded.
+nobody can reach, but its hosts go on, so they are degraded. A cluster of a type that Blitz
+does not know, such as one from a plugin, says itself how many it can lose, and is down
+after that.
 
 A relationship that takes a conversation has its protocol and port, which is the
 one the product uses by default or in its documentation. When two programs of a
@@ -1161,3 +1168,7 @@ like certificate validity windows), the generated environment is reproducible
 run to run. Omit the seeds for a fresh randomized fleet each run; pin them for
 reproducible fixtures, demos, and snapshot tests. This holds only
 [within the same Blitz version](datagen.md#seed-value-contract).
+
+[Plugins](plugins.md#changing-the-simulated-environment) can add to the environment and
+replace parts of it. The same configuration still gives the same environment, as long as
+the same versions of the plugins take part.

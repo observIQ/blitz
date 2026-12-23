@@ -1,10 +1,12 @@
 package envwire
 
 import (
+	"bytes"
 	"fmt"
 
 	"github.com/observiq/blitz/internal/datagen"
 	environmentv1 "github.com/observiq/blitz/proto/blitz/environment/v1"
+	"google.golang.org/protobuf/types/known/anypb"
 )
 
 type encoder struct {
@@ -61,7 +63,13 @@ func (e *encoder) environment(env *datagen.Environment) *environmentv1.Environme
 		Failures:     pointers(c, "failures", env.Failures, e.failure),
 		Partitions:   pointers(c, "partitions", env.Partitions, encodePartition),
 		Traffic:      optional(env.Traffic, e.traffic),
+
+		ExtraIdentities: pointers(c, "extra_identities", env.ExtraIdentities, encodeExtraIdentity),
 	}
+}
+
+func encodeExtraIdentity(x *datagen.ExtraIdentity) *anypb.Any {
+	return &anypb.Any{TypeUrl: x.TypeURL, Value: bytes.Clone(x.Value)}
 }
 
 func (e *encoder) domain(d *datagen.DomainIdentity) *environmentv1.Domain {
@@ -439,6 +447,8 @@ func encodeHCINode(v *datagen.HCINodeIdentity) *environmentv1.HciNode {
 		Model:               v.Model,
 		Serial:              v.Serial,
 		ClusterName:         v.ClusterName,
+		MaxClusterNodes:     int64(v.MaxClusterNodes),
+		MaxFailedNodes:      optionalInt(v.MaxFailedNodes),
 		Os:                  optional(v.OS, encodeApplianceOS),
 		Hypervisor:          encodeOSInfo(&v.Hypervisor),
 		CpuCores:            int64(v.CPUCores),
@@ -717,4 +727,13 @@ func encodePartition(p *datagen.Partition) *environmentv1.Partition {
 
 func encodeEndpoint(e datagen.Endpoint) *environmentv1.RelationshipEndpoint {
 	return &environmentv1.RelationshipEndpoint{MachineId: e.MachineID, Software: e.Software}
+}
+
+// optionalInt tells an absent value from 0.
+func optionalInt(v *int) *int64 {
+	if v == nil {
+		return nil
+	}
+	i := int64(*v)
+	return &i
 }

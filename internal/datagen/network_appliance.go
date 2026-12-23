@@ -420,10 +420,14 @@ func NetworkSystemIdentityFor(r *rand.Rand, vendor ApplianceVendor) *NetworkSyst
 func assignApplianceHostnames(ns []*NetworkSystemIdentity) {
 	next := map[string]int{}
 	for _, n := range ns {
-		prefix := applianceVendorShort(n.Vendor) + "-" + applianceRole(n)
+		prefix := n.hostnamePrefix()
 		next[prefix]++
 		n.Hostname = fmt.Sprintf("%s-%02d", prefix, next[prefix])
 	}
+}
+
+func (n *NetworkSystemIdentity) hostnamePrefix() string {
+	return applianceVendorShort(n.Vendor) + "-" + applianceRole(n)
 }
 
 func applianceVendorShort(v ApplianceVendor) string {

@@ -216,8 +216,8 @@ func (b *hardwareBuilder) add(c Component) {
 func (b *hardwareBuilder) model(model string, more func()) *Hardware {
 	spec, ok := modelHardware[model]
 	if !ok {
-		// Safety net: TestEveryModelHasItsPublishedParts keeps generated machines
-		// out of here.
+		// Only a contributed machine: TestEveryModelHasItsPublishedParts keeps
+		// generated ones out of here.
 		return nil
 	}
 	return b.build(spec, more)
@@ -297,6 +297,9 @@ func (b *hardwareBuilder) drives(drives []StorageDrive) {
 	}
 }
 
+// unnamedPort is the component of an interface without a name.
+const unnamedPort = "management"
+
 // port adds a network port, under the name of its interface.
 func (b *hardwareBuilder) port(i *NetworkInterface) {
 	if i == nil {
@@ -304,7 +307,7 @@ func (b *hardwareBuilder) port(i *NetworkInterface) {
 	}
 	id := i.Name
 	if id == "" {
-		id = "management"
+		id = unnamedPort
 	}
 	b.add(Component{ID: id, Type: ComponentNetwork})
 }

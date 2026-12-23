@@ -186,6 +186,76 @@ func (b *addressBook) assign(machines ...Machine) error {
 	return nil
 }
 
+// include makes networks known that a Contributor has added to the environment.
+func (b *addressBook) include(networks []*NetworkIdentity) error {
+	for _, n := range networks {
+		s, err := newSubnet(n)
+		if err != nil {
+			return err // Safety net: the networks are checked.
+		}
+		b.subnets[n.ID] = s
+		b.vlans[n.VLAN] = true
+	}
+	return nil
+}
+
+// addresses lists what no other machine can have.
+func (i *NetworkInterface) addresses() []string {
+	return slices.DeleteFunc([]string{i.IPv4, i.IPv6, i.MACAddress}, func(address string) bool { return address == "" })
+}
+
+// release gives back the addresses of a machine that keeps them only if nobody else
+// takes them, or that is no longer there.
+func (b *addressBook) release(m Machine) {
+	for _, i := range m.interfaces() {
+		delete(b.macs, i.MACAddress)
+		for _, ip := range []string{i.IPv4, i.IPv6} {
+			if addr, err := netip.ParseAddr(ip); err == nil {
+				delete(b.ips, addr)
+			}
+		}
+		if s := b.subnets[i.SubnetID]; s != nil {
+			s.full = false
+		}
+	}
+}
+
+// reserve claims the valid addresses that an interface has.
+func (b *addressBook) reserve(i *NetworkInterface) {
+	if i.MACAddress != "" {
+		b.macs[i.MACAddress] = true
+	}
+	for _, ip := range []string{i.IPv4, i.IPv6} {
+		if addr, err := netip.ParseAddr(ip); err == nil {
+			b.ips[addr] = true
+		}
+	}
+}
+
+// fill gives an interface the MAC and IPv4 address that it lacks. One that names its
+// subnet, or has an address in it, stays there.
+func (b *addressBook) fill(port openPort) error {
+	if port.MACAddress == "" {
+		port.MACAddress = RandomMAC(port.r)
+		if err := b.replaceMAC(port.NetworkInterface); err != nil {
+			return err // Safety net: RandomMAC makes valid ones.
+		}
+	}
+	if port.IPv4 != "" || port.dataPort {
+		return nil
+	}
+	if !port.inSubnet {
+		return b.replaceIPv4(port.NetworkInterface)
+	}
+	s := b.subnets[port.SubnetID]
+	addr, ok := b.free(s, addressKey(port.NetworkInterface))
+	if !ok {
+		return fmt.Errorf("the subnet %q, %s, has no free IPv4 address left", port.SubnetID, s.network.CIDR)
+	}
+	port.set(addr, s.network)
+	return nil
+}
+
 // claim takes key, unless it is taken.
 func claim[K comparable](taken map[K]bool, key K) bool {
 	if taken[key] {
@@ -217,11 +287,7 @@ func (b *addressBook) replaceMAC(i *NetworkInterface) error {
 // replaceIPv4 gives i a free address in its subnet, or else in one added for
 // that subnet.
 func (b *addressBook) replaceIPv4(i *NetworkInterface) error {
-	// As DHCP servers do, so the addresses of a subnet are not in list order.
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(i.MACAddress))
-	key := mix64(h.Sum64())
-
+	key := addressKey(i)
 	drawn := b.subnets[i.SubnetID]
 	for _, s := range append([]*subnet{drawn}, drawn.more...) {
 		if addr, ok := b.free(s, key); ok {
@@ -236,6 +302,14 @@ func (b *addressBook) replaceIPv4(i *NetworkInterface) error {
 	addr, _ := b.free(added, key) // it is empty
 	i.set(addr, added.network)
 	return nil
+}
+
+// addressKey decides which free address i gets. It follows from the MAC address, as for
+// DHCP servers, so the addresses of a subnet are not in list order.
+func addressKey(i *NetworkInterface) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(i.MACAddress))
+	return mix64(h.Sum64())
 }
 
 // placeIPv6 moves the IPv6 address of i into the range of its subnet. The
@@ -310,21 +384,26 @@ func (b *addressBook) add(s *subnet) (*subnet, error) {
 		second, third := b.next>>8, b.next&255
 		n.CIDR = fmt.Sprintf("10.%d.%d.0/24", second, third)
 		prefix := netip.MustParsePrefix(n.CIDR)
-		overlaps := func(o *NetworkIdentity) bool { return b.subnets[o.ID].prefix.Overlaps(prefix) }
+		if n.IPv6CIDR != "" {
+			n.IPv6CIDR = fmt.Sprintf("fd00:10:%d:%d::/64", second, third) // as the default ones
+		}
+		ipv6, _ := netip.ParsePrefix(n.IPv6CIDR) // without one, nothing overlaps
+		overlaps := func(o *NetworkIdentity) bool {
+			return b.subnets[o.ID].prefix.Overlaps(prefix) || b.subnets[o.ID].ipv6.Overlaps(ipv6)
+		}
 		if slices.ContainsFunc(b.env.Networks, overlaps) {
 			continue
 		}
 		n.Gateway = fmt.Sprintf("10.%d.%d.1", second, third)
-		if n.IPv6CIDR != "" {
-			n.IPv6CIDR = fmt.Sprintf("fd00:10:%d:%d::/64", second, third) // as the default ones
-		}
 		break
 	}
 	if b.next > lastAddedSubnet {
 		return nil, errors.New("no room for another subnet, so configure fewer machines")
 	}
 
-	n.VLAN = b.vlans.next(s.network.VLAN)
+	if s.network.VLAN != 0 { // 0 is a network without VLANs
+		n.VLAN = b.vlans.next(s.network.VLAN)
+	}
 
 	added, err := newSubnet(&n)
 	if err != nil {

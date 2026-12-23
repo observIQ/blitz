@@ -88,6 +88,20 @@ func ToProto(env *datagen.Environment) (*environmentv1.Environment, error) {
 // an environment that one of checks refuses, so a caller can rely on all of those
 // succeeding.
 func FromProto(pb *environmentv1.Environment) (*datagen.Environment, error) {
+	env, err := PartFromProto(pb)
+	if err != nil {
+		return nil, err
+	}
+	if err := check(env); err != nil {
+		return nil, fmt.Errorf("decode environment: %w", err)
+	}
+	return env, nil
+}
+
+// PartFromProto is FromProto for a message with only a part of an environment. It
+// does not check whether the entries fit together, since what they refer to can be
+// missing.
+func PartFromProto(pb *environmentv1.Environment) (*datagen.Environment, error) {
 	if pb == nil {
 		return nil, errors.New("environment is nil")
 	}
@@ -98,9 +112,6 @@ func FromProto(pb *environmentv1.Environment) (*datagen.Environment, error) {
 	env := d.environment(pb)
 	if d.err != nil {
 		return nil, fmt.Errorf("decode environment: %w", d.err)
-	}
-	if err := check(env); err != nil {
-		return nil, fmt.Errorf("decode environment: %w", err)
 	}
 	return env, nil
 }

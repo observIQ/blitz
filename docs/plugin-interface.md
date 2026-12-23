@@ -15,9 +15,7 @@ A plugin that handles network flows also needs
 generated packages under `github.com/observiq/blitz/proto/blitz`. In this page,
 the *host* is Blitz.
 
-[plugins.md](plugins.md) describes how a user configures a plugin. Blitz loads
-plugins, drives their lifecycle and calls `Generate` and `Consume`, but not `Contribute`
-yet.
+[plugins.md](plugins.md) describes how a user configures a plugin.
 
 ## Capabilities
 
@@ -144,7 +142,7 @@ environment has its own `schema_version`, and a plugin that cannot read it fails
 | Step | Call | When |
 |------|------|------|
 | 1 | `Describe` | First, and again after a restart |
-| 2 | `Contribute` | While Blitz builds the environment, any number of times |
+| 2 | `Contribute` | While Blitz builds the environment, [each question twice](#contributing-to-the-environment) |
 | 3 | `Initialize` | Once, after the environment is complete |
 | 4 | `Start` | Once, after `Initialize` |
 | 5 | `Generate`, `Consume`, `OnEnvironmentChange` | While Blitz runs |
@@ -442,44 +440,164 @@ A DatagenProvider contributes to *surfaces*. A surface is a named part of how
 Blitz builds its simulated environment. Its name is a family, a dot, and a
 member:
 
-| Family | Member | The plugin returns |
-|--------|--------|--------------------|
-| `seed` | a key of `environment.seed_config`, such as `seed.users` | the seed |
-| `value` | a kind of value, such as `value.department` | the values Blitz draws from, with weights |
-| `naming` | a kind of name, such as `naming.hostname` | a name for each thing Blitz lists |
-| `environment` | a field of `Environment`, such as `environment.networks` | an `Environment` with only the granted fields, for users, machines and whole topologies |
-| `identity` | the full name of a message, such as `identity.acme.medical.v1.InfusionPump` | identities of a type `Environment` has no message for |
-| `profile` | a kind of behavior | named sets of settings |
+| Surface | The plugin returns | Modes |
+|---------|--------------------|-------|
+| `seed.` and a key of `environment.seed_config`, such as `seed.users`. `seed.shared` is the seed of every stage without one of its own, and changes no plugin's seed | the seed, 0 or more | override |
+| `value.first_name`, `value.surname`, `value.department`, `value.title` | the values that users get, with weights | both |
+| `naming.hostname` | a hostname for each machine that Blitz lists | override |
+| `environment.domain` | an `Environment` with only a `domain` | override |
+| `environment.` and `networks`, `users`, `groups`, `systems`, `storage_systems`, `network_systems`, `object_stores`, `backup_appliances`, `hci_nodes`, `mainframes` or `edge_gateways` | an `Environment` with only that list | both |
+| `identity.` and the full name of a message, such as `identity.acme.medical.v1.InfusionPump` | identities of a type that `Environment` has no message for | add |
 
-The families are part of this contract. The members of `seed`, `value`, `naming`
-and `profile` depend on what the environment generator of a Blitz version has.
+Later versions of Blitz can have more members. The family `profile`, for sets of
+behavior, is reserved: Blitz has no behavior profiles yet and refuses its surfaces.
+
+Blitz derives everything else in an `Environment` from these parts, so no plugin
+changes it: clocks and time servers, locations, certificates, accounts, access policies,
+relationships, hardware, change events, failures, traffic and the
+[partitions](coordination.md#partitions). They cover contributed machines like built-in
+ones.
 
 A claim is a surface with a mode:
 
-- **ADD** puts new entries next to the built-in ones, which all stay. Several
-  plugins can add to one surface. An entry that clashes with an existing one,
-  such as a second user with the same username, is a startup error.
-- **OVERRIDE** replaces what is built in. Only one plugin can override a surface,
-  and only when the user configured it. `priority` ranks the candidates.
+- **ADD** puts new entries next to the built-in ones, which all stay. Any number of
+  plugins can add to a surface, and the user does not have to allow it.
+- **OVERRIDE** replaces what is built in. Only one plugin can override a surface, and only
+  if its entry in the user's configuration [allows it](plugins.md#when-plugins-compete).
+  The `priority` in a claim is not used.
 
-A claim is an offer. The `grants` in a `ContributeRequest` say which claims Blitz
-uses, and the plugin contributes to those alone. An `environment.domain` or a
-`naming` or `seed` surface holds one answer, so it can only be overridden.
-An `identity` surface has nothing built in, so it can only be added to.
+A claim is an offer. The `grants` in a `ContributeRequest` say which claims Blitz uses, and
+the plugin answers for those alone. If a plugin claims both modes and may not
+override, it is asked to add. If it claims only to override and may not, Blitz does
+not start.
 
-What a contribution has to satisfy:
+**The order of the questions**
 
-- **The same request gives the same response.** Every request has the seed, the
-  time and the configuration. Values are fetched once, before generation starts,
-  so a contribution never costs a call per record.
-- **Names** come back in the order of `name_subjects`, one for each. An empty name
-  keeps the default. Blitz may ask for all names at once or one at a time, so
-  derive a name from the seed and the subject, and use `index` to make it unique.
-  A name that is used twice or is not valid is a startup error.
-- **Environment lists** must refer only to things that exist in `base` or in the
-  same response. Set `schema_version`, as in every `Environment`.
-- **Identities** of plugin types are passed on to every plugin in
-  `EnvironmentContext.extra_identities`, unopened.
+1. `seed` and `value`, before there is an environment.
+2. Overrides in the order of the table above. `base` has the parts before it and the
+   built-in version of the part itself. What Blitz generates afterwards builds on the new
+   part, so an overridden network has built-in machines in it.
+3. Additions, in the same order. `base` has all parts, with what was added before.
+4. `naming.hostname`, for the machines of all plugins as well. If the instances have
+   partitions and one of them lacks a machine, Blitz adds it and asks again for that one.
+5. `identity`. `base` has all machines with their final names, clocks and locations.
+
+Blitz then asks everything a second time, in the opposite order, and also reverses
+`name_subjects`. **If an answer differs, Blitz does not start.** The error shows the
+first difference. So derive each answer from its request, and not from one random number
+generator that runs on from question to question. Blitz does not know the type of an
+identity, so it compares the bytes of the `Any`. **Marshal the same identity the same way
+each time.** The SDKs do that. If you pack an `Any` without one, turn on the deterministic
+mode of your protobuf library, since many write the entries of a map in a random order. An
+`Any` inside the identity needs the same care. All this happens before
+generation starts, so a contribution never costs a call per record.
+
+In a [simulation of several instances](coordination.md), only plugins of the instance that
+builds the environment are asked. Those of the others get the finished environment.
+
+**What an answer has to satisfy**
+
+Anything that does not fit stops Blitz at startup with an error that names the plugin and
+the surface. Blitz never goes on with the built-in part instead.
+
+- **Only what was asked for** is in the answer. An `Environment` has the granted
+  field and `schema_version`, and nothing else.
+- **Seeds:** the sign of a negative one is dropped.
+- **Values:** a weight of 0 counts as 1. A built-in value has the weight 1. First names
+  and surnames become part of usernames, so they have up to 16 letters, hyphens and
+  apostrophes. A username that Blitz makes of them has up to 20 characters. If it would
+  get longer with the number that tells it from others, the end of the surname is left out
+  there, but not in the UPN and the mail address. A department has up to 64
+  characters, and none of `, = + < > # ; " \`.
+- **Names** come back in the order of `name_subjects`, one for each. An empty name keeps
+  the default. A name has up to 63 letters, digits and hyphens. No two machines can have
+  the same one, in upper or lower case, and `ntp-01` to `ntp-04` belong to the time
+  servers. Blitz changes everything that contains the name, such as the FQDN and the
+  certificate. Storage arrays have no hostname.
+- **Names that stay:** `index` makes a name unique. It is the machine's position, with
+  contributed machines behind the built-in ones, so an additional machine never changes
+  the index of another. The subjects of a call can be in any order, and need not be all of
+  them.
+- **Lists** refer only to what is in `base` or in the same answer. An override with an empty
+  list is an error.
+- **The domain** is there only when somebody has asked for one. The
+  [configuration](environment.md#domain) can do that, and so does a plugin that overrides
+  `environment.domain`. Without one, `base` has no `domain`, but always a `dns_suffix`
+  for the FQDNs. `type` is `windows`, also if you leave it out, or `samba`. A Windows
+  domain has a `ca`, and a Samba domain has none.
+- **Networks** have an `id`, a `name` and an IPv4 `cidr` of /29 or larger. The gateway, if
+  there is one, is an address in it. When a subnet is full, Blitz adds a /24 like it for
+  the machines that do not ask for a subnet, by its ID or with an IPv6 address in it. For
+  one that does, a full subnet is an error. The added ones are in 10.11.0.0 to
+  10.29.255.255, so stay out of that range.
+  No two networks overlap, neither in IPv4 nor in IPv6, and that includes the built-in
+  ones if you add to them. DNS servers are IP addresses, and a VLAN is 0 to 4094.
+- **Users** have a `username` and `display_name`, and in a domain a `upn`, `sid` and `dn`.
+  A `username` has up to 20 characters and a `department` up to 64, as in Active Directory.
+  A character that takes two units in UTF-16, such as an emoji, counts twice.
+  **Groups** are there only in a domain, and have a `name`, `sid`, `dn`, `scope` and
+  `type`. A membership can be in the user's `group_sids`, in the group's `member_sids` or
+  in both, and Blitz completes the other side. Users that override the built-in ones come
+  before the groups, so they name none.
+- **Machines** can leave out what Blitz can fill in: the FQDN, the domain, the OU, the S3
+  endpoint, the `system_ref` of services and applications, and in each interface the
+  subnet and the addresses. Hosts need a `host_id`, an operating system, a `role`, a
+  `tier` and an `arch` that Blitz knows. Appliances need what their messages describe.
+  Leave out `clock`, `location` and `hardware`, which Blitz always sets itself.
+- **What needs a domain** is an error without one that names `environment.domain_name`:
+  a group, a machine with the role `dc`, a domain, an OU or a certificate of a machine,
+  and the `upn`, `sid`, `dn` or `group_sids` of a user. A controller runs Windows in a
+  Windows domain, and one of [these Linux releases](environment.md#samba-domains) in a
+  Samba domain, where no machine that you contribute has a certificate.
+- **Numbers of machines** are not negative, and 0 stands for one you leave out, where
+  the machine can do without. A machine has up to 8192 cores, 256 TiB of memory, 1073741824
+  in `disk_gb` and 1 EB of storage capacity. Mind the unit in the name of the field.
+- **A hyperconverged cluster** is formed by the nodes with one `cluster_name`. Each needs
+  `max_cluster_nodes`, the largest cluster that its maker supports, from 1 to 128. It is
+  the same in all nodes of the cluster, and the cluster has no more nodes than that. The
+  software in `os` and the type of the `hypervisor` are the same too, but not their
+  versions. If Blitz [knows that type](environment-schema.md#types-of-hyperconverged-clusters),
+  such as Nutanix AOS on ESXi with 48 nodes, its limit holds as well. The nodes that Blitz
+  generates leave the field out, so set it if your answer has them from `base`.
+- **How many nodes a cluster can lose** and still serve its data is `max_failed_nodes`, from
+  0 to one less than it has, and the same in all of its nodes. A cluster of a type that
+  Blitz does not know needs it, and 0 is not the same as leaving it out. If it loses more,
+  all of its nodes are down. For a type that Blitz knows, leave it out to get the vendor's
+  default, or set what the administrator chose. Blitz refuses more than
+  [the vendor allows](environment-schema.md#types-of-hyperconverged-clusters) for that many
+  nodes. Leave it out of nodes that join a cluster of `base`, whose nodes do not have it.
+- **Interface names** exist once on a machine, and one without a name counts as
+  `management`. They become the IDs of hardware components, so they are not named like
+  another part, such as `disk-1`, `fan-1` or `fc-1`. The same holds for the IDs of storage
+  controllers. Drive slots, shelves, nodes and partitions have a name each as well.
+- **Hardware** follows from the `model` of an appliance. One with a model that Blitz does
+  not know has none, so no component of it fails, and the hardware metrics do not have
+  it. Hosts always have hardware.
+- **IP addresses** are inside a subnet of the environment, and are not its first or last
+  IPv4 address or the gateway. A machine that leaves out its IPv6 address has none. In a
+  subnet without an `ipv6_cidr`, a machine cannot have one.
+- **IP and MAC addresses** belong to one machine. One that another machine has is an error
+  that names both. If an override takes the address of a built-in machine, that machine
+  gets another one instead.
+- **IDs, hostnames, usernames, UPNs, SIDs, group names and CIDRs** exist once.
+  In a domain, Blitz gives some to accounts and groups of its own, so no user or group
+  has the RID 502, 515, 516, 517 or one from 100000 in the SID of the domain, or a SID
+  that starts with `S-1-5-80-`. No group is named `Domain Computers`,
+  `Domain Controllers` or `Cert Publishers`, which Blitz adds to the others with the
+  machines in them. No user is named `krbtgt`, ends in `$`, or is like `svc-iis-prod`:
+  `svc-`, then `iis`, `sp`, `node` or `java`, then `-prod`, `-stage`, `-test` or `-dev`.
+  Without a domain, only the names with `node` and `java` are taken.
+- **Applications and services** can be on a host twice, such as two versions of a
+  runtime. For everything that Blitz derives they count as one, and the first is it.
+- **Machines that the generators need** still have to be there after an override. The error
+  names the generator and the missing kind of machine. Blitz adds none to a list that a
+  plugin has replaced, not for a partition either. An instance that finds no machine for a
+  generator in its partition says so when it starts.
+
+**Identities of your own types** reach every plugin in
+`EnvironmentContext.extra_identities`, unopened. That includes plugins of other authors
+and of other instances. So do not put real secrets into them, or into anything else that
+you contribute.
 
 ## Errors
 

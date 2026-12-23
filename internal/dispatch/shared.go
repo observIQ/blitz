@@ -34,8 +34,9 @@ func NewCoordination(logger *zap.Logger, cfg config.Coordination, tel embed.Tele
 // configured provider. It takes the place of BuildEnvironment when Blitz is
 // coordinated, and the node must be running. launched is when this instance was launched.
 // The simulation starts then if this instance builds the environment, and the others
-// learn it from that. All of it is one span of the node, with the steps below it.
-func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.Load, cfg *config.Config, launched time.Time) (env *datagen.Environment, err error) {
+// learn it from that. contributor may be nil. It takes part when this instance builds the
+// environment. All of it is one span of the node, with the steps below it.
+func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.Load, cfg *config.Config, launched time.Time, contributor datagen.Contributor) (env *datagen.Environment, err error) {
 	node := load.Node()
 	ctx, span := node.StartSpan(ctx, "blitz.environment.share")
 	defer func() { coordination.EndSpan(span, err) }()
@@ -49,7 +50,7 @@ func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.L
 		Provider: coord.EnvironmentProvider,
 		Timeout:  coord.StartTimeout,
 		Build: func() (*datagen.Environment, error) {
-			built, err := buildShared(ctx, logger, cfg.Environment, gens, coord.Partitions...)
+			built, err := buildShared(ctx, logger, cfg.Environment, gens, contributor, coord.Partitions...)
 			if err != nil {
 				return nil, err
 			}
@@ -128,7 +129,7 @@ func describePartition(logger *zap.Logger, env *datagen.Environment, coord confi
 // partitions, each of them has all of these. A Windows domain controller is
 // among them only when this instance asks for a domain that has those. With an OS mix, only
 // what gens need has to be there.
-func buildShared(ctx context.Context, logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator, partitions ...string) (*datagen.Environment, error) {
+func buildShared(ctx context.Context, logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator, contributor datagen.Contributor, partitions ...string) (*datagen.Environment, error) {
 	placements, err := config.Placements(gens)
 	if err != nil {
 		return nil, err
@@ -138,33 +139,38 @@ func buildShared(ctx context.Context, logger *zap.Logger, envCfg config.Environm
 	if err != nil {
 		return nil, err // safety net: otherGenerators places only what fits together
 	}
-	vendors, hosts, otherHosts := RequiredAppliances(gens), RequiredHosts(gens, placements), RequiredHosts(others, otherPlacements)
+	// Only the needs of gens are certain, so only those have a name in it. A plugin that
+	// replaces the machines need not have one of every other kind. An instance that
+	// then lacks one says so.
+	needs := needsOf(gens, placements)
 	for _, v := range RequiredAppliances(others) {
-		if !slices.Contains(vendors, v) {
-			vendors = append(vendors, v)
+		if !slices.Contains(needs.Vendors, v) {
+			needs.Vendors = append(needs.Vendors, v)
 		}
 	}
-	domain, err := envCfg.RequestedDomain(hosts)
+	domain, err := envCfg.RequestedDomain(needs.Hosts)
 	if err != nil {
 		return nil, err // safety net: the configuration was validated
 	}
-	own := len(hosts)
-	for _, h := range otherHosts {
+	own := len(needs.Hosts)
+	for _, h := range RequiredHosts(others, otherPlacements) {
 		if domain != datagen.DomainWindows && h.NeedsController() {
 			continue // what another instance might run asks for no domain, nor for another type
 		}
-		if !slices.ContainsFunc(hosts, func(have datagen.HostRequirement) bool { return reflect.DeepEqual(have, h) }) {
-			hosts = append(hosts, h)
+		if !slices.ContainsFunc(needs.Hosts, func(have datagen.HostRequirement) bool { return reflect.DeepEqual(have, h) }) {
+			needs.Hosts = append(needs.Hosts, h)
 		}
 	}
 	// With an OS mix, the environment has only what the listed systems can give.
-	for i := range hosts[own:] {
-		hosts[own+i].Optional = true
+	for i := range needs.Hosts[own:] {
+		needs.Hosts[own+i].Optional = true
 	}
-	// So that a failure reaches what gens describe, on every instance that runs the same
+	needs.Routers = max(needs.Routers, 1)
+	needs.Partitions = partitions
+	// So that a failure reaches what they describe, on every instance that runs the same
 	// ones. Nobody knows here what the others run.
-	bind := func(env *datagen.Environment) error { return BindGenerators(env, gens) }
-	return envCfg.BuildFor(ctx, logger, vendors, hosts, max(RequiredRouters(gens), 1), bind, partitions...)
+	needs.Bind = func(env *datagen.Environment) error { return BindGenerators(env, gens) }
+	return envCfg.BuildWith(ctx, logger, needs, contributor)
 }
 
 // otherGenerators holds one generator for each distinct requirement that

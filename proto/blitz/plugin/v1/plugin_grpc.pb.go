@@ -50,7 +50,8 @@ type PluginServiceClient interface {
 	Describe(ctx context.Context, in *DescribeRequest, opts ...grpc.CallOption) (*DescribeResponse, error)
 	// Contribute returns the plugin's part of the simulated environment
 	// (DatagenProvider). The host calls it before Initialize, since the
-	// environment does not exist yet, and may call it several times.
+	// environment does not exist yet. It asks each question twice, the second time
+	// in another order, and refuses a plugin whose answers differ.
 	Contribute(ctx context.Context, in *ContributeRequest, opts ...grpc.CallOption) (*ContributeResponse, error)
 	// Initialize hands over the plugin's configuration, seed and first
 	// environment snapshot. It is called once in the life of the process.
@@ -186,7 +187,8 @@ type PluginServiceServer interface {
 	Describe(context.Context, *DescribeRequest) (*DescribeResponse, error)
 	// Contribute returns the plugin's part of the simulated environment
 	// (DatagenProvider). The host calls it before Initialize, since the
-	// environment does not exist yet, and may call it several times.
+	// environment does not exist yet. It asks each question twice, the second time
+	// in another order, and refuses a plugin whose answers differ.
 	Contribute(context.Context, *ContributeRequest) (*ContributeResponse, error)
 	// Initialize hands over the plugin's configuration, seed and first
 	// environment snapshot. It is called once in the life of the process.

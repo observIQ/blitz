@@ -29,16 +29,21 @@ func (e *SeedError) Unwrap() error { return e.Err }
 
 // TrySeeds returns what build makes from seeds. If seeds.Shared is negative, build gets a
 // random one instead. When it then returns a SeedError, it is called again with another
-// one, up to MaxSeedTries times or until ctx is done. No other seed changes.
+// one, up to MaxSeedTries times or until ctx is done. No other seed changes. The random
+// ones begin with first, for a seed that was drawn before and is in use elsewhere.
 //
 // Each call gets a copy of seeds. Build must keep nothing from a call that failed.
-func TrySeeds(ctx context.Context, logger *zap.Logger, seeds *SeedConfig, build func(*SeedConfig) (*Environment, error)) (*Environment, error) {
+func TrySeeds(ctx context.Context, logger *zap.Logger, seeds *SeedConfig, build func(*SeedConfig) (*Environment, error), first ...int64) (*Environment, error) {
 	random := seeds.Shared < 0
 	tried := map[int64]bool{}
 	for {
 		try := *seeds
 		if random {
-			try.Shared = randomSeed()
+			if n := len(tried); n < len(first) {
+				try.Shared = first[n]
+			} else {
+				try.Shared = randomSeed()
+			}
 			for tried[try.Shared] {
 				try.Shared = (try.Shared + 1) & math.MaxInt64
 			}

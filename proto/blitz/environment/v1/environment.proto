@@ -7,6 +7,7 @@ syntax = "proto3";
 
 package blitz.environment.v1;
 
+import "google/protobuf/any.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/observiq/blitz/proto/blitz/environment/v1;environmentv1";
@@ -107,6 +108,12 @@ message Environment {
   // What a reader needs to work out the same connections between the machines as
   // every other. Not set when the sender has the traffic turned off.
   Traffic traffic = 75;
+
+  // Identities of types that this schema has no message for, contributed by
+  // plugins. Every instance and every plugin that gets the environment can read
+  // them, so they hold no real secrets. A reader skips the types it does not
+  // know.
+  repeated google.protobuf.Any extra_identities = 80;
 }
 
 // Traffic is the origin of the connections between the machines. They follow from
@@ -1187,8 +1194,19 @@ message HciNode {
   string serial = 5;
   // Name of the cluster. The nodes with the same name form the cluster.
   string cluster_name = 8;
+  // The most nodes that the maker supports in one cluster, from 1 to 128, and the same in
+  // each node of the cluster. A plugin always sets it. Elsewhere it can be 0, which is not
+  // set, if the cluster is of a type that Blitz knows. It never raises the limit of such a
+  // type.
+  int64 max_cluster_nodes = 15;
+  // How many nodes the cluster can lose and still serve its data, from 0 to one less than it
+  // has. It is the same in each node of the cluster, or not set in any. A cluster of a type
+  // that Blitz does not know needs it. In one that Blitz knows it is the choice of the
+  // administrator, at most what the vendor allows for so many nodes. Not set is the
+  // vendor's default.
+  optional int64 max_failed_nodes = 16;
   // Cluster software. Its vendor and family, together with the type of the hypervisor,
-  // decide how many nodes the cluster can have. docs/environment-schema.md has the list.
+  // are the type of the cluster. docs/environment-schema.md lists those that Blitz knows.
   ApplianceOs os = 9;
   // Hypervisor release, one the cluster software supports.
   OsInfo hypervisor = 10;

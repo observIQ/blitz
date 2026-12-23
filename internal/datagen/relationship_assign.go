@@ -339,7 +339,7 @@ func (a *relationshipAssigner) programs(databaseServers, cacheServers []*store) 
 		if s == nil {
 			continue
 		}
-		for _, app := range s.Applications {
+		for _, app := range s.Programs() {
 			from := Endpoint{m.ID, app.Name}
 			if products := databaseClients[app.Name]; products != nil {
 				a.use(from, s.Tier, RequirementDatabase, EffectDown, poolOf(users{app.Name, s.Tier}, products, databaseServers))

@@ -4,13 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/observiq/blitz/internal/config"
-	environmentv1 "github.com/observiq/blitz/proto/blitz/environment/v1"
 	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -28,11 +25,15 @@ type Surface struct {
 	// Override is the plugin that replaces what is built in, or nil.
 	Override *Plugin
 	// Assigned reports that the datagen: key of the configuration chose Override.
-	// Otherwise it has the highest priority.
+	// Otherwise the priority: in its entry did.
 	Assigned bool
 	// Add are the plugins that add to the surface, in the order of the
 	// configuration. The plugin in Override is not among them.
 	Add []*Plugin
+	// PassedOver are the plugins that offer to override the surface and do not,
+	// because their entries do not allow it or another one comes first. Those that
+	// can also add are in Add as well.
+	PassedOver []*Plugin
 }
 
 // candidate is an entry of the configuration with the plugin's answer to Describe.
@@ -53,9 +54,12 @@ type bid struct {
 // resolve decides which plugin contributes to which surface. It never picks one of
 // several equal plugins: that is an error, like a declaration that is not valid.
 //
+// set holds the surfaces whose value the user has set in the configuration, with the
+// name of the setting.
+//
 // The error lists every problem. It depends on the configuration and on what the
 // plugins declare, and not on the order in which they answered or listed things.
-func resolve(candidates []candidate) ([]Surface, error) {
+func resolve(candidates []candidate, set map[string]string) ([]Surface, error) {
 	var errs []error
 	bids := map[string]*bid{}
 	on := func(surface string) *bid {
@@ -100,33 +104,65 @@ func resolve(candidates []candidate) ([]Surface, error) {
 		}
 	}
 
+	// permission returns the lines that make an entry allow more overrides, on top of
+	// those that it can have already.
+	permission := func(i int, more ...string) string {
+		list := slices.DeleteFunc(slices.Clone(candidates[i].config.Datagen), func(surface string) bool {
+			return !slices.Contains(on(surface).overrides, i)
+		})
+		return fmt.Sprintf("\n  - name: %s\n    datagen: [%s]",
+			candidates[i].config.Name, strings.Join(uniqueSorted(append(list, more...)), ", "))
+	}
+
 	var surfaces []Surface
+	var conflicts []error
+	refused := map[int][]string{} // surfaces that a candidate replaces without permission
 	for _, name := range slices.Sorted(maps.Keys(bids)) {
 		b := bids[name]
-		winner, err := pick(candidates, name, b)
+		winner, err := pick(candidates, b)
+		if key := set[name]; err == nil && winner >= 0 && key != "" {
+			err = fmt.Errorf("plugin %q overrides it, but %s is set as well. Remove one of the two", candidates[winner].config.Name, key)
+		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("surface %q: %w", name, err))
+			conflicts = append(conflicts, fmt.Errorf("surface %q: %w", name, err))
 			continue
+		}
+		if winner < 0 {
+			// Those that can add as well do that, which needs no permission.
+			if only := without(b.overrides, b.adds); len(only) == 1 {
+				refused[only[0]] = append(refused[only[0]], name)
+			} else if len(only) > 1 {
+				conflicts = append(conflicts, fmt.Errorf(
+					"surface %q: plugins %s %s replace it, which their entries do not allow. This allows it for one of them:%s",
+					name, quoted(names(candidates, only), ""), bothOrAll(only), permission(only[0], name)))
+			}
 		}
 		s := Surface{Name: name, Assigned: len(b.assigned) > 0}
 		if winner >= 0 {
 			s.Override = candidates[winner].plugin
 		}
-		for _, i := range b.adds {
-			if i != winner {
-				s.Add = append(s.Add, candidates[i].plugin)
-			}
+		for _, i := range without(b.adds, []int{winner}) {
+			s.Add = append(s.Add, candidates[i].plugin)
+		}
+		for _, i := range without(b.overrides, []int{winner}) {
+			s.PassedOver = append(s.PassedOver, candidates[i].plugin)
 		}
 		surfaces = append(surfaces, s)
 	}
-	if len(errs) > 0 {
+	for _, i := range slices.Sorted(maps.Keys(refused)) {
+		errs = append(errs, fmt.Errorf("plugins[%d] %q: it replaces %s, which its entry does not allow. This allows it:%s",
+			i, candidates[i].config.Name, quoted(refused[i], ""), permission(i, refused[i]...)))
+	}
+	if errs = append(errs, conflicts...); len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
 	return surfaces, nil
 }
 
-// pick returns the candidate that overrides a surface, or -1 when none wants to.
-func pick(candidates []candidate, surface string, b *bid) (int, error) {
+// pick returns the candidate that overrides a surface, or -1 when none may. A plugin
+// needs the user's permission for that: an assignment, or a priority in its entry. The
+// priority that it gives itself does not count, or it could replace things unasked.
+func pick(candidates []candidate, b *bid) (int, error) {
 	switch len(b.assigned) {
 	case 0:
 	case 1:
@@ -138,11 +174,14 @@ func pick(candidates []candidate, surface string, b *bid) (int, error) {
 	var best []int
 	var highest int32
 	for _, i := range b.overrides {
-		priority := candidates[i].priority(surface)
-		if len(best) == 0 || priority > highest {
-			best, highest = nil, priority
+		priority := candidates[i].config.Priority
+		if priority == nil {
+			continue
 		}
-		if priority == highest {
+		if len(best) == 0 || *priority > highest {
+			best, highest = nil, *priority
+		}
+		if *priority == highest {
 			best = append(best, i)
 		}
 	}
@@ -152,29 +191,21 @@ func pick(candidates []candidate, surface string, b *bid) (int, error) {
 	case 1:
 		return best[0], nil
 	}
-	all := "both"
-	if len(best) > 2 {
-		all = "all"
-	}
 	return -1, fmt.Errorf("plugins %s %s override it with priority %d. "+
 		"List the surface under datagen: of one of them, or give them different priorities",
-		quoted(names(candidates, best), ""), all, highest)
+		quoted(names(candidates, best), ""), bothOrAll(best), highest)
 }
 
-// priority returns the rank of the candidate's override of a surface. If the plugin
-// claims it twice, which is an error, the highest counts, so that the order of the
-// claims does not show in the other errors.
-func (c candidate) priority(surface string) int32 {
-	if c.config.Priority != nil {
-		return *c.config.Priority
+func bothOrAll(list []int) string {
+	if len(list) > 2 {
+		return "all"
 	}
-	highest := int32(math.MinInt32)
-	for _, claim := range c.desc.GetDatagenProvider().GetClaims() {
-		if claim.GetSurface() == surface && claim.GetMode() == modeOverride {
-			highest = max(highest, claim.GetPriority())
-		}
-	}
-	return highest
+	return "both"
+}
+
+// without returns the items of list that are not in other.
+func without(list, other []int) []int {
+	return slices.DeleteFunc(slices.Clone(list), func(i int) bool { return slices.Contains(other, i) })
 }
 
 // checkDescription returns the claims that are valid, and what is wrong with
@@ -255,11 +286,11 @@ func checkClaims(claims []*pluginv1.SurfaceClaim) (valid []*pluginv1.SurfaceClai
 	seen := map[key]bool{}
 	for _, claim := range claims {
 		surface, mode := claim.GetSurface(), claim.GetMode()
-		canAdd, canOverride := surfaceModes(surface)
+		canAdd, canOverride, problem := checkSurface(surface)
 		k := key{surface, mode}
 		switch {
-		case !canAdd && !canOverride:
-			problems = append(problems, fmt.Sprintf("Blitz has no surface %q", surface))
+		case problem != "":
+			problems = append(problems, problem)
 		case mode != modeAdd && mode != modeOverride:
 			problems = append(problems, fmt.Sprintf("surface %q: the mode is not set or not known (%d)", surface, mode))
 		case mode == modeAdd && !canAdd:
@@ -274,37 +305,6 @@ func checkClaims(claims []*pluginv1.SurfaceClaim) (valid []*pluginv1.SurfaceClai
 		}
 	}
 	return valid, uniqueSorted(problems)
-}
-
-var memberPattern = regexp.MustCompile(`^[a-z0-9_]+(\.[a-z0-9_]+)*$`)
-
-// surfaceModes says what a plugin can do with a surface. Blitz has no surface that
-// allows neither.
-func surfaceModes(surface string) (canAdd, canOverride bool) {
-	family, member, _ := strings.Cut(surface, ".")
-	switch family {
-	case "seed":
-		return false, slices.Contains(config.SeedKeys(), member)
-	case "environment":
-		field := (&environmentv1.Environment{}).ProtoReflect().Descriptor().Fields().ByName(protoreflect.Name(member))
-		// The numbers below 10 are about the message and not about the environment.
-		if field == nil || field.Number() < 10 {
-			return false, false
-		}
-		return field.IsList(), true
-	case "identity":
-		// A type of the environment has a surface of its own.
-		builtIn := strings.HasPrefix(member, "blitz.environment.")
-		return !builtIn && protoreflect.FullName(member).IsValid(), false
-	case "naming":
-		return false, memberPattern.MatchString(member)
-	case "value", "profile":
-		// The environment generator has no list of its values, names and profiles
-		// yet. Until it does, every member that is well formed is accepted.
-		ok := memberPattern.MatchString(member)
-		return ok, ok
-	}
-	return false, false
 }
 
 func names(candidates []candidate, indexes []int) []string {

@@ -545,7 +545,7 @@ func (p *failurePlanner) services() []failureCandidate {
 		if !ok || !inDatacenter(m) {
 			continue
 		}
-		for _, app := range s.Applications {
+		for _, app := range s.Programs() {
 			if !fails[app.Name] {
 				continue
 			}

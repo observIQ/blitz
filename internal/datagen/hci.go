@@ -3,6 +3,7 @@ package datagen
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,8 +18,15 @@ type HCINodeIdentity struct {
 	Model       string
 	Serial      string
 	ClusterName string
-	OS          *ApplianceOS // the cluster software
-	Hypervisor  OSInfo       // a release that OS supports
+	// MaxClusterNodes is the largest cluster that the maker supports, from 1 to 128. A
+	// plugin gives it to its nodes. It is 0 in those that Blitz generates.
+	MaxClusterNodes int
+	// MaxFailedNodes is how many nodes the cluster can lose and still serve its data. It is
+	// nil where the vendor's default holds, as in the nodes that Blitz generates. A cluster
+	// of a type that Blitz does not know has no default.
+	MaxFailedNodes *int
+	OS             *ApplianceOS // the cluster software
+	Hypervisor     OSInfo       // a release that OS supports
 
 	CPUCores int // of both processors
 	MemoryGB int
@@ -43,6 +51,9 @@ const MinHCICluster = 3
 // maxHCICluster is the most nodes with storage that it takes.
 const maxHCICluster = 32
 
+// maxClusterNodes is the most nodes of a cluster of any type.
+const maxClusterNodes = 128
+
 // hciClusterType is what decides how large a hyperconverged cluster can be: its software
 // and the hypervisor under it, without their versions.
 type hciClusterType struct {
@@ -58,9 +69,9 @@ type hciClusterRule struct {
 	beyond FailureEffect // what the other nodes suffer when it loses more
 }
 
-// hciLoss is how many nodes a cluster can lose, by default, if it has at least so many. A
-// smaller one than the first can lose none.
-type hciLoss struct{ nodes, lost int }
+// hciLoss is how many nodes a cluster can lose if it has at least so many: by default, and at
+// most if its administrator chooses so. A smaller one than the first can lose none.
+type hciLoss struct{ nodes, lost, most int }
 
 // hciClusterRules has the types that Blitz knows. The sources of their sizes:
 //   - HyperFlex: "Converged nodes: 3-32" for HX Data Platform 5.5,
@@ -91,22 +102,27 @@ type hciLoss struct{ nodes, lost int }
 //     the environment does not tell apart, so the lower one counts. With more failures
 //     "some vSAN objects will become inaccessible", and the others stay available,
 //     https://www.vmware.com/docs/vmw-vsan-faqs, which also has the two nodes.
+//
+// The administrator can choose fewer in each of them, and more here:
+//   - Nutanix: "2N/2D if the cluster has a minimum of five nodes only", in the first document.
+//   - vSAN: up to 3, with 2 * failures + 1 hosts,
+//     https://techdocs.broadcom.com/us/en/vmware-cis/vsan/vsan/8-0/vsan-administration/using-vsan-policies/about-vsan-policies.html and
+//     https://techdocs.broadcom.com/us/en/vmware-cis/vcf/vcf-9-0-and-later/9-0/vsan-deployment-administration-and-monitoring/vsan-planning-and-deployment/designing-and-sizing-a-virtual-san-cluster/design-considerations-for-a-virtual-san-cluster.html.
 var hciClusterRules = map[hciClusterType]hciClusterRule{
-	{VendorCisco, FamilyHXDP, OSESXi}:        {maxHCICluster, []hciLoss{{2, 1}, {5, 2}}, EffectDown},
-	{VendorNutanix, FamilyAOS, OSNutanixAHV}: {32, []hciLoss{{2, 1}}, EffectDown},
-	{VendorNutanix, FamilyAOS, OSESXi}:       {48, []hciLoss{{2, 1}}, EffectDown},
-	{VendorVMware, FamilyVSAN, OSESXi}:       {64, []hciLoss{{2, 1}}, EffectDegraded},
+	{VendorCisco, FamilyHXDP, OSESXi}:        {maxHCICluster, []hciLoss{{2, 1, 1}, {5, 2, 2}}, EffectDown},
+	{VendorNutanix, FamilyAOS, OSNutanixAHV}: {32, []hciLoss{{2, 1, 1}, {5, 1, 2}}, EffectDown},
+	{VendorNutanix, FamilyAOS, OSESXi}:       {48, []hciLoss{{2, 1, 1}, {5, 1, 2}}, EffectDown},
+	{VendorVMware, FamilyVSAN, OSESXi}:       {64, []hciLoss{{2, 1, 1}, {5, 1, 2}, {7, 1, 3}}, EffectDegraded},
 }
 
-// canLose returns how many of its nodes a cluster can lose.
-func (r hciClusterRule) canLose(nodes int) int {
-	lost := 0
+// canLose returns how many of its nodes a cluster can lose by default, and at most.
+func (r hciClusterRule) canLose(nodes int) (lost, most int) {
 	for _, l := range r.losses {
 		if nodes >= l.nodes {
-			lost = l.lost
+			lost, most = l.lost, l.most
 		}
 	}
-	return lost
+	return lost, most
 }
 
 func (t hciClusterType) String() string {
@@ -124,6 +140,11 @@ func knownClusterTypes() string {
 	return strings.Join(names, ", ")
 }
 
+// complete reports whether t says what the cluster runs.
+func (t hciClusterType) complete() bool {
+	return t.vendor != "" && t.software != "" && t.hypervisor != ""
+}
+
 func (h *HCINodeIdentity) clusterType() hciClusterType {
 	t := hciClusterType{hypervisor: h.Hypervisor.Type}
 	if h.OS != nil {
@@ -132,38 +153,99 @@ func (h *HCINodeIdentity) clusterType() hciClusterType {
 	return t
 }
 
-// checkClusters refuses a hyperconverged cluster of a type that Blitz does not know, one
-// with nodes of several types, and one with more nodes than its type can have. The
-// relationship graph relates each node to every other one, so without a limit a small
-// environment from another process could take all memory.
-func checkClusters(machines []Machine) error {
-	type cluster struct {
-		hciClusterType
-		nodes, most int
-	}
-	clusters := map[string]*cluster{}
+// checkClusters returns the hyperconverged clusters by name. It refuses one with nodes of
+// several types, one with more nodes than its type can have or than its nodes say, one that
+// says it can lose more nodes than it can, and one of a type that Blitz does not know whose
+// nodes do not say both. The relationship graph relates each node to every other one, so
+// without a limit a small environment from another process could take all memory.
+func checkClusters(machines []Machine) (map[string]*hciCluster, error) {
+	clusters := map[string]*hciCluster{}
 	for _, m := range machines {
 		h, ok := m.Identity.(*HCINodeIdentity)
 		if !ok || h.ClusterName == "" {
 			continue
 		}
-		t, c := h.clusterType(), clusters[h.ClusterName]
+		c := clusters[h.ClusterName]
 		if c == nil {
-			rule, known := hciClusterRules[t]
-			if !known {
-				return fmt.Errorf("the hyperconverged cluster %q has the type %q, and Blitz knows %s", h.ClusterName, t, knownClusterTypes())
-			}
-			c = &cluster{hciClusterType: t, most: rule.most}
+			c = &hciCluster{hciClusterType: h.clusterType(), failed: h.MaxFailedNodes}
 			clusters[h.ClusterName] = c
 		}
-		if t != c.hciClusterType {
-			return fmt.Errorf("the hyperconverged cluster %q has nodes of the types %q and %q", h.ClusterName, c.hciClusterType, t)
+		if err := c.add(h); err != nil {
+			return nil, fmt.Errorf("the hyperconverged cluster %q %w", h.ClusterName, err)
 		}
-		if c.nodes++; c.nodes > c.most {
-			return fmt.Errorf("the hyperconverged cluster %q has more than %d nodes, the most of a cluster of the type %q", h.ClusterName, c.most, t)
+		c.ids = append(c.ids, m.ID)
+	}
+	for _, name := range slices.Sorted(maps.Keys(clusters)) {
+		if err := clusters[name].finish(); err != nil {
+			return nil, fmt.Errorf("the hyperconverged cluster %q %w", name, err)
 		}
 	}
+	return clusters, nil
+}
+
+// hciCluster is what checkClusters knows of a cluster.
+type hciCluster struct {
+	hciClusterType
+	nodes  int
+	named  int  // the MaxClusterNodes of its nodes, 0 if none has it
+	failed *int // the MaxFailedNodes of its nodes
+
+	ids    []string // of its nodes
+	lost   int      // how many of them it can lose
+	beyond FailureEffect
+}
+
+func (c *hciCluster) add(h *HCINodeIdentity) error {
+	c.nodes++
+	t, named := h.clusterType(), h.MaxClusterNodes
+	rule, known := hciClusterRules[t]
+	switch {
+	case t != c.hciClusterType:
+		return fmt.Errorf("has nodes of the types %q and %q", c.hciClusterType, t)
+	case !known && !t.complete():
+		return fmt.Errorf("has the type %q, and Blitz knows %s", t, knownClusterTypes())
+	case !known && (named == 0 || h.MaxFailedNodes == nil):
+		return fmt.Errorf("has the type %q, and Blitz knows %s. Another type needs max_cluster_nodes and max_failed_nodes in each node", t, knownClusterTypes())
+	case named < 0 || named > maxClusterNodes:
+		return fmt.Errorf("has a node with the max_cluster_nodes %d, and that has to be from 1 to %d", named, maxClusterNodes)
+	case named != 0 && c.named != 0 && named != c.named:
+		return fmt.Errorf("has nodes with the max_cluster_nodes %d and %d", c.named, named)
+	case intOrNone(h.MaxFailedNodes) != intOrNone(c.failed):
+		return fmt.Errorf("has nodes with the max_failed_nodes %s and %s", intOrNone(c.failed), intOrNone(h.MaxFailedNodes))
+	}
+	c.named = cmp.Or(c.named, named)
+	switch {
+	case known && c.nodes > rule.most:
+		return fmt.Errorf("has more than %d nodes, the most of a cluster of the type %q", rule.most, t)
+	case c.named != 0 && c.nodes > c.named:
+		return fmt.Errorf("has more than %d nodes, its max_cluster_nodes", c.named)
+	}
 	return nil
+}
+
+// finish decides how many nodes c can lose, now that all of them are there. What a cluster of
+// an unknown type does when it loses more has no source either. Blitz takes it as down.
+func (c *hciCluster) finish() error {
+	most := c.nodes - 1
+	c.beyond = EffectDown
+	if rule, known := hciClusterRules[c.hciClusterType]; known {
+		c.lost, most = rule.canLose(c.nodes)
+		c.beyond = rule.beyond
+	}
+	if c.failed == nil {
+		return nil
+	}
+	if c.lost = *c.failed; c.lost < 0 || c.lost > most {
+		return fmt.Errorf("has the max_failed_nodes %d, and one of %d nodes of the type %q can lose 0 to %d", c.lost, c.nodes, c.hciClusterType, most)
+	}
+	return nil
+}
+
+func intOrNone(v *int) string {
+	if v == nil {
+		return "none"
+	}
+	return strconv.Itoa(*v)
 }
 
 // hciDrive is a data drive on offer, by its Cisco product ID.

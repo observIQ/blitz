@@ -10,7 +10,8 @@ keep stable. The comments in the `.proto` file describe each field. The
 - **Go**: import `github.com/observiq/blitz/proto/blitz/environment/v1`. The
   generated code is committed.
 - **Other languages**: generate from the `.proto` file. It imports only
-  `google/protobuf/timestamp.proto`, which protobuf toolchains include.
+  `google/protobuf/timestamp.proto` and `google/protobuf/any.proto`, which protobuf
+  toolchains include.
 
 Inside Blitz, `internal/envwire` converts to and from `datagen.Environment`:
 
@@ -115,10 +116,12 @@ a writer always sets it. A reader follows two rules:
   A reader that speaks for one instance calls `Environment.SpeakFor` with its
   name before it binds its generators. See
   [Partitions](coordination.md#partitions).
+- **`extra_identities` can hold any type.** [Plugins](plugin-interface.md#contributing-to-the-environment)
+  contribute them, and Blitz passes them on unread. Skip the types that you do not know.
 - **Vocabularies are open.** Values such as `role`, `arch` and `vendor` are
   strings, not enums, so a new operating system or vendor is not a schema
-  change. Expect values you do not know. Only the type of a hyperconverged cluster has
-  to be one that Blitz knows.
+  change. Expect values you do not know. Only a hyperconverged cluster of an unknown
+  type has to [name its limits](#types-of-hyperconverged-clusters).
 - **Empty and missing lists are the same.** Both read back as `nil` in Go. A
   message that is not set does differ from an empty one: a network device
   without `firewall` has no firewall.
@@ -168,12 +171,39 @@ administrator can choose, this is the default. A cluster of one node can lose no
   and two from six hosts on. The environment does not say which one a cluster has, so
   Blitz takes the lower one, which is also the default of the Original Storage Architecture.
 
-Blitz refuses to encode or decode an environment with a cluster of another type
-or of none, with nodes of different types in one cluster, or with more nodes than the
-type allows. That holds for a document written by hand as well as for one from Blitz.
+If the administrator chose another number, each node of the cluster has it as
+`max_failed_nodes`. It can be 0, or up to these:
+
+| Type | Two to four nodes | Five or six | Seven or more | Source |
+|------|-------------------|-------------|---------------|--------|
+| HyperFlex | 1 | 2 | 2 | As above |
+| Nutanix, with either hypervisor | 1 | 2 | 2 | [Creating a cluster](https://portal.nutanix.com/page/documents/details?targetId=Prism-Central-Guide-vpc_2024_3_1:mul-create-cluster-pc-t.html) |
+| vSAN | 1 | 2 | 3 | [Policies](https://techdocs.broadcom.com/us/en/vmware-cis/vsan/vsan/8-0/vsan-administration/using-vsan-policies/about-vsan-policies.html), [hosts for each](https://techdocs.broadcom.com/us/en/vmware-cis/vcf/vcf-9-0-and-later/9-0/vsan-deployment-administration-and-monitoring/vsan-planning-and-deployment/designing-and-sizing-a-virtual-san-cluster/design-considerations-for-a-virtual-san-cluster.html) |
+
+A cluster of another type, such as one from a [plugin](plugin-interface.md), says both
+itself. Each of its nodes has
+
+- `max_cluster_nodes`, from 1 to 128, which is how large it can be,
+- `max_failed_nodes`, from 0 to one less than it has, which is how many nodes it can lose.
+  With more lost, it is down.
+
+In a cluster of a type in the tables both can be missing. When `max_cluster_nodes` is there,
+the lower of the two limits counts, so it never raises one.
+
+Blitz refuses to encode or decode an environment with a cluster
+
+- without a type, or of a type that is not in the tables when a node lacks
+  `max_cluster_nodes` or `max_failed_nodes`,
+- with nodes of different types, or that disagree on `max_cluster_nodes`,
+- with `max_failed_nodes` in only some of its nodes, with different ones, or with one that
+  is negative or more than such a cluster can lose,
+- with more nodes than its limit.
+
+That holds for a document written by hand as well as for one from Blitz.
 
 To add a type, add it to `hciClusterRules` in `internal/datagen/hci.go` with its sources,
-and to these tables. A Blitz without it refuses environments that have such a cluster.
+and to these tables. A Blitz without it refuses environments that have such a cluster,
+unless its nodes have `max_cluster_nodes` and `max_failed_nodes`.
 
 ## Generators and their machines
 

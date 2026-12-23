@@ -89,7 +89,8 @@ Embedded hosts have no flags and set the keys through `LoadOpts.EnvOverrides`
 (e.g. `environment.seed_config.shared`).
 
 A [plugin](plugins.md#seeds) without a seed of its own gets one that is derived from
-the shared seed and the plugin's name.
+the shared seed and the plugin's name. Plugins can also
+[replace the seed of a stage, or parts of the environment](plugins.md#changing-the-simulated-environment).
 
 On startup, `Init()` logs all effective seeds for reproducibility:
 
@@ -113,6 +114,13 @@ depends on who chose the shared seed:
 Blitz never changes a seed that you set for a single type, such as `systems`. If that one
 is the cause, no shared seed helps.
 
+**Plugins** count too. When Blitz refuses what a [plugin](plugins.md#changing-the-simulated-environment)
+contributes to an environment, such as a machine with an address that is taken, that is a
+reason to try another seed. Blitz then asks the plugin again, about the new environment. The
+plugin's own seed stays, since it gets that one only once, when it starts. So its choices
+that follow from nothing but its seed are the same in every try. A call that fails, or an
+answer that is not one to the question, stops Blitz at once.
+
 An error that no seed can fix, such as too few addresses for the machines, stops Blitz at
 once. No seed is known to give an impossible environment with the default settings.
 
@@ -126,7 +134,7 @@ give another result.
    its field in the `Init` log line, named after the YAML key.
 2. In `internal/config/environment.go`, add a `*int64` field to
    `EnvironmentSeedConfig` with matching `yaml` and `mapstructure` tags, and copy
-   it in `Build`. The field alone creates the flag and environment variable.
+   it in `BuildWith`. The field alone creates the flag and environment variable.
 3. Generate the new identities from their own RNG, after the existing stages,
    so seeded output for the other types does not change.
 4. Add the flag and variable to the argument lists and expected configs in
@@ -756,10 +764,10 @@ well under a microsecond and `Affected` a few microseconds for most machines.
 `NewRelationshipGraph` fails when a relationship names a machine or software that
 is not there, or has a machine without a clock ask for the time over NTP. It also
 fails on a hyperconverged cluster that is larger than
-[its type](environment-schema.md#types-of-hyperconverged-clusters) allows or of a type
-that Blitz does not know. A
-generated or decoded environment always passes. It keeps a type it does not know,
-so a later build can add one.
+[its limit](environment-schema.md#types-of-hyperconverged-clusters), does not have one, or
+says that it can lose more nodes than it can.
+A generated or decoded environment always passes. It keeps a type of relationship that it
+does not know, so a later build can add one.
 
 To add a relationship, first check whether the environment already implies it. If
 so, derive it in `relationship_graph.go`. Otherwise draw it in

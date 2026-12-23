@@ -289,8 +289,9 @@ func newBay(datacenter, room int, spot [2]int) *rackBay {
 // rack puts one enclosure in a rack of the pool.
 func (p *placer) rack(r *rand.Rand, pool rackPool, group string, units int) PhysicalLocation {
 	if units < 1 || units > usableUnits {
-		// Safety net: hardware of unknown height is somewhere on the site.
-		// TestEveryModelHasAHeight keeps generated machines out of here.
+		// Hardware of unknown height is somewhere on the site. A plugin can have
+		// models that are not known here. TestEveryModelHasAHeight keeps the built-in
+		// ones out of here.
 		return PhysicalLocation{Site: p.site()}
 	}
 	full := func(b *rackBay) bool {
@@ -324,7 +325,7 @@ func (p *placer) cluster(id string, pool rackPool, units, count int) []PhysicalL
 			out[i] = s.add(id, units)
 			continue
 		}
-		// Safety net: a cluster too large for a bay, or of unknown hardware.
+		// A cluster too large for a bay, or of unknown hardware.
 		out[i] = p.rack(r, pool, id, units)
 	}
 	return out

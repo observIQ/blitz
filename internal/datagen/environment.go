@@ -1,6 +1,7 @@
 package datagen
 
 import (
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"math/rand"
@@ -63,6 +64,10 @@ type Environment struct {
 	Certificates    []*ServerCertificate
 	AccessRoles     []*AccessRole
 	AccessPolicies  []*AccessPolicy
+
+	// ExtraIdentities are of types that only plugins know. Blitz passes them on to all
+	// plugins and does not look inside.
+	ExtraIdentities []*ExtraIdentity
 
 	// Relationships are the ones that nothing else in the environment tells. Use
 	// NewRelationshipGraph, which adds the rest.
@@ -250,7 +255,16 @@ type EnvironmentOpts struct {
 	// RequiredRouters is how many routing (L3) devices of any vendor the
 	// configured generators describe, such as flow exporters; the environment
 	// holds at least that many.
-	RequiredRouters   int
+	RequiredRouters int
+	// HostsNeededBy and VendorsNeededBy say what each requirement is for, by its
+	// position. They are for the error when a Contributor replaces the machines and
+	// one is missing. A requirement without a name, or beyond their end, need not be met
+	// then, and neither do more than NeededRouters of RequiredRouters.
+	HostsNeededBy, VendorsNeededBy []string
+	NeededRouters                  int
+	// Contributor takes part in the build. Nil means nobody does.
+	Contributor Contributor
+
 	DomainAdminsCount int       // exact Domain Admins membership; 0 (or negative) = use the user-count-scaled default in the datagen package.
 	Now               time.Time // wall-clock anchor for time-dependent fields (such as the validity windows of the certificates and the times of the credentials and the change events). Zero value = time.Now() at GenerateEnvironment call; see Environment docstring for determinism implications.
 	// Partitions are the names of the Blitz instances that divide the
@@ -266,12 +280,13 @@ type EnvironmentOpts struct {
 	Traffic bool
 	// OSMix lists the operating systems of the machines, with the share of SystemCount
 	// that each has. The machines that RequiredHosts and the domain need are part of it, so
-	// there are never more than SystemCount. Empty means that the environment decides.
+	// there are never more than SystemCount. Those that a Contributor adds come on top. Empty means that the environment decides.
 	OSMix []OSShare
 	// mix is what OSMix comes to. GenerateEnvironment sets it.
 	mix *osMixPlan
 	// releases is what the machines may run. GenerateEnvironment sets it. Hyperconverged
-	// nodes have the release that their platform comes with.
+	// nodes have the release that their platform comes with, and the machines of a
+	// Contributor have their own.
 	releases osPolicy
 	// Bind, when set, binds the generators to their machines (see
 	// Environment.Bind). It runs once everything but Failures and Traffic is there,
@@ -350,7 +365,7 @@ type osRoleSpec struct {
 // builds a valid domain), but the propagation is kept as a regression guard for
 // when a stage gains a real failure mode.
 var (
-	genUsers   = GenerateUsers
+	genUsers   = generateUsers
 	genGroups  = GenerateGroups
 	genSystems = generateSystems
 )
@@ -375,45 +390,78 @@ var (
 // between the machines. Each stage uses a fresh RNG seeded
 // from its own field, so changing one seed only re-randomizes that slice of the
 // output.
+//
+// opts.Contributor can replace the domain, the networks, the users and the groups once they
+// are generated, and the machines once all of those have their addresses. Then it can add to
+// all of them, before the names are final. Everything else comes after that, so it covers
+// what the contributor has changed. Machines for opts.Partitions get their names from it too.
+//
 // The security identities, the relationships, the change events and the failures
 // also follow what the stages before them made, since they name its users,
 // machines and software.
 func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment, error) {
 	opts = defaultOpts(opts)
-	kind, err := opts.domainType()
+	if opts.DomainType != "" {
+		kind, err := ParseDomainType(string(opts.DomainType))
+		if err != nil {
+			return nil, err
+		}
+		opts.DomainType = kind
+	}
+
+	env := &Environment{DNSSuffix: opts.DomainName}
+	c := &contribution{by: opts.Contributor, env: env, opts: opts, seed: seeds.Shared, checked: map[Part]int{}, replaced: map[Part]bool{}}
+	values, err := contributeUserValues(opts.Contributor)
 	if err != nil {
 		return nil, err
 	}
-	opts.DomainType = kind
+
+	// Every stage makes the built-in part first, whether or not it is replaced, so no
+	// stage's RNG depends on a contributor.
+	if err := c.domain(GenerateDomainIdentity(seeds.ResolveSeed(IdentityDomains), opts.DomainName, opts.Now)); err != nil {
+		return nil, err
+	}
+
+	// Only now, since the controllers depend on the domain that there is in the end.
 	systemSeed := seeds.ResolveSeed(IdentitySystems)
 	if len(opts.OSMix) > 0 {
 		if opts.mix, err = newOSMixPlan(systemSeed, opts); err != nil {
+			var domain *mixDomainError
+			if errors.As(err, &domain) {
+				err = c.blame(PartDomain, err)
+			}
 			return nil, err
 		}
 	} else {
 		opts.releases = newOSPolicy(systemSeed)
 	}
 
-	// Generate the domain. Without a request it only serves the stages below, whose
-	// draws are then the same either way.
-	domainSeed := seeds.ResolveSeed(IdentityDomains)
-	domain := GenerateDomainIdentity(domainSeed, opts.DomainName, opts.Now)
-
-	// Generate networks — defaults + synthesized extras when NetworkCount > default catalog size.
-	networksSeed := seeds.ResolveSeed(IdentityNetworks)
-	networks := generateNetworksList(networksSeed, opts.NetworkCount)
-
-	// Generate users
-	userSeed := seeds.ResolveSeed(IdentityUsers)
-	users, err := genUsers(userSeed, opts.UserCount, domain)
-	if err != nil {
+	// Networks: defaults + synthesized extras when NetworkCount > default catalog size.
+	env.Networks = generateNetworksList(seeds.ResolveSeed(IdentityNetworks), opts.NetworkCount)
+	if err := c.override(PartNetworks); err != nil {
 		return nil, err
 	}
 
-	// Generate groups
-	groupSeed := seeds.ResolveSeed(IdentityGroups)
-	groups, err := genGroups(groupSeed, opts.GroupCount, opts.DomainAdminsCount, domain, users)
+	env.Users, err = genUsers(seeds.ResolveSeed(IdentityUsers), opts.UserCount, c.draws, values)
 	if err != nil {
+		return nil, err
+	}
+	if env.Domain == nil {
+		for _, u := range env.Users {
+			u.SID, u.UPN, u.DN = "", "", ""
+		}
+	}
+	if err := c.override(PartUsers); err != nil {
+		return nil, err
+	}
+
+	if env.Domain != nil {
+		env.Groups, err = genGroups(seeds.ResolveSeed(IdentityGroups), opts.GroupCount, opts.DomainAdminsCount, c.draws, env.Users)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := c.override(PartGroups); err != nil {
 		return nil, err
 	}
 
@@ -426,12 +474,11 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	if len(opts.Partitions) > 0 {
 		hosts, vendors, routers = nil, nil, 0 // addPartitions sees to them
 	}
-	var systems []*SystemIdentity
 	if opts.mix != nil {
-		b := newSystemBuilder(systemSeed, servicesSeed, applicationsSeed, kind, domain, networks, opts.releases, opts.Now, opts.Logger)
-		systems, err = b.mixed(opts.mix, hosts)
+		b := newSystemBuilder(systemSeed, servicesSeed, applicationsSeed, opts.DomainType, c.draws, env.Networks, opts.releases, opts.Now, opts.Logger)
+		env.Systems, err = b.mixed(opts.mix, hosts)
 	} else {
-		systems, err = genSystems(systemSeed, servicesSeed, applicationsSeed, opts.SystemCount, hosts, kind, domain, networks, opts.releases, opts.Now, opts.Logger)
+		env.Systems, err = genSystems(systemSeed, servicesSeed, applicationsSeed, opts.SystemCount, hosts, opts.DomainType, c.draws, env.Networks, opts.releases, opts.Now, opts.Logger)
 	}
 	if err != nil {
 		return nil, err
@@ -439,52 +486,35 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 
 	// Appliance identities: storage arrays and network hardware,
 	// each with its own seed and a management interface bound to a subnet.
-	storageSeed := seeds.ResolveSeed(IdentityStorageSystems)
-	storageSystems := generateStorageSystems(storageSeed, opts.StorageSystemCount, networks)
-
-	networkSystemSeed := seeds.ResolveSeed(IdentityNetworkSystems)
-	networkSystems := generateNetworkSystems(networkSystemSeed, opts.NetworkSystemCount, networks, vendors, routers)
-	for _, n := range networkSystems {
-		n.FQDN = fqdnFor(n.Hostname, domain.Name)
-	}
-
-	// The systems come from the domain with a certificate authority, whatever its type.
-	joined := *domain
-	joined.Type = kind
-	if kind == DomainSamba {
-		joined = sambaDomain(joined)
-	}
-	env := &Environment{
-		DNSSuffix:      opts.DomainName,
-		Domain:         &joined,
-		Networks:       networks,
-		Users:          users,
-		Groups:         groups,
-		Systems:        systems,
-		StorageSystems: storageSystems,
-		NetworkSystems: networkSystems,
-	}
-	if kind == "" {
-		env.Domain, env.Groups = nil, nil
-		for _, u := range users {
-			u.SID, u.UPN, u.DN, u.GroupSIDs = "", "", "", nil
-		}
+	env.StorageSystems = generateStorageSystems(seeds.ResolveSeed(IdentityStorageSystems), opts.StorageSystemCount, env.Networks)
+	env.NetworkSystems = generateNetworkSystems(seeds.ResolveSeed(IdentityNetworkSystems), opts.NetworkSystemCount, env.Networks, vendors, routers)
+	for _, n := range env.NetworkSystems {
+		n.FQDN = fqdnFor(n.Hostname, env.DNSSuffix)
 	}
 	addMachineTypes(env, seeds.ResolveSeed(IdentityMachineTypes), opts)
 	book, err := assignAddresses(env, opts)
 	if err != nil {
-		return nil, err
+		return nil, c.blame(PartNetworks, err)
 	}
+	for _, step := range []func() error{func() error { return c.overrideMachines(book) }, c.add, c.name} {
+		if err := step(); err != nil {
+			return nil, err
+		}
+	}
+
 	// Last, so they cover every machine.
 	assignClocks(env, seeds.ResolveSeed(IdentityTime))
 	p := newPlacer(seeds.ResolveSeed(IdentityPhysicalLocations))
 	p.place(env)
 	if len(opts.Partitions) > 0 {
-		if err := addPartitions(env, p, book, seeds, opts, domain); err != nil {
+		if err := addPartitions(env, p, book, seeds, opts, c); err != nil {
 			return nil, err
 		}
 	}
 	p.addSites(env)
+	if err := c.finish(); err != nil {
+		return nil, err
+	}
 	assignSecurity(env, seeds.ResolveSeed(IdentitySecurity), opts.Now)
 	assignRelationships(env, seeds.ResolveSeed(IdentityRelationships))
 	assignChangeEvents(env, seeds.ResolveSeed(IdentityChangeEvents), opts.Now, opts.Changes)
@@ -862,18 +892,7 @@ func generateSystems(systemSeed, servicesSeed, applicationsSeed int64, count int
 	}
 	for _, reqs := range [][]HostRequirement{unnamed, required} {
 		for i, req := range reqs {
-			need := 1
-			for _, prev := range reqs[:i] {
-				if prev.overlaps(req) {
-					need++
-				}
-			}
-			have := 0
-			for _, s := range systems {
-				if req.accepts(s) {
-					have++
-				}
-			}
+			have, need := hostCount(systems, reqs, i)
 			for ; have < need; have++ {
 				sys, err := b.buildFor(req, nil)
 				if err != nil {
@@ -885,6 +904,33 @@ func generateSystems(systemSeed, servicesSeed, applicationsSeed int64, count int
 	}
 
 	return systems, nil
+}
+
+// hostCount returns how many systems meet requirement number i, and how many have to so
+// that it gets one of its own.
+func hostCount(systems []*SystemIdentity, reqs []HostRequirement, i int) (have, need int) {
+	need = 1
+	for _, prev := range reqs[:i] {
+		if prev.overlaps(reqs[i]) {
+			need++
+		}
+	}
+	for _, s := range systems {
+		if reqs[i].accepts(s) {
+			have++
+		}
+	}
+	return have, need
+}
+
+// missingHost returns the first requirement that too few systems meet, or -1.
+func missingHost(systems []*SystemIdentity, reqs []HostRequirement) (i, have, need int) {
+	for i := range reqs {
+		if have, need := hostCount(systems, reqs, i); have < need {
+			return i, have, need
+		}
+	}
+	return -1, 0, 0
 }
 
 // specFor is the OS, role, and hostname pool of a host that meets req. When

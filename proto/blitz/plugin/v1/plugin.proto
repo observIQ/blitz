@@ -26,7 +26,8 @@ service PluginService {
 
   // Contribute returns the plugin's part of the simulated environment
   // (DatagenProvider). The host calls it before Initialize, since the
-  // environment does not exist yet, and may call it several times.
+  // environment does not exist yet. It asks each question twice, the second time
+  // in another order, and refuses a plugin whose answers differ.
   rpc Contribute(ContributeRequest) returns (ContributeResponse);
 
   // Initialize hands over the plugin's configuration, seed and first
@@ -74,7 +75,9 @@ message EnvironmentContext {
   // Starts at 1 and grows with every change.
   uint64 revision = 2;
   // Identities that DatagenProvider plugins contributed and that Environment
-  // has no message for. A plugin skips the types it does not know.
+  // has no message for. Every plugin gets all of them, so they hold no real
+  // secrets. A plugin skips the types it does not know. The field of the same
+  // name in environment is empty.
   repeated google.protobuf.Any extra_identities = 3;
   // Name of the Blitz instance that runs this plugin. Empty when the
   // environment is not shared between instances.
@@ -167,8 +170,8 @@ message SurfaceClaim {
   // Whether the plugin adds to the surface or overrides it. A plugin that can
   // do both makes two claims.
   ContributionMode mode = 2;
-  // Rank among plugins that override the same surface. The highest wins. The
-  // user can set another rank, or assign the surface to a plugin outright.
+  // Not used. Only the user's configuration ranks plugins, or one could replace
+  // a part of Blitz unasked.
   int32 priority = 3;
 }
 
@@ -203,9 +206,11 @@ message SurfaceGrant {
 message NameSubject {
   // The naming surface that asks, such as "naming.hostname".
   string surface = 1;
-  // Position among everything this surface names, from 0. The host may split
-  // the subjects over calls in any way, so a name follows from the seed and the
-  // subject, never from the call it arrived in.
+  // Position among everything this surface names, from 0. What is added to the
+  // environment later gets the positions behind the others, so they keep
+  // theirs. The host may split the subjects over calls in any way and order, so
+  // a name follows from the seed and the subject, never from the call it
+  // arrived in or from its place there.
   uint64 index = 2;
   // The name Blitz gives it otherwise.
   string default_name = 3;
@@ -224,6 +229,16 @@ message NameSubject {
     blitz.environment.v1.Group group = 14;
     // A subnet.
     blitz.environment.v1.Network network = 15;
+    // An object storage cluster.
+    blitz.environment.v1.ObjectStore object_store = 16;
+    // A backup appliance.
+    blitz.environment.v1.BackupAppliance backup_appliance = 17;
+    // A node of a hyperconverged cluster.
+    blitz.environment.v1.HciNode hci_node = 18;
+    // A mainframe.
+    blitz.environment.v1.Mainframe mainframe = 19;
+    // An edge gateway.
+    blitz.environment.v1.EdgeGateway edge_gateway = 20;
   }
 }
 
@@ -252,7 +267,8 @@ message ContributeResponse {
 message SeedContribution {
   // The granted surface, such as "seed.users".
   string surface = 1;
-  // The seed. Any value is valid, 0 and negative included.
+  // The seed. Any value is valid. The sign of a negative one is dropped by
+  // clearing its highest bit.
   int64 seed = 2;
 }
 

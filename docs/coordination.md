@@ -289,6 +289,11 @@ On a server with permissions, an instance publishes and subscribes to
   instance can join after the provider has gone, and a restarted provider takes
   the running environment back instead of building another. A new one is built
   only after all instances have stopped.
+- **Only the provider's [plugins](plugins.md#changing-the-simulated-environment)
+  contribute to it.** Those of other instances do not, and Blitz logs a warning there.
+  Neither do those of a restarted provider that takes the running environment back.
+  Every plugin gets the whole environment. Plugins also name the machines that Blitz adds
+  for [partitions](#partitions).
 - **It says when the machines booted**: when the instance that built it was launched. So
   every instance gives a machine the same uptime, also one that joins later or
   starts again, the provider included. A simulated reboot sets it back to zero for all

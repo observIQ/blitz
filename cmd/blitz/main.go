@@ -30,7 +30,6 @@ import (
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/dispatch"
 	"github.com/observiq/blitz/internal/envshare"
-	"github.com/observiq/blitz/internal/envwire"
 	"github.com/observiq/blitz/internal/logging"
 	"github.com/observiq/blitz/internal/plugins"
 	"github.com/observiq/blitz/internal/runtime"
@@ -50,7 +49,6 @@ import (
 	syslogout "github.com/observiq/blitz/output/syslog"
 	"github.com/observiq/blitz/output/tcp"
 	"github.com/observiq/blitz/output/udp"
-	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
 	"github.com/observiq/blitz/telemetry"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/spf13/cobra"
@@ -236,8 +234,12 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 
 	// Plugins start before there is an environment, because one can contribute to
 	// it. They stop last, because outputs can still have records for them.
+	var settled map[string]string
+	if buildsEnvironment(cfg) { // the settings of the others are not used
+		settled = cfg.Environment.Settled()
+	}
 	loaded, err := plugins.Launch(ctx, cfg.Plugins, plugins.Options{
-		Logger: logger, MeterProvider: tel.MeterProvider, SharedSeed: pluginSeed(cfg),
+		Logger: logger, MeterProvider: tel.MeterProvider, SharedSeed: pluginSeed(cfg), Settled: settled,
 		Restart: pluginRestarts, Clock: runClock,
 	})
 	if err != nil {
@@ -286,8 +288,13 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	if load != nil {
 		load.Clock = runClock
 	}
+	contributions := loaded.Contributor(ctx)
+	var contributor datagen.Contributor // stays nil without contributions
+	if contributions != nil {
+		contributor = contributions
+	}
 	if node == nil {
-		env, err = dispatch.BuildEnvironmentContext(ctx, logger, cfg.Environment, cfg.EffectiveGenerators())
+		env, err = dispatch.BuildEnvironmentWith(ctx, logger, cfg.Environment, cfg.EffectiveGenerators(), contributor)
 	} else {
 		defer stopCoordination(logger, node)
 		defer func() { failure = withReason(node, failure) }()
@@ -299,7 +306,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 				<-node.Done()
 				cancel()
 			}()
-			env, err = dispatch.SharedEnvironment(ctx, logger, load, cfg, launched)
+			env, err = dispatch.SharedEnvironment(ctx, logger, load, cfg, launched, contributor)
 		} else {
 			err = fmt.Errorf("join the simulation: %w", err)
 		}
@@ -314,6 +321,12 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	}
 	dispatch.SetLaunched(env, node != nil, launched)
 	outputs.SetLaunched(env.Booted())
+
+	if contributions != nil && !contributions.Used() {
+		logger.Warn("the simulated environment comes from another instance or an earlier run, so it does not have what this instance's plugins contribute to it. "+
+			"Every plugin still gets the whole environment",
+			zap.String("provider", cfg.Coordination.EnvironmentProvider))
+	}
 
 	conds, err := dispatch.ConditionsOf(logger, runClock, env)
 	if err != nil { // safety net: building the environment checks the same
@@ -532,14 +545,20 @@ func stopCoordination(logger *zap.Logger, node *coordination.Node) {
 	}
 }
 
+// buildsEnvironment reports whether the environment settings of this instance count.
+func buildsEnvironment(cfg *config.Config) bool {
+	c := cfg.Coordination
+	return !c.Enabled() || c.Instance == c.EnvironmentProvider
+}
+
 // pluginSeed returns the seed that plugins derive their own from. It is the one of
 // the environment, unless another instance builds that.
 func pluginSeed(cfg *config.Config) int64 {
-	if c := cfg.Coordination; !c.Enabled() || c.Instance == c.EnvironmentProvider {
-		return cfg.Environment.SeedConfig.ResolveShared()
+	if buildsEnvironment(cfg) {
+		return cfg.Environment.ResolveSharedSeed()
 	}
-	seeds := cfg.Environment.SeedConfig // A copy, since setting one there would look like a mistake.
-	return seeds.ResolveShared()
+	env := cfg.Environment // A copy, since the settings of this instance are not used.
+	return env.ResolveSharedSeed()
 }
 
 // runPlugins gives the plugins the finished environment and starts them.
@@ -547,11 +566,11 @@ func runPlugins(ctx context.Context, loaded *plugins.Set, env *datagen.Environme
 	if len(loaded.Plugins()) == 0 {
 		return nil
 	}
-	snapshot, err := envwire.ToProto(env)
+	snapshot, err := plugins.Context(env)
 	if err != nil {
 		return err // Safety net: the wire carries every environment that Build returns.
 	}
-	return loaded.Run(ctx, &pluginv1.EnvironmentContext{Environment: snapshot, Revision: 1})
+	return loaded.Run(ctx, snapshot)
 }
 
 // pluginError reports why plugins did not start. A request to stop in the

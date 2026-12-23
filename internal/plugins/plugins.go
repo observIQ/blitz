@@ -38,8 +38,12 @@ type Options struct {
 	// MeterProvider is where the plugin metrics go. Nil is the process global.
 	MeterProvider metric.MeterProvider
 	// SharedSeed is what the seed of a plugin without one of its own is derived
-	// from. See config.EnvironmentSeedConfig.ResolveShared.
+	// from. See config.EnvironmentConfig.ResolveSharedSeed.
 	SharedSeed int64
+	// Settled holds the surfaces that the user has set a value for elsewhere in the
+	// configuration, with the name of the setting. A plugin that overrides one is an
+	// error. See config.EnvironmentConfig.Settled.
+	Settled map[string]string
 	// Restart says what happens after a plugin fails. The zero value is the policy
 	// that docs/plugin-interface.md promises.
 	Restart pluginhost.RestartPolicy
@@ -61,6 +65,7 @@ type Plugin struct {
 // Set is the plugins of a run, in the order of the configuration.
 type Set struct {
 	host     *pluginhost.Host // nil without plugins
+	logger   *zap.Logger
 	plugins  []*Plugin
 	surfaces []Surface
 }
@@ -98,7 +103,7 @@ func Launch(ctx context.Context, entries []config.Plugin, opts Options) (*Set, e
 	if err != nil {
 		return nil, err // Safety net: only a broken meter provider gets here.
 	}
-	s := &Set{host: host, plugins: make([]*Plugin, len(entries))}
+	s := &Set{host: host, logger: opts.Logger, plugins: make([]*Plugin, len(entries))}
 	err = each(entries, func(i int) error {
 		launched, err := host.Launch(ctx, pluginhost.Spec{Path: paths[i], Args: entries[i].Args})
 		if err != nil {
@@ -122,7 +127,7 @@ func Launch(ctx context.Context, entries []config.Plugin, opts Options) (*Set, e
 			candidates[i].desc = p.Description()
 		}
 	}
-	surfaces, conflicts := resolve(candidates)
+	surfaces, conflicts := resolve(candidates, opts.Settled)
 	s.surfaces = surfaces
 	if err = errors.Join(err, conflicts); err != nil {
 		// Errors of this Stop would only hide why the launch failed.
@@ -135,10 +140,6 @@ func Launch(ctx context.Context, entries []config.Plugin, opts Options) (*Set, e
 			zap.String("plugin", p.Name()), zap.String("path", paths[i]),
 			zap.String("version", p.Description().GetVersion()), zap.Uint32("interface_version", p.InterfaceVersion),
 			zap.Int64("seed", p.Seed))
-		for _, capability := range notUsedYet(p.Description()) {
-			opts.Logger.Warn("this version of Blitz does not use a capability that the plugin has, so that part of the plugin does nothing",
-				zap.String("plugin", p.Name()), zap.String("capability", capability))
-		}
 	}
 	return s, nil
 }
@@ -237,21 +238,4 @@ func versions(list []uint32) string {
 		return "interface version " + text
 	}
 	return "interface versions " + text
-}
-
-// notUsedYet lists the capabilities of a plugin that nothing in Blitz uses. Take
-// one out here when Blitz begins to use it.
-func notUsedYet(desc *pluginv1.DescribeResponse) []string {
-	var names []string
-	for _, c := range []struct {
-		name     string
-		declared bool
-	}{
-		{"DatagenProvider", desc.GetDatagenProvider() != nil},
-	} {
-		if c.declared {
-			names = append(names, c.name)
-		}
-	}
-	return names
 }

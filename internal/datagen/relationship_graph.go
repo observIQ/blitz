@@ -80,6 +80,7 @@ var applicationServices = map[string]string{
 
 // graphBuilder collects the relationships of env.
 type graphBuilder struct {
+	clusters map[string]*hciCluster
 	env      *Environment
 	machines []Machine
 	order    map[string]int // by Machine.ID, the position in machines
@@ -93,17 +94,18 @@ type graphBuilder struct {
 
 // NewRelationshipGraph returns the RelationshipGraph of env. It fails when a
 // relationship names a machine or software that env does not have, or makes no
-// sense, when a hyperconverged cluster is larger than its type allows or of no known
-// type, and when a rack has more switches than any real one. Later changes to env do not
-// reach the graph.
+// sense, when checkClusters refuses a hyperconverged cluster, and when a rack has more
+// switches than any real one. Later changes to env do not reach the graph.
 func NewRelationshipGraph(env *Environment) (*RelationshipGraph, error) {
 	b := &graphBuilder{
 		env: env, machines: env.Machines(), order: map[string]int{}, systems: map[string]*SystemIdentity{}, software: softwareIndex{},
 		same: map[Endpoint]Endpoint{}, known: map[Relationship]bool{},
 	}
-	if err := checkClusters(b.machines); err != nil {
+	clusters, err := checkClusters(b.machines)
+	if err != nil {
 		return nil, err
 	}
+	b.clusters = clusters
 	if err := checkFanOut(b.machines); err != nil {
 		return nil, err
 	}
@@ -376,22 +378,14 @@ func (b *graphBuilder) deriveObjectStorage() {
 }
 
 // deriveClusters adds the bonds between the nodes of a hyperconverged cluster. How many of
-// them it can lose, and what happens after that, is in hciClusterRules. Cisco's list of the
-// ports between the nodes is not at hand, so these have none.
+// them it can lose, and what happens after that, is in hciClusterRules, or else in the nodes.
+// Cisco's list of the ports between the nodes is not at hand, so these have none.
 func (b *graphBuilder) deriveClusters() {
-	clusters := map[string][]string{}
-	rules := map[string]hciClusterRule{}
-	for _, m := range b.machines {
-		if h, ok := m.Identity.(*HCINodeIdentity); ok && h.ClusterName != "" {
-			clusters[h.ClusterName] = append(clusters[h.ClusterName], m.ID)
-			rules[h.ClusterName] = hciClusterRules[h.clusterType()]
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(clusters)) {
-		nodes, rule := clusters[name], rules[name]
-		needed := len(nodes) - 1 - rule.canLose(len(nodes))
-		for _, from := range nodes {
-			for _, to := range nodes {
+	for _, name := range slices.Sorted(maps.Keys(b.clusters)) {
+		c := b.clusters[name]
+		needed := len(c.ids) - 1 - c.lost
+		for _, from := range c.ids {
+			for _, to := range c.ids {
 				if from == to {
 					continue
 				}
@@ -401,7 +395,7 @@ func (b *graphBuilder) deriveClusters() {
 				}
 				b.addDerived(Relationship{
 					Type: DependsOn, From: Endpoint{MachineID: from}, To: Endpoint{MachineID: to},
-					Requirement: RequirementCluster, Needed: needed, Effect: rule.beyond,
+					Requirement: RequirementCluster, Needed: needed, Effect: c.beyond,
 				})
 			}
 		}

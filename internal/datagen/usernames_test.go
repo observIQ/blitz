@@ -36,9 +36,9 @@ func TestTitlePool(t *testing.T) {
 	}
 }
 
-// GenerateUserIdentity leaves out the RID, which most tests do not need.
+// GenerateUserIdentity draws from the built-in values, and leaves out the RID.
 func GenerateUserIdentity(r *rand.Rand, domain *DomainIdentity) (*UserIdentity, error) {
-	u, _, err := generateUserIdentity(r, domain)
+	u, _, err := generateUserIdentity(r, domain, builtInUserValues())
 	return u, err
 }
 
@@ -130,6 +130,11 @@ func TestGenerateUserIdentity(t *testing.T) {
 			t.Errorf("same seed should produce same username: %q vs %q", u1.Username, u2.Username)
 		}
 	})
+}
+
+// GenerateUsers draws from the built-in values.
+func GenerateUsers(seed int64, count int, domain *DomainIdentity) ([]*UserIdentity, error) {
+	return generateUsers(seed, count, domain, builtInUserValues())
 }
 
 func TestGenerateUsers(t *testing.T) {

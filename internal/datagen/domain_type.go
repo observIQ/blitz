@@ -1,6 +1,7 @@
 package datagen
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -59,22 +60,16 @@ var notEverywhere = map[string][]string{
 // other software on Exchange Server".
 var notBeside = map[string]string{appExchange: appSharePoint, appSharePoint: appExchange}
 
-// domainType checks that the options which need a domain have one, and returns its type.
-func (o *EnvironmentOpts) domainType() (DomainType, error) {
-	if o.DomainType == "" {
-		if slices.ContainsFunc(o.RequiredHosts, HostRequirement.NeedsController) {
-			return "", fmt.Errorf("a domain controller is required, but no domain is requested")
-		}
-		return "", nil
+// checkDomain checks that the domain has the controllers that are required, or that
+// nothing requires one when there is no domain.
+func (o *EnvironmentOpts) checkDomain() error {
+	switch {
+	case o.DomainType == "" && slices.ContainsFunc(o.RequiredHosts, HostRequirement.NeedsController):
+		return errors.New("a domain controller is required, but no domain is requested")
+	case o.DomainType == DomainSamba && slices.ContainsFunc(o.RequiredHosts, HostRequirement.NeedsWindowsController):
+		return errors.New("a windows domain controller is required, but the domain controllers run Samba on Linux")
 	}
-	kind, err := ParseDomainType(string(o.DomainType))
-	if err != nil {
-		return "", err
-	}
-	if kind == DomainSamba && slices.ContainsFunc(o.RequiredHosts, HostRequirement.NeedsWindowsController) {
-		return "", fmt.Errorf("a windows domain controller is required, but the domain controllers run Samba on Linux")
-	}
-	return kind, nil
+	return nil
 }
 
 // settle makes a machine that was drawn or added fit the domain of the environment, and its

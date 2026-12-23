@@ -238,6 +238,26 @@ type osMixPlan struct {
 	drawn []*osMixEntry
 }
 
+// mixNeed is what needs a machine of an OS mix.
+type mixNeed struct {
+	req HostRequirement
+	by  string // who needs it, for errors
+	set func(*osMixEntry)
+}
+
+const domainNeeds = "the domain"
+
+// mixDomainError is about the domain, so whoever chose that one can be to blame.
+type mixDomainError struct{ error }
+
+func (n mixNeed) fails(format string, args ...any) error {
+	err := fmt.Errorf(format, args...)
+	if n.by == domainNeeds {
+		return &mixDomainError{err}
+	}
+	return err
+}
+
 // newOSMixPlan sets a machine aside for the domain, and one for each required host and
 // instance. A machine without a listed system, or more of them than the mix has, is an
 // error unless the host is optional.
@@ -252,12 +272,7 @@ func newOSMixPlan(seed int64, opts *EnvironmentOpts) (*osMixPlan, error) {
 		plan.hosts[i] = make([]*osMixEntry, instances)
 	}
 
-	type need struct {
-		req HostRequirement
-		by  string // who needs it, for errors
-		set func(*osMixEntry)
-	}
-	var needs, optional []need
+	var needs, optional []mixNeed
 	hasController := false
 	for i, req := range opts.RequiredHosts {
 		if req.Optional {
@@ -265,11 +280,11 @@ func newOSMixPlan(seed int64, opts *EnvironmentOpts) (*osMixPlan, error) {
 		}
 		hasController = hasController || req.NeedsController()
 		for instance := range instances {
-			needs = append(needs, need{req, "a generator", func(e *osMixEntry) { plan.hosts[i][instance] = e }})
+			needs = append(needs, mixNeed{req, "a generator", func(e *osMixEntry) { plan.hosts[i][instance] = e }})
 		}
 	}
 	if opts.DomainType != "" && !hasController {
-		needs = slices.Insert(needs, 0, need{HostRequirement{Roles: []SystemRole{RoleDC}}, "the domain", func(e *osMixEntry) { plan.controller = e }})
+		needs = slices.Insert(needs, 0, mixNeed{HostRequirement{Roles: []SystemRole{RoleDC}}, domainNeeds, func(e *osMixEntry) { plan.controller = e }})
 		hasController = true
 	}
 	for i, req := range opts.RequiredHosts {
@@ -277,7 +292,7 @@ func newOSMixPlan(seed int64, opts *EnvironmentOpts) (*osMixPlan, error) {
 			continue
 		}
 		for instance := range instances {
-			optional = append(optional, need{req: req, set: func(e *osMixEntry) { plan.hosts[i][instance] = e }})
+			optional = append(optional, mixNeed{req: req, set: func(e *osMixEntry) { plan.hosts[i][instance] = e }})
 		}
 	}
 
@@ -293,7 +308,7 @@ func newOSMixPlan(seed int64, opts *EnvironmentOpts) (*osMixPlan, error) {
 	}
 	r := seededRNG(seed, "os mix")
 	taken := &matching[machine]{holder: map[machine]int{}}
-	var met []need
+	var met []mixNeed
 	for i, n := range slices.Concat(needs, optional) {
 		can := map[*osMixEntry]bool{}
 		for _, e := range entries {
@@ -307,13 +322,13 @@ func newOSMixPlan(seed int64, opts *EnvironmentOpts) (*osMixPlan, error) {
 			met = append(met, n)
 		case i >= len(needs): // optional
 		case len(fits) > 0:
-			return nil, fmt.Errorf("environment.os_mix has no machine left for %s, which %s needs: raise environment.counts.systems or the percent of its system", n.req.Describe(), n.by)
-		case n.by == "the domain" && opts.DomainType == DomainSamba:
-			return nil, fmt.Errorf("environment.os_mix lists no Linux release that can be the domain controller of a samba domain, see docs/environment.md for those that can")
-		case n.by == "the domain":
-			return nil, fmt.Errorf("environment.os_mix lists no windows_server, which the domain controller of a windows domain needs")
+			return nil, n.fails("environment.os_mix has no machine left for %s, which %s needs: raise environment.counts.systems or the percent of its system", n.req.Describe(), n.by)
+		case n.by == domainNeeds && opts.DomainType == DomainSamba:
+			return nil, n.fails("environment.os_mix lists no Linux release that can be the domain controller of a samba domain, see docs/environment.md for those that can")
+		case n.by == domainNeeds:
+			return nil, n.fails("environment.os_mix lists no windows_server, which the domain controller of a windows domain needs")
 		default:
-			return nil, fmt.Errorf("environment.os_mix lists no system for %s, which %s needs", n.req.Describe(), n.by)
+			return nil, n.fails("environment.os_mix lists no system for %s, which %s needs", n.req.Describe(), n.by)
 		}
 	}
 	free := map[*osMixEntry]int{}

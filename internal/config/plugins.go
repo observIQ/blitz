@@ -34,10 +34,10 @@ type Plugin struct {
 	// Rate is the time between requests for records, if the plugin makes any. Nil
 	// is one second, as for a generator.
 	Rate *time.Duration `yaml:"rate,omitempty"`
-	// Priority replaces the priority of every override the plugin claims, and is that of
-	// its translations.
+	// Priority allows the plugin every override that it claims, and ranks it among the
+	// others for those and for its translations.
 	Priority *int32 `yaml:"priority,omitempty"`
-	// Datagen lists the datagen surfaces this plugin overrides, whatever the
+	// Datagen lists the datagen surfaces that this plugin may override, whatever the
 	// priorities say.
 	Datagen []string `yaml:"datagen,omitempty"`
 	// Settings is the config: key, which belongs to the plugin.

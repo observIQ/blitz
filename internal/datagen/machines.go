@@ -103,7 +103,8 @@ type machineBuilder struct {
 	r      *rand.Rand
 	mgmt   *NetworkIdentity
 	domain string
-	names  map[string]int // devices so far per hostname prefix
+	names  map[string]int  // devices so far per hostname prefix
+	used   map[string]bool // hostnames that names does not count, or nil
 }
 
 // newMachineBuilder returns a builder for machines of a domain, with their
@@ -146,15 +147,19 @@ func addMachineTypes(env *Environment, seed int64, opts *EnvironmentOpts) {
 // and its FQDN. Each kind has its own role, so names never meet across kinds.
 func (b *machineBuilder) name(vendor ApplianceVendor, role string) (hostname, fqdn string) {
 	prefix := applianceVendorShort(vendor) + "-" + role
-	b.names[prefix]++
-	hostname = fmt.Sprintf("%s-%02d", prefix, b.names[prefix])
+	for hostname == "" || b.used[hostname] {
+		b.names[prefix]++
+		hostname = fmt.Sprintf("%s-%02d", prefix, b.names[prefix])
+	}
 	return hostname, fqdnFor(hostname, b.domain)
 }
 
 // taken counts a name that name returned to another builder, so that the next one
 // follows it.
 func (b *machineBuilder) taken(name string) {
-	b.names[name[:strings.LastIndex(name, "-")]]++
+	if at := strings.LastIndex(name, "-"); at >= 0 { // a Contributor may give any name
+		b.names[name[:at]]++
+	}
 }
 
 // os draws a release of family.

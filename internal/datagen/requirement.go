@@ -176,6 +176,21 @@ func (s *SystemIdentity) runs(application string) bool {
 	return slices.ContainsFunc(s.Applications, func(a *ApplicationIdentity) bool { return a.Name == application })
 }
 
+// Programs returns the applications of s, each name once. A host can have two versions
+// of a runtime, but relationships, accounts and failures go by the name. The first one
+// counts, as it does for the version that an upgrade starts from.
+func (s *SystemIdentity) Programs() []*ApplicationIdentity {
+	var out []*ApplicationIdentity
+	seen := map[string]bool{}
+	for _, a := range s.Applications {
+		if !seen[a.Name] {
+			seen[a.Name] = true
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 func (s *SystemIdentity) runsService(name string) bool {
 	return slices.ContainsFunc(s.Services, func(v *ServiceIdentity) bool { return v.Name == name })
 }

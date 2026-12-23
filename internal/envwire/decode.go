@@ -1,12 +1,14 @@
 package envwire
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"time"
 
 	"github.com/observiq/blitz/internal/datagen"
 	environmentv1 "github.com/observiq/blitz/proto/blitz/environment/v1"
+	"google.golang.org/protobuf/types/known/anypb"
 )
 
 type decoder struct {
@@ -15,6 +17,15 @@ type decoder struct {
 }
 
 func (d *decoder) int(name string, v int64) int { return intFrom[int](&d.converter, name, v) }
+
+// optionalInt tells an absent value from 0.
+func (d *decoder) optionalInt(name string, v *int64) *int {
+	if v == nil {
+		return nil
+	}
+	i := d.int(name, *v)
+	return &i
+}
 
 // user resolves a wire reference to one of the environment's users.
 func (d *decoder) user(name, username string) *datagen.UserIdentity {
@@ -66,7 +77,13 @@ func (d *decoder) environment(pb *environmentv1.Environment) *datagen.Environmen
 		Failures:     pointers(c, "failures", pb.GetFailures(), d.failure),
 		Partitions:   pointers(c, "partitions", pb.GetPartitions(), decodePartition),
 		Traffic:      optional(pb.GetTraffic(), d.traffic),
+
+		ExtraIdentities: pointers(c, "extra_identities", pb.GetExtraIdentities(), decodeExtraIdentity),
 	}
+}
+
+func decodeExtraIdentity(pb *anypb.Any) *datagen.ExtraIdentity {
+	return &datagen.ExtraIdentity{TypeURL: pb.GetTypeUrl(), Value: bytes.Clone(pb.GetValue())}
 }
 
 func (d *decoder) domain(pb *environmentv1.Domain) *datagen.DomainIdentity {
@@ -450,6 +467,8 @@ func (d *decoder) hciNode(pb *environmentv1.HciNode) *datagen.HCINodeIdentity {
 		Model:               pb.GetModel(),
 		Serial:              pb.GetSerial(),
 		ClusterName:         pb.GetClusterName(),
+		MaxClusterNodes:     d.int("hci_nodes.max_cluster_nodes", pb.GetMaxClusterNodes()),
+		MaxFailedNodes:      d.optionalInt("hci_nodes.max_failed_nodes", pb.MaxFailedNodes),
 		OS:                  optional(pb.GetOs(), decodeApplianceOS),
 		Hypervisor:          decodeOSInfo(pb.GetHypervisor()),
 		CPUCores:            d.int("hci_nodes.cpu_cores", pb.GetCpuCores()),

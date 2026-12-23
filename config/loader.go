@@ -249,7 +249,7 @@ func LoadModules(yamlBytes []byte, opts EmbedOpts) ([]embed.ProducerModule, erro
 		return nil, errors.New("EmbedOpts.Coordination is set, but the config does not turn coordination on")
 	case on:
 		// startTimeout bounds this, and so does stopping the node.
-		env, err = dispatch.SharedEnvironment(context.Background(), logger, load, cfg, launched)
+		env, err = dispatch.SharedEnvironment(context.Background(), logger, load, cfg, launched, nil)
 	default:
 		env, err = dispatch.BuildEnvironment(logger, cfg.Environment, gens)
 	}
