@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/observiq/blitz/internal/datagen"
 )
 
@@ -142,4 +144,45 @@ func TestFromIdentityExtrasApplied(t *testing.T) {
 	if rec["wel.role"] != "dc" {
 		t.Errorf("extras not applied: wel.role = %v, want dc", rec["wel.role"])
 	}
+}
+
+func TestFromMachine(t *testing.T) {
+	nic := &datagen.NetworkInterface{IPv4: "10.0.0.9", MACAddress: "02:00:00:00:00:09"}
+	applianceOS := &datagen.ApplianceOS{Family: "X-OS", Version: "1.2"}
+	appliance := func(name, vendor, model, osName string) map[string]any {
+		out := map[string]any{
+			"telemetry.source": "hardware", "host.name": name, "device.manufacturer": vendor, "device.model.name": model,
+			"host.ip": []string{"10.0.0.9"}, "host.mac": []string{"02:00:00:00:00:09"},
+		}
+		if osName != "" {
+			out["os.name"], out["os.version"] = osName, "1.2"
+		}
+		return out
+	}
+	server := &datagen.SystemIdentity{
+		Hostname: "web-01", HostID: "id", Arch: datagen.ArchAMD64,
+		Hardware: &datagen.Hardware{Vendor: "Dell", Model: "PowerEdge R660"},
+	}
+	for name, tc := range map[string]struct {
+		identity any
+		want     map[string]any
+	}{
+		"system": {server, map[string]any{
+			"telemetry.source": "hardware", "host.name": "web-01", "host.id": "id", "host.arch": "amd64",
+			"device.manufacturer": "Dell", "device.model.name": "PowerEdge R660",
+		}},
+		"system without hardware": {&datagen.SystemIdentity{Hostname: "vm"}, map[string]any{"telemetry.source": "hardware", "host.name": "vm"}},
+		"network":                 {&datagen.NetworkSystemIdentity{Hostname: "sw", Vendor: "Cisco", Model: "C", OS: applianceOS, ManagementInterface: nic}, appliance("sw", "Cisco", "C", "X-OS")},
+		"storage":                 {&datagen.StorageSystemIdentity{Serial: "S1", Vendor: "HPE", Model: "N", OS: applianceOS, ManagementInterface: nic}, appliance("S1", "HPE", "N", "X-OS")},
+		"object store":            {&datagen.ObjectStoreIdentity{Hostname: "o", Vendor: "IBM", Model: "N", OS: applianceOS, ManagementInterface: nic}, appliance("o", "IBM", "N", "X-OS")},
+		"backup":                  {&datagen.BackupApplianceIdentity{Hostname: "b", Vendor: "Q", Model: "N", OS: applianceOS, ManagementInterface: nic}, appliance("b", "Q", "N", "X-OS")},
+		"hci":                     {&datagen.HCINodeIdentity{Hostname: "h", Vendor: "Cisco", Model: "N", OS: applianceOS, ManagementInterface: nic}, appliance("h", "Cisco", "N", "X-OS")},
+		"mainframe":               {&datagen.MainframeIdentity{Hostname: "m", Vendor: "IBM", Model: "z16 A01", ManagementInterface: nic}, appliance("m", "IBM", "z16 A01", "")},
+		"edge":                    {&datagen.EdgeGatewayIdentity{Hostname: "e", Vendor: "Cisco", Model: "N", OS: applianceOS, ManagementInterface: nic}, appliance("e", "Cisco", "N", "X-OS")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tc.want, FromMachine(datagen.Machine{Identity: tc.identity}, "hardware").Record())
+		})
+	}
+	require.Equal(t, Default("hardware"), FromMachine(datagen.Machine{}, "hardware").Record())
 }

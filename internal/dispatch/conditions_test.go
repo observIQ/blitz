@@ -116,7 +116,9 @@ func hookedGenerators(t *testing.T) map[string]config.Generator {
 		"filegen replay":      file(config.FileModeReplay),
 		"hostmetrics":         {Type: config.GeneratorTypeHostMetrics, HostMetrics: config.HostMetricsGeneratorConfig{Rate: fast, Scrapers: []string{"load"}}},
 		"hostmetrics process": {Type: config.GeneratorTypeHostMetrics, HostMetrics: config.HostMetricsGeneratorConfig{Rate: fast, Scrapers: []string{"process"}}},
-		"traces":              {Type: config.GeneratorTypeTraces, Traces: config.TracesGeneratorConfig{Workers: 1, Rate: fast}},
+		// A gateway has no management controller that would go on without it.
+		"hardware": hardwareOn(datagen.KindEdgeGateway),
+		"traces":   {Type: config.GeneratorTypeTraces, Traces: config.TracesGeneratorConfig{Workers: 1, Rate: fast}},
 	}
 }
 
@@ -124,7 +126,9 @@ func hookedGenerators(t *testing.T) map[string]config.Generator {
 func endpointOf(t *testing.T, env *datagen.Environment, g config.Generator) datagen.Endpoint {
 	t.Helper()
 	var identity any
-	if describesDevice(g) {
+	if m, ok := hardwareMachine(env, g, 0); ok && g.Type == config.GeneratorTypeHardware {
+		identity = m.Identity
+	} else if describesDevice(g) {
 		identity = deviceFor(env, g, 0)
 	} else {
 		identity = hostIdentity(env, g, 0)

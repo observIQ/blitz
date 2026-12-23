@@ -51,7 +51,13 @@ func TestMachinePlacementValidation(t *testing.T) {
 		"palo alto": {yaml: `
   - {type: palo-alto, machine: m1}`,
 			err: `generators[0] (palo-alto) cannot be placed on machine "m1": it does not describe a host`},
-		"flow":   {yaml: "\n  - {type: flow, machine: m1}", err: `generators[0] (flow) cannot be placed`},
+		"flow": {yaml: "\n  - {type: flow, machine: m1}", err: `generators[0] (flow) cannot be placed`},
+		"hardware beside its host": {yaml: `
+  - {type: postgres, machine: m1}
+  - {type: hardware, machine: m1}`},
+		"hardware of an appliance": {yaml: `
+  - {type: hardware, machine: m1, hardware: {kind: mainframe}}`,
+			err: `generators[0] (hardware) cannot be placed on machine "m1": it does not describe a host`},
 		"nop":    {yaml: "\n  - {type: nop, machine: m1}", err: `generators[0] (nop) cannot be placed`},
 		"winevt": {yaml: "\n  - {type: winevt, machine: m1}", err: `generators[0] (winevt) cannot be placed`},
 		"f5 without an nginx product": {yaml: `
@@ -128,7 +134,7 @@ var allGeneratorTypes = []GeneratorType{
 	GeneratorTypeNop, GeneratorTypeJSON, GeneratorTypeWinevt, GeneratorTypePaloAlto, GeneratorTypeApache,
 	GeneratorTypeApacheCombined, GeneratorTypeApacheError, GeneratorTypeNginx, GeneratorTypePostgres,
 	GeneratorTypeKubernetes, GeneratorTypeFile, GeneratorTypeOkta, GeneratorTypeHostMetrics, GeneratorTypeTraces,
-	GeneratorTypeWel, GeneratorTypeFIX, GeneratorTypeFlow, GeneratorTypeF5,
+	GeneratorTypeWel, GeneratorTypeFIX, GeneratorTypeFlow, GeneratorTypeF5, GeneratorTypeHardware,
 }
 
 // TestGeneratorLoad pins that every generator reports its own workers and
@@ -144,12 +150,13 @@ func TestGeneratorLoad(t *testing.T) {
 		Okta: OktaGeneratorConfig{Workers: w, Rate: r}, HostMetrics: HostMetricsGeneratorConfig{Workers: w, Rate: r},
 		Traces: TracesGeneratorConfig{Workers: w, Rate: r}, Wel: WelGeneratorConfig{Workers: w, Rate: r},
 		FIX: FIXGeneratorConfig{Workers: w, Rate: r}, Flow: FlowGeneratorConfig{Workers: w, Rate: r}, F5: F5GeneratorConfig{Workers: w, Rate: r},
+		Hardware: HardwareGeneratorConfig{Rate: r},
 	}
 	for _, typ := range allGeneratorTypes {
 		g.Type = typ
 		wantWorkers, wantRate := w, r
 		switch typ {
-		case GeneratorTypeHostMetrics:
+		case GeneratorTypeHostMetrics, GeneratorTypeHardware:
 			wantWorkers = 1
 		case GeneratorTypeNop:
 			wantWorkers, wantRate = 0, 0

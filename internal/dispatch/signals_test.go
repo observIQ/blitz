@@ -23,6 +23,7 @@ func TestSignalsFor(t *testing.T) {
 		{config.GeneratorTypeFIX, []telemetry.Type{telemetry.Logs}},
 		{config.GeneratorTypeWinevt, []telemetry.Type{telemetry.Logs}},
 		{config.GeneratorTypeHostMetrics, []telemetry.Type{telemetry.Metrics}},
+		{config.GeneratorTypeHardware, []telemetry.Type{telemetry.Metrics}},
 		{config.GeneratorTypeTraces, []telemetry.Type{telemetry.Traces}},
 		{config.GeneratorTypeFlow, []telemetry.Type{telemetry.Flows}},
 		{config.GeneratorTypeNop, nil},

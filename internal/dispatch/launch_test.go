@@ -134,6 +134,43 @@ func generatorsBehind(t *testing.T, by time.Duration) bool {
 	return early > 0
 }
 
+// A hardware generator beside others counts from the same launch, also when the clock is
+// not there yet.
+func TestHardwareCountsFromTheLaunch(t *testing.T) {
+	g := config.Generator{Type: config.GeneratorTypeHardware, Hardware: config.HardwareGeneratorConfig{Rate: time.Millisecond}}
+	for name, since := range map[string]time.Duration{"launched": time.Hour, "a clock that is behind": -time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			env := seededEnv(t, 1, 10, []config.Generator{g})
+			m, ok := hardwareMachine(env, g, 0)
+			require.True(t, ok)
+			for _, h := range m.Hardware() {
+				h.ManagementController = ""
+			}
+			env.Start = time.Now().Add(-since).Round(0)
+			SetLaunched(env, true, time.Now())
+			require.Equal(t, since > 0, env.Booted().Equal(env.Start))
+			cons := metricCollector{make(chan []embed.MetricPoint)}
+			mod, err := ForEmbed(zap.NewNop(), g, EmbedConsumers{MetricConsumer: cons}, nil, env, embed.TelemetrySettings{})
+			require.NoError(t, err)
+			require.NoError(t, mod.Start(context.Background()))
+			t.Cleanup(func() { require.NoError(t, mod.Stop(context.Background())) })
+			counted, last := 0, 0.0
+			for range 5 {
+				for _, p := range <-cons.batches {
+					if p.Name == "hw.host.energy" {
+						counted++
+						require.True(t, env.Booted().Equal(p.Metadata.StartTime))
+						require.False(t, p.Metadata.Timestamp.Before(p.Metadata.StartTime))
+						require.GreaterOrEqual(t, *p.DoubleValue, last)
+						last = *p.DoubleValue
+					}
+				}
+			}
+			require.Equal(t, 5, counted)
+		})
+	}
+}
+
 type flowCollector chan embed.FlowRecord
 
 func (c flowCollector) ConsumeFlows(_ context.Context, flows []embed.FlowRecord) error {

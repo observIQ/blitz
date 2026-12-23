@@ -80,6 +80,8 @@ func getTestOverrideFlagsArgs() []string {
 		"--generator-hostmetrics-hostname", "test-host",
 		"--generator-hostmetrics-scrapers", "cpu,memory",
 		"--generator-hostmetrics-seed", "0",
+		"--generator-hardware-rate", "6s",
+		"--generator-hardware-kind", "mainframe",
 		"--generator-traces-workers", "2",
 		"--generator-traces-rate", "500ms",
 		"--generator-traces-seed=-11",
@@ -290,6 +292,8 @@ func getTestOverrideEnvs() map[string]string {
 		"BLITZ_GENERATOR_HOSTMETRICS_HOSTNAME":                   "env-host",
 		"BLITZ_GENERATOR_HOSTMETRICS_SCRAPERS":                   "disk,network",
 		"BLITZ_GENERATOR_HOSTMETRICS_SEED":                       "0",
+		"BLITZ_GENERATOR_HARDWARE_RATE":                          "7s",
+		"BLITZ_GENERATOR_HARDWARE_KIND":                          "hci_node",
 		"BLITZ_GENERATOR_TRACES_WORKERS":                         "5",
 		"BLITZ_GENERATOR_TRACES_RATE":                            "2s",
 		"BLITZ_GENERATOR_TRACES_SEED":                            "-13",
@@ -520,6 +524,7 @@ func TestOverrideDefaults(t *testing.T) {
 				Workers: 1,
 				Rate:    1 * time.Second,
 			},
+			Hardware: HardwareGeneratorConfig{Rate: 1 * time.Second, Kind: "system"},
 			HostMetrics: HostMetricsGeneratorConfig{
 				Rate:     1 * time.Second,
 				OS:       "linux",
@@ -769,6 +774,7 @@ func TestOverrideFlags(t *testing.T) {
 				Workers: 22,
 				Rate:    40 * time.Millisecond,
 			},
+			Hardware: HardwareGeneratorConfig{Rate: 6 * time.Second, Kind: "mainframe"},
 			HostMetrics: HostMetricsGeneratorConfig{
 				Workers:  3,
 				Rate:     5 * time.Second,
@@ -1079,6 +1085,7 @@ func TestOverrideEnvs(t *testing.T) {
 				Workers: 23,
 				Rate:    35 * time.Millisecond,
 			},
+			Hardware: HardwareGeneratorConfig{Rate: 7 * time.Second, Kind: "hci_node"},
 			HostMetrics: HostMetricsGeneratorConfig{
 				Workers:  4,
 				Rate:     10 * time.Second,
