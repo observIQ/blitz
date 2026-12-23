@@ -1,0 +1,147 @@
+package dispatch
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/observiq/blitz/embed"
+	"github.com/observiq/blitz/internal/condition"
+	"github.com/observiq/blitz/internal/config"
+	"github.com/observiq/blitz/internal/datagen"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+)
+
+// What the environment says goes for every instance, also for one that joins after a
+// failure.
+func TestSetLaunchedKeepsTheStart(t *testing.T) {
+	before := EffectsOf
+	t.Cleanup(func() { EffectsOf = before })
+	start := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	for _, failure := range []time.Time{start.Add(-time.Minute), start.Add(time.Minute)} {
+		EffectsOf = func(*datagen.Environment) []condition.Effect {
+			return []condition.Effect{{From: failure, Until: failure.Add(time.Second), Absent: true}}
+		}
+		env := &datagen.Environment{Start: start}
+		SetLaunched(env, true, start.Add(time.Hour))
+		require.Equal(t, start, env.Launched())
+	}
+}
+
+func TestSetLaunched(t *testing.T) {
+	launched := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	began := launched.Add(-time.Hour) // the simulation, which this instance joins
+	restart := func(from time.Time) condition.Effect {
+		return condition.Effect{From: from, Until: from.Add(time.Minute), Absent: true}
+	}
+	for name, tc := range map[string]struct {
+		shared  bool
+		effects []condition.Effect
+		want    time.Time
+	}{
+		"alone":                          {false, []condition.Effect{restart(launched.Add(-time.Hour))}, launched},
+		"shared":                         {true, nil, launched},
+		"shared, joined after a failure": {true, []condition.Effect{{}, restart(launched.Add(-time.Minute)), restart(launched.Add(-time.Hour)), restart(launched.Add(time.Hour))}, began},
+		"shared, before any failure":     {true, []condition.Effect{restart(launched.Add(time.Hour))}, launched},
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := EffectsOf
+			t.Cleanup(func() { EffectsOf = before })
+			EffectsOf = func(*datagen.Environment) []condition.Effect { return tc.effects }
+			env := &datagen.Environment{}
+			SetLaunched(env, tc.shared, launched)
+			require.Equal(t, tc.want, env.Launched())
+		})
+	}
+}
+
+// Every generator counts from the launch in the environment.
+func TestGeneratorsCountFromTheLaunch(t *testing.T) {
+	host := config.Generator{Type: config.GeneratorTypeHostMetrics, HostMetrics: config.HostMetricsGeneratorConfig{Rate: time.Millisecond, OS: "linux", Scrapers: []string{"process"}, Seed: 1}}
+	flow := config.Generator{Type: config.GeneratorTypeFlow, Flow: config.FlowGeneratorConfig{Workers: 1, Rate: time.Millisecond, Seed: 1}}
+	env := hookEnv(t, host, flow)
+	launched := time.Now().Add(-2 * time.Second).Round(0)
+	SetLaunched(env, false, launched)
+	points, flows := make(chan []embed.MetricPoint, 1), make(chan embed.FlowRecord, 100)
+	for _, g := range []config.Generator{host, flow} {
+		mod, err := ForEmbed(zap.NewNop(), g, EmbedConsumers{MetricConsumer: metricCollector{points}, FlowConsumer: flowCollector(flows)}, nil, env, embed.TelemetrySettings{})
+		require.NoError(t, err)
+		require.NoError(t, mod.Start(context.Background()))
+		t.Cleanup(func() { require.NoError(t, mod.Stop(context.Background())) })
+	}
+	first := time.Now()
+	for _, p := range <-points {
+		if p.Name == "process.cpu.time" && p.Metadata.StartTime.Before(first) {
+			first = p.Metadata.StartTime
+		}
+	}
+	require.True(t, launched.Equal(first), "the first process starts with the machine")
+	for range 100 {
+		require.False(t, (<-flows).StartTime.Before(launched))
+	}
+}
+
+// Until the clock of an instance reaches the start of the simulation, all its generators
+// show the same: a machine that has booted when the instance joined. It does not boot again
+// when the clock gets there.
+func TestGeneratorsWithAClockThatIsBehind(t *testing.T) {
+	// How long the first metrics take depends on the computer.
+	for by := 200 * time.Millisecond; !generatorsBehind(t, by); by *= 4 {
+		require.Less(t, by, 10*time.Second, "no metrics came before the start")
+	}
+}
+
+// generatorsBehind runs generators with a clock that is behind until it has caught up. It
+// returns false when that was before the first metrics, so that they show nothing.
+func generatorsBehind(t *testing.T, by time.Duration) bool {
+	t.Helper()
+	host := config.Generator{Type: config.GeneratorTypeHostMetrics, HostMetrics: config.HostMetricsGeneratorConfig{Rate: time.Millisecond, OS: "linux", Scrapers: []string{"process", "cpu"}, Seed: 1}}
+	flow := config.Generator{Type: config.GeneratorTypeFlow, Flow: config.FlowGeneratorConfig{Workers: 1, Rate: time.Millisecond, Seed: 1}}
+	env := hookEnv(t, host, flow)
+	env.Start = time.Now().Add(by).Round(0)
+	joined := time.Now().Round(0)
+	SetLaunched(env, true, joined)
+	if time.Now().After(env.Start) {
+		return false
+	}
+	booted := env.Booted()
+	require.False(t, booted.Before(joined))
+	points, flows := make(chan []embed.MetricPoint), make(chan embed.FlowRecord, 1)
+	for _, g := range []config.Generator{host, flow} {
+		mod, err := ForEmbed(zap.NewNop(), g, EmbedConsumers{MetricConsumer: metricCollector{points}, FlowConsumer: flowCollector(flows)}, nil, env, embed.TelemetrySettings{})
+		require.NoError(t, err)
+		require.NoError(t, mod.Start(context.Background()))
+		t.Cleanup(func() { require.NoError(t, mod.Stop(context.Background())) })
+	}
+	early, last := 0, map[string]float64{}
+	for now := time.Now(); now.Before(env.Start.Add(100 * time.Millisecond)); {
+		for _, p := range <-points {
+			if p.Name != "system.cpu.time" {
+				continue
+			}
+			now = p.Metadata.Timestamp
+			if now.Before(env.Start) {
+				early++
+			}
+			series := p.Metadata.Attributes["cpu"] + p.Metadata.Attributes["state"]
+			require.Equal(t, booted, p.Metadata.StartTime.Round(0))
+			require.GreaterOrEqual(t, *p.DoubleValue, last[series], series)
+			last[series] = *p.DoubleValue
+		}
+		require.Equal(t, booted, (<-flows).ExporterBootTime.Round(0))
+	}
+	return early > 0
+}
+
+type flowCollector chan embed.FlowRecord
+
+func (c flowCollector) ConsumeFlows(_ context.Context, flows []embed.FlowRecord) error {
+	for _, f := range flows {
+		select {
+		case c <- f:
+		default:
+		}
+	}
+	return nil
+}

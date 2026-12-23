@@ -27,6 +27,28 @@ func TestOnlyTheFirstLaunchCounts(t *testing.T) {
 	require.True(t, env.Start.Before(at))
 }
 
+// The clock of an instance can be behind that of the one that built the environment.
+func TestMachinesBootWhenAClockThatIsBehindJoins(t *testing.T) {
+	var none *Environment
+	require.Zero(t, none.Booted())
+	require.Zero(t, (&Environment{}).Booted())
+
+	ahead := time.Now().Add(time.Hour).Round(0)
+	env := &Environment{Start: ahead}
+	before := time.Now().Round(0)
+	env.SetLaunched(before)
+	booted := env.Booted()
+	require.Equal(t, ahead, env.Launched(), "which the instances have in common")
+	require.False(t, booted.Before(before))
+	require.False(t, booted.After(time.Now()))
+	env.SetLaunched(before)
+	require.Equal(t, booted, env.Booted(), "a machine boots once")
+
+	env = &Environment{Start: before.Add(-time.Hour)}
+	env.SetLaunched(before)
+	require.Equal(t, env.Start, env.Booted())
+}
+
 func TestValidateStart(t *testing.T) {
 	for name, tc := range map[string]struct {
 		start time.Time

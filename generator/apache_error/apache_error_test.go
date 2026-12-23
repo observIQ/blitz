@@ -3,6 +3,9 @@ package apache_error
 import (
 	"context"
 	"errors"
+	"math/rand"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/generator/resource"
 	"github.com/observiq/blitz/internal/counttest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -293,32 +297,46 @@ func TestFormatAsApacheError_Structure(t *testing.T) {
 }
 
 func TestFormatAsApacheError_ParseFunc(t *testing.T) {
-	logger := zaptest.NewLogger(t)
-	consumer := newMockConsumer()
-	generator, err := New(logger, 1, 10*time.Millisecond, consumer, embed.NopTelemetry())
+	at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	for name, data := range map[string]*apacheErrorLogData{
+		"client":           {timestamp: at, level: "error", pid: 12, tid: 34, client: "10.0.0.5", message: "File does not exist: /srv/a b"},
+		"no client":        {timestamp: at, level: "notice", pid: 12, tid: 34, message: "caught SIGTERM, shutting down"},
+		"brackets in text": {timestamp: at, level: "error", pid: 12, tid: 34, client: "10.0.0.5", message: "Invalid URI in request /a?b[c]=d"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			record, err := formatAsApacheError(data, resource.NewStaticResources(nil))
+			require.NoError(t, err)
+			fields, err := record.ParseFunc(record.Message)
+			require.NoError(t, err)
+			want := map[string]any{
+				"timestamp": "Fri May 01 12:00:00 2026", "level": data.level, "pid_tid": "pid 12:tid 34",
+				"pid": 12, "tid": 34, "message": data.message,
+			}
+			if data.client != "" {
+				want["client"] = data.client
+			}
+			require.Equal(t, want, fields)
+		})
+	}
+
+	g, err := New(zaptest.NewLogger(t), 1, time.Second, newMockConsumer(), embed.NopTelemetry())
 	require.NoError(t, err)
+	for range 1000 {
+		data, err := g.generateApacheErrorLogData()
+		require.NoError(t, err)
+		record, err := formatAsApacheError(data, g.static)
+		require.NoError(t, err)
+		fields, err := record.ParseFunc(record.Message)
+		require.NoError(t, err)
+		require.Equal(t, data.level, fields["level"])
+		require.Equal(t, data.pid, fields["pid"])
+		require.Equal(t, data.message, fields["message"])
+	}
 
-	err = generator.Start(context.Background())
+	record, err := formatAsApacheError(&apacheErrorLogData{}, resource.NewStaticResources(nil))
 	require.NoError(t, err)
-
-	// Poll until logs have been generated, then stop.
-	require.Eventually(t, func() bool {
-		return len(consumer.writes()) > 0
-	}, 5*time.Second, 10*time.Millisecond)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
-	defer cancel()
-	err = generator.Stop(ctx)
-	assert.NoError(t, err)
-
-	writes := consumer.writes()
-	require.Greater(t, len(writes), 0)
-
-	// Test that we can parse it (basic validation)
-	line := string(writes[0])
-	// Should have brackets for parsing
-	assert.Contains(t, line, "[", "Error log should contain brackets for parsing")
-	assert.Contains(t, line, "]", "Error log should contain closing brackets")
+	_, err = record.ParseFunc("something else")
+	require.Error(t, err)
 }
 
 func TestApacheErrorLogGenerator_SetCountTracker(t *testing.T) {
@@ -415,4 +433,83 @@ func TestApacheErrorLogGenerator_RefusedWorkerStops(t *testing.T) {
 	gen.SetCountTracker(tracker)
 	require.NoError(t, gen.Start(context.Background()))
 	counttest.StopsWhileRefused(t, tracker, func() int { return len(consumer.writes()) }, gen.Stop)
+}
+
+// TestGenerateErrorMessageFillsItsBlanks pins that a message with no blank, or
+// with two, comes out whole instead of with a formatting error in it.
+func TestGenerateErrorMessageFillsItsBlanks(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for _, level := range []string{"error", "warn", "crit", "alert", "emerg", "notice", "info", "debug"} {
+		for range 500 {
+			require.NotContains(t, generateErrorMessage(r, level), "%", level)
+		}
+	}
+}
+
+// TestGenerateErrorMessageFitsItsBlanks pins that each blank gets a value of the
+// kind that httpd puts there.
+func TestGenerateErrorMessageFitsItsBlanks(t *testing.T) {
+	const (
+		file = `/\S+/[^/\s]+`
+		host = `([a-z0-9-]+(?:\.[a-z0-9-]+)+)`
+		addr = `[a-z0-9.-]+:\d+`
+	)
+	sni := regexp.MustCompile(`^Hostname ` + host + ` provided via SNI and hostname ` + host + ` provided via HTTP are different$`)
+	blanks := map[string][]*regexp.Regexp{
+		"error": {
+			regexp.MustCompile(`^File does not exist: ` + file + `$`),
+			regexp.MustCompile(`^Permission denied: ` + file + `$`),
+			regexp.MustCompile(`^client denied by server configuration: ` + file + `$`),
+			regexp.MustCompile(`^AH00111: Config variable \$\{[A-Z_]+\} is not defined$`),
+			regexp.MustCompile(`^AH00098: pid file /\S+\.pid overwritten -- Unclean shutdown$`),
+			// A TLS handshake on a port without TLS, or a method that httpd does not know.
+			regexp.MustCompile(`^Invalid method in request (\\x16\\x03\\x01|(TRACK|DEBUG) /\S* HTTP/1\.1)$`),
+		},
+		"warn": {
+			sni,
+			regexp.MustCompile(`^Long running script detected: /\S+\.(php|pl|cgi)$`),
+			// The path has no slash at its start.
+			regexp.MustCompile(`^Invalid URI in request GET [^/\s]\S* HTTP/1\.1$`),
+		},
+		"crit": {
+			regexp.MustCompile(`^AH00052: child pid \d+ exit signal Segmentation fault \(11\)$`),
+			regexp.MustCompile(`^AH00020: ConfigDirectory (/[a-z0-9]+)+/\.htaccess cannot be accessed$`),
+		},
+		"info": {
+			regexp.MustCompile(`^Server built: ([A-Z][a-z]{2} [ \d]\d \d{4} |\d{4}-\d\d-\d\dT)\d\d:\d\d:\d\d$`),
+			regexp.MustCompile(`^AH00094: Command line: '(/usr/sbin/)?(httpd|apache2)( -D FOREGROUND)?'$`),
+			regexp.MustCompile(`^AH00012: httpd: Could not open error log file /\S+log$`),
+		},
+		"debug": {
+			regexp.MustCompile(`^proxy: HTTP: connection established with ` + addr + `$`),
+			regexp.MustCompile(`^proxy: HTTP: connection closed to ` + addr + `$`),
+		},
+	}
+	whole := map[string][]string{
+		"error": {
+			"AH00558: httpd: Could not reliably determine the server's fully qualified domain name",
+			"Request exceeded the limit of 10 internal redirects",
+		},
+		"warn": {"mod_rewrite: maximum number of internal redirects reached", "Request header exceeds server limit"},
+		"crit": {"Server ran out of threads to serve requests", "Fatal error: Out of memory"},
+	}
+	r := rand.New(rand.NewSource(1))
+	for level, patterns := range blanks {
+		seen := map[int]bool{}
+		for range 2000 {
+			msg := generateErrorMessage(r, level)
+			if slices.Contains(whole[level], msg) {
+				continue
+			}
+			i := slices.IndexFunc(patterns, func(p *regexp.Regexp) bool { return p.MatchString(msg) })
+			if assert.GreaterOrEqual(t, i, 0, "%s: %s", level, msg) {
+				seen[i] = true
+			}
+			if hosts := sni.FindStringSubmatch(msg); hosts != nil {
+				assert.NotEqual(t, hosts[1], hosts[2], msg)
+			}
+		}
+		assert.Len(t, seen, len(patterns), level)
+	}
+	require.Contains(t, generateErrorMessage(r, "no such level"), "proxy: HTTP: ")
 }

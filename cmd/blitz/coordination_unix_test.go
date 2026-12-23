@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/observiq/blitz/internal/envwire"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -135,6 +136,64 @@ func TestTwoInstancesShareOneSimulation(t *testing.T) {
 		"a announced that it left, well before its one minute timeout")
 	_, err = observer.Fetch(context.Background(), "environment")
 	require.NoError(t, err, "b keeps the environment available")
+	b.stop(t)
+}
+
+// bootTimes returns the times at which the machine that a blitz process describes
+// booted, as its metrics on stdout have them.
+func (p *process) bootTimes(t *testing.T) map[time.Time]bool {
+	t.Helper()
+	out := map[time.Time]bool{}
+	for line := range strings.Lines(p.output(t)) {
+		var point struct {
+			Name     string
+			Metadata struct{ StartTime time.Time }
+		}
+		// The log is there as well, and the last line may still be in progress.
+		if json.Unmarshal([]byte(line), &point) == nil && point.Name == "system.cpu.time" {
+			out[point.Metadata.StartTime.UTC()] = true
+		}
+	}
+	return out
+}
+
+// TestInstancesAgreeOnTheUptime runs two blitz processes that describe the same
+// machine. It booted when the one that provides the environment was launched, also for
+// the one that joins later, and for the provider when it comes back.
+func TestInstancesAgreeOnTheUptime(t *testing.T) {
+	srv := startNATS(t)
+	start := func(instance string) (p *process, booted time.Time) {
+		path := coordinatedConfig(t, srv.ClientURL(), instance, "30s",
+			"generator: {type: hostmetrics, hostmetrics: {rate: 20ms, os: linux, scrapers: [process, cpu]}}", "unused")
+		b, err := os.ReadFile(path) // #nosec G304 -- test temp file
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(path, bytes.Replace(b, []byte("type: file"), []byte("type: stdout"), 1), 0o600)) // #nosec G703 -- as above
+		p = startBlitz(t, path)
+		if !assert.Eventually(t, func() bool { return len(p.bootTimes(t)) > 0 }, coordinationWait, 20*time.Millisecond) {
+			t.Fatal(p.output(t))
+		}
+		all := p.bootTimes(t)
+		require.Len(t, all, 1, "nothing reboots it")
+		for booted = range all {
+		}
+		return p, booted
+	}
+
+	before := time.Now()
+	a, booted := start("a")
+	require.WithinRange(t, booted, before, time.Now())
+	b, later := start("b")
+	require.Equal(t, booted, later, "b joined later")
+	a.stop(t)
+	a, later = start("a")
+	require.Equal(t, booted, later, "the provider has restarted")
+	a.stop(t)
+	b.stop(t)
+
+	// Nobody has the environment any more, so this is a new simulation.
+	before = time.Now()
+	b, booted = start("a")
+	require.WithinRange(t, booted, before, time.Now())
 	b.stop(t)
 }
 

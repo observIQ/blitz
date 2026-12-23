@@ -15,7 +15,7 @@ func TestCreateGeneratorReturnsNilOnError(t *testing.T) {
 		config.GeneratorTypeNop:    nil, // all that nop checks
 		config.GeneratorTypeWinevt: zap.NewNop(),
 	} {
-		gen, err := createGenerator(logger, config.Generator{Type: typ}, 0, nil, nil, embed.NopTelemetry())
+		gen, err := createGenerator(logger, config.Generator{Type: typ}, 0, nil, nil, nil, embed.NopTelemetry())
 		require.Error(t, err, typ)
 		require.True(t, gen == nil, "%s: %T", typ, gen)
 	}

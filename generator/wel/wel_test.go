@@ -4,14 +4,17 @@ import (
 	"context"
 	"errors"
 	"math/rand"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/generator/wel/catalog"
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/counttest"
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/telemetry"
@@ -474,4 +477,108 @@ func TestGeneratorRefusedWorkerStops(t *testing.T) {
 	gen.SetCountTracker(tracker)
 	require.NoError(t, gen.Start(context.Background()))
 	counttest.StopsWhileRefused(t, tracker, func() int { return consumer.Count() }, gen.Stop)
+}
+
+// The daily uptime event counts from the launch, and from a reboot after that.
+func TestUptimeCountsFromTheLaunchOrTheReboot(t *testing.T) {
+	clock := clockwork.NewFakeClock()
+	on := datagen.Endpoint{MachineID: "system/h"}
+	launched := clock.Now().Add(-2 * time.Hour)
+	rebooted := []condition.Effect{{Target: on, From: clock.Now().Add(-time.Hour), Until: clock.Now().Add(-10 * time.Minute), Absent: true}}
+	elsewhere := []condition.Effect{{Target: datagen.Endpoint{MachineID: "system/other"}}}
+	for want, tc := range map[string]struct {
+		launched time.Time
+		effects  []condition.Effect
+	}{
+		"7200": {launched, elsewhere},
+		"600":  {launched, rebooted},
+		"0":    {time.Time{}, elsewhere}, // the start of the generator
+	} {
+		g, err := New(Config{Logger: zap.NewNop(), Workers: 1, Rate: time.Second, Consumer: &mockConsumer{}, Launched: tc.launched,
+			Hook: condition.NewSet(zap.NewNop(), clock, tc.effects).Hook(on)})
+		require.NoError(t, err)
+		events := g.registry.EventsForChannel("System")
+		i := slices.IndexFunc(events, func(e *catalog.EventDefinition) bool { return e.EventID == 6013 })
+		_, message := events[i].Generate(rand.New(rand.NewSource(1)), g.opts)
+		require.Equal(t, "The system uptime is "+want+" seconds.", message)
+	}
+}
+
+// The clock can be behind the launch that another instance tells of.
+func TestAHostIsNeverUpForLessThanNothing(t *testing.T) {
+	clock := clockwork.NewFakeClock()
+	on := datagen.Endpoint{MachineID: "system/h"}
+	hook := condition.NewSet(zap.NewNop(), clock, []condition.Effect{{Target: datagen.Endpoint{MachineID: "system/other"}}}).Hook(on)
+	g, err := New(Config{Logger: zap.NewNop(), Workers: 1, Rate: time.Second, Consumer: &mockConsumer{}, Launched: clock.Now().Add(10 * time.Second), Hook: hook})
+	require.NoError(t, err)
+	require.Zero(t, g.opts.Uptime())
+	clock.Advance(15 * time.Second)
+	require.Equal(t, 5*time.Second, g.opts.Uptime())
+}
+
+// After a reboot, no event ends a session or a process from before it. The workers
+// share what is open.
+func TestARebootEndsSessionsAndProcesses(t *testing.T) {
+	clock := clockwork.NewFakeClock()
+	on := datagen.Endpoint{MachineID: "system/h"}
+	reboot := condition.Effect{Target: on, From: clock.Now().Add(time.Hour), Until: clock.Now().Add(time.Hour + time.Minute), Absent: true}
+	g, err := New(Config{Logger: zap.NewNop(), Workers: 1, Rate: time.Second, Consumer: &mockConsumer{},
+		Hook: condition.NewSet(zap.NewNop(), clock, []condition.Effect{reboot}).Hook(on)})
+	require.NoError(t, err)
+	events := map[int]*catalog.EventDefinition{}
+	for _, e := range g.registry.EventsForChannel("Security") {
+		events[e.EventID] = e
+	}
+	// run returns what the workers began and ended, by the numbers of the events.
+	run := func(seed int64, ids ...int) map[int][]string {
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		seen := map[int][]string{}
+		for worker := range int64(4) {
+			wg.Go(func() {
+				r := rand.New(rand.NewSource(seed + worker))
+				for range 20 {
+					for _, id := range ids {
+						fields := map[string]string{}
+						for _, f := range GenerateRecord(r, events[id], g.opts, 1).Data {
+							fields[f.Name] = f.Value
+						}
+						what := fields["TargetLogonId"]
+						if id == 4688 {
+							what = fields["NewProcessId"] + fields["NewProcessName"]
+						} else if id == 4689 {
+							what = fields["ProcessId"] + fields["ProcessName"]
+						}
+						mu.Lock()
+						seen[id] = append(seen[id], what)
+						mu.Unlock()
+					}
+				}
+			})
+		}
+		wg.Wait()
+		return seen
+	}
+	before := run(1, 4624, 4688, 4624, 4688, 4634, 4689)
+	require.Subset(t, before[4624], before[4634])
+	require.Subset(t, before[4688], before[4689])
+
+	clock.Advance(59 * time.Minute)
+	later := run(10, 4634, 4689, 4624, 4688, 4624, 4688)
+	require.Subset(t, append(later[4624], before[4624]...), later[4634], "nothing has happened yet")
+	require.Subset(t, append(later[4688], before[4688]...), later[4689])
+
+	clock.Advance(2 * time.Minute)
+	after := run(20, 4634, 4647, 4689, 4624, 4688, 4624, 4634, 4689)
+	old := slices.Concat(before[4624], before[4688], later[4624], later[4688])
+	for _, what := range slices.Concat(after[4634], after[4647], after[4689]) {
+		require.False(t, slices.Contains(old, what), "%s is from before the reboot", what)
+	}
+	ended := 0
+	for _, id := range after[4634] {
+		if slices.Contains(after[4624], id) {
+			ended++
+		}
+	}
+	require.NotZero(t, ended, "sessions from after the reboot still end")
 }

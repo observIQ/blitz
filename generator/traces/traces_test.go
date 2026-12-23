@@ -374,7 +374,7 @@ func TestScheduleEmission_PastEndSendsAtOnce(t *testing.T) {
 	require.True(t, ok)
 	ctx := count.WithPermit(context.Background(), permit)
 
-	g.scheduleEmission(ctx, embed.Span{Name: "late", EndTime: time.Now().Add(-time.Second)})
+	g.scheduleEmission(ctx, embed.Span{Name: "late", EndTime: time.Now().Add(-time.Second)}, time.Time{})
 	permit.Commit()
 	g.wg.Wait()
 	assert.Len(t, consumer.Arrivals(), 1)
@@ -412,8 +412,8 @@ func TestScheduleEmission_FailedSpanReleasesTrace(t *testing.T) {
 	ctx := count.WithPermit(context.Background(), permit)
 
 	past := time.Now().Add(-time.Second)
-	g.scheduleEmission(ctx, embed.Span{Name: "kept", EndTime: past})
-	g.scheduleEmission(ctx, embed.Span{Name: "lost", EndTime: past})
+	g.scheduleEmission(ctx, embed.Span{Name: "kept", EndTime: past}, time.Time{})
+	g.scheduleEmission(ctx, embed.Span{Name: "lost", EndTime: past}, time.Time{})
 	permit.Commit()
 	g.wg.Wait()
 	assert.Len(t, consumer.Arrivals(), 1, "the other span still arrived")

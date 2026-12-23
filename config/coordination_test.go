@@ -63,6 +63,65 @@ coordination:
 	require.Equal(t, hosts["a"], hosts["b"], "the same generator in the same environment describes the same host")
 }
 
+// bootConsumer keeps the time that the first counter of processor time counts from.
+type bootConsumer struct{ booted chan time.Time }
+
+func (c *bootConsumer) ConsumeMetrics(_ context.Context, points []embed.MetricPoint) error {
+	for _, p := range points {
+		if p.Name == "system.cpu.time" {
+			select {
+			case c.booted <- p.Metadata.StartTime.UTC():
+			default:
+			}
+		}
+	}
+	return nil
+}
+
+// The machines booted when the instance that provides the environment loaded its
+// modules, whichever instance describes them.
+func TestEmbeddedInstancesAgreeOnTheUptime(t *testing.T) {
+	srv, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: server.RANDOM_PORT, NoLog: true, NoSigs: true})
+	require.NoError(t, err)
+	srv.Start()
+	t.Cleanup(func() {
+		srv.Shutdown()
+		srv.WaitForShutdown()
+	})
+	require.True(t, srv.ReadyForConnections(10*time.Second))
+
+	booted := map[string]time.Time{}
+	var loaded, ready time.Time // by the provider
+	for _, instance := range []string{"a", "b"} {
+		yaml := fmt.Appendf(nil, `
+generator: {type: hostmetrics, hostmetrics: {rate: 10ms, os: linux, scrapers: [process, cpu]}}
+output: {type: nop}
+coordination:
+  servers: [%q]
+  instance: %s
+  environmentProvider: a`, srv.ClientURL(), instance)
+		consumer := &bootConsumer{booted: make(chan time.Time, 1)}
+		opts := config.EmbedOpts{MetricConsumer: consumer}
+		opts.Coordination, err = config.NewCoordination(yaml, opts)
+		require.NoError(t, err)
+		require.NoError(t, opts.Coordination.Start(context.Background()))
+		t.Cleanup(func() { require.NoError(t, opts.Coordination.Stop(context.Background())) })
+		at := time.Now()
+		modules, err := config.LoadModules(yaml, opts)
+		require.NoError(t, err)
+		if instance == "a" {
+			loaded, ready = at, time.Now()
+		}
+		runner, err := embed.New(embed.Config{Modules: modules})
+		require.NoError(t, err)
+		require.NoError(t, runner.Start(context.Background(), embed.Host{Metrics: consumer}))
+		booted[instance] = <-consumer.booted
+		require.NoError(t, runner.Stop(context.Background()))
+	}
+	require.WithinRange(t, booted["a"], loaded, ready)
+	require.Equal(t, booted["a"], booted["b"])
+}
+
 // hostConsumer keeps the host of the first record.
 type hostConsumer struct{ host chan string }
 
