@@ -42,6 +42,7 @@ environment:
     storage_systems: 107
     network_systems: 108
     machine_types: 109  # the five machine types below network_systems in counts
+    time: 110           # NTP servers and every machine's clock
 
   # How many of each identity type to generate. A zero (omitted) count uses the
   # datagen default shown below.
@@ -163,6 +164,43 @@ the short name. A workgroup host writes its bare name and `WORKGROUP`. A set
 > Finer per-worker granularity — one distinct host per worker within a single
 > generator — is a planned opt-in. Today the granularity is one host per
 > generator component.
+
+## Clocks
+
+Every machine in the environment has its own clock, and each is slightly wrong,
+as in a real fleet. The clocks form an NTP hierarchy:
+
+| Machine | Synchronizes to | Stratum | Usual error |
+|---------|-----------------|---------|-------------|
+| `ntp-01`, `ntp-02` | a reference clock | 1 | microseconds |
+| `ntp-03`, `ntp-04` | `ntp-01` or `ntp-02` | 2 | under 1 ms, up to 2 ms |
+| The first domain controller (the PDC emulator) | `ntp-01` or `ntp-02` | 2 | about 1 ms, up to 10 ms |
+| Other domain controllers | the first one | 3 | about 1 ms, up to 20 ms |
+| Windows servers and workstations | a domain controller, or `ntp-03` or `ntp-04` when there is none | 3 or 4 | 5 ms, up to about 180 ms |
+| Every other host, and hyperconverged nodes | `ntp-03` or `ntp-04` | 3 | under 1 ms, up to 4 ms |
+| Appliances and mainframes | `ntp-03` or `ntp-04` | 3 | under 1 ms, up to 10 ms |
+
+The four `ntp` servers are part of the environment, but no generator describes
+them.
+
+A machine synchronizes once per poll interval. That is 64 to 1,024 seconds for
+most machines, and 17 minutes to 9 hours for Windows servers and workstations.
+Each synchronization leaves a small error, part constant and part random, on top
+of its upstream's own error. The clock then drifts at its own rate until the next
+one: up to 1 ppm for a host that runs NTP, and up to 5 ppm for Windows and
+appliances. A machine corrects its error gradually, so the clock never runs
+backwards. It would jump only to correct an error above its step threshold, and
+generated clocks stay below theirs.
+
+The `time` seed drives the clocks and nothing else. What a clock reads depends
+only on the environment and the true time, so instances that share an environment
+agree on every machine's clock at every moment.
+
+> Generators do not follow these clocks yet. The timestamps they emit come from
+> the clock of the machine Blitz runs on.
+
+In Go, a `datagen.TimeCoordinator` reads the clocks. See
+[Machine clocks](datagen.md#machine-clocks).
 
 ## Projected resource attributes
 

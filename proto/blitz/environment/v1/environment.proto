@@ -48,6 +48,9 @@ message Environment {
   repeated Mainframe mainframes = 23;
   // Edge gateways.
   repeated EdgeGateway edge_gateways = 24;
+
+  // The NTP servers the machines' clocks follow.
+  repeated TimeServer time_servers = 30;
 }
 
 // TraceContext carries W3C Trace Context (https://www.w3.org/TR/trace-context/)
@@ -199,6 +202,46 @@ message System {
   repeated Service services = 16;
   // Applications on the machine.
   repeated Application applications = 17;
+
+  // How the machine keeps time. Not set when it is always right.
+  MachineClock clock = 65;
+}
+
+// TimeServer is an NTP server that machines synchronize to, directly or through
+// a domain controller.
+message TimeServer {
+  // Host name, unique among the time servers and systems.
+  string hostname = 1;
+  // How the server itself keeps time.
+  MachineClock clock = 2;
+}
+
+// MachineClock describes how one clock behaves. Blitz computes the clock's
+// error at any instant from these values and those of the clocks above it, so
+// processes that share an environment agree on it. docs/environment.md explains
+// the model.
+message MachineClock {
+  // The hostname of the TimeServer or System the machine synchronizes to. Empty
+  // for stratum 1, which follows a reference clock.
+  string upstream = 1;
+  // Distance from a reference clock: 1 without an upstream, otherwise the
+  // upstream's stratum plus 1. At most 15.
+  int64 stratum = 2;
+  // Seconds between two synchronizations.
+  int64 poll_seconds = 3;
+  // Constant part of the error each synchronization leaves, in microseconds.
+  int64 offset_micros = 4;
+  // RMS of the random part of that error, in microseconds.
+  int64 jitter_micros = 5;
+  // What the clock gains between synchronizations, in parts per billion.
+  // Negative when it loses time.
+  int64 drift_ppb = 6;
+  // The largest error the machine corrects gradually, in microseconds. It jumps
+  // to correct a larger one. 0 means it never jumps.
+  int64 step_micros = 7;
+  // Seeds the random part of each synchronization, and when in the poll interval
+  // the machine synchronizes.
+  int64 seed = 8;
 }
 
 // OsInfo is an operating system release.
@@ -334,6 +377,9 @@ message StorageSystem {
   string admin_username = 13;
   // Management port.
   NetworkInterface management_interface = 14;
+
+  // How the array keeps time. Not set when it is always right.
+  MachineClock clock = 65;
 }
 
 // StorageCapacity is the capacity accounting of a machine that stores data.
@@ -428,6 +474,9 @@ message NetworkSystem {
   Proxy proxy = 42;
   // Deep packet inspection.
   Dpi dpi = 43;
+
+  // How the device keeps time. Not set when it is always right.
+  MachineClock clock = 65;
 }
 
 // L2Switching is a device's layer 2 switching capability.
@@ -546,6 +595,9 @@ message ObjectStore {
   repeated ObjectStoreNode nodes = 10;
   // Management port. Its name is empty when the vendor does not document one.
   NetworkInterface management_interface = 11;
+
+  // How the store keeps time. Not set when it is always right.
+  MachineClock clock = 65;
 }
 
 // ObjectStoreNode is one storage node of an object store.
@@ -576,6 +628,9 @@ message BackupAppliance {
   StorageCapacity capacity = 8;
   // Management port. Its name is empty when the vendor does not document one.
   NetworkInterface management_interface = 9;
+
+  // How the appliance keeps time. Not set when it is always right.
+  MachineClock clock = 65;
 }
 
 // HciNode is one node of a hyperconverged cluster.
@@ -604,6 +659,9 @@ message HciNode {
   repeated StorageDrive drives = 13;
   // Management port. Its name is empty when the vendor does not document one.
   NetworkInterface management_interface = 14;
+
+  // How the node keeps time. Not set when it is always right.
+  MachineClock clock = 65;
 }
 
 // Mainframe is an IBM Z mainframe.
@@ -636,6 +694,9 @@ message Mainframe {
   repeated Lpar lpars = 13;
   // Management port. Its name is empty when the vendor does not document one.
   NetworkInterface management_interface = 14;
+
+  // How the mainframe keeps time. Not set when it is always right.
+  MachineClock clock = 65;
 }
 
 // Lpar is a logical partition of a mainframe.
@@ -671,4 +732,7 @@ message EdgeGateway {
   string uplink = 8;
   // Management port. Its name is empty when the vendor does not document one.
   NetworkInterface management_interface = 10;
+
+  // How the gateway keeps time. Not set when it is always right.
+  MachineClock clock = 65;
 }

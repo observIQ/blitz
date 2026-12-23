@@ -25,6 +25,9 @@ type HCINodeIdentity struct {
 	Drives []StorageDrive
 
 	ManagementInterface *NetworkInterface
+
+	// Clock is how the node keeps time (populated by environment generation).
+	Clock *MachineClock
 }
 
 // MinHCICluster is the fewest nodes that a HyperFlex cluster takes.

@@ -111,6 +111,9 @@ type NetworkSystemIdentity struct {
 	DPI             *DPICapability
 
 	AdminUserRef *UserIdentity
+
+	// Clock is how the device keeps time (populated by environment generation).
+	Clock *MachineClock
 }
 
 // facetMask is a bitset of the capability facets a model composes.

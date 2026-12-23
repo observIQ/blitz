@@ -30,6 +30,9 @@ type MainframeIdentity struct {
 	LPARs    []LPARIdentity
 
 	ManagementInterface *NetworkInterface
+
+	// Clock is how the mainframe keeps time (populated by environment generation).
+	Clock *MachineClock
 }
 
 // mainframeSpec describes a mainframe model with one of its processor features: the

@@ -49,9 +49,10 @@ a writer always sets it. A reader follows two rules:
   its position in the list. A decoded environment therefore gives the same
   hosts as the original, as long as the lookups happen in the same order.
 - **References are names.** `username` refers to a `User`, `sid` to a `User` or
-  `Group`, `subnet_id` to a `Network`, and `system_ref` to a `System` by
-  hostname. The field's comment says which. Blitz refuses to encode or decode an
-  `admin_username` that names no user in the message.
+  `Group`, `subnet_id` to a `Network`, `system_ref` to a `System` by hostname,
+  and a clock's `upstream` to a `TimeServer` or `System` by hostname. The field's comment says which. Blitz refuses to encode or decode an
+  `admin_username` that names no user in the message, or a clock whose `upstream`
+  has no clock or whose `stratum` is not one more than its upstream's.
 - **Vocabularies are open.** Values such as `role`, `arch` and `vendor` are
   strings, not enums, so a new operating system or vendor is not a schema
   change. Expect values you do not know.
@@ -68,8 +69,8 @@ With a fixed seed and a fixed `EnvironmentOpts.Now`, so does a regenerated one.
 Protobuf does not promise the same bytes across library versions or languages,
 so compare decoded messages, not bytes, between processes.
 
-A default environment is about 67 KB. One with 1,000 systems and 5,000 users is
-about 3.4 MB. Check that against the message size limit of the transport: by
+A default environment is about 69 KB. One with 1,000 systems and 5,000 users is
+about 3.5 MB. Check that against the message size limit of the transport: by
 default 1 MB for NATS and 4 MB for a gRPC receiver.
 
 ## Trace context

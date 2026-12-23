@@ -19,6 +19,9 @@ type BackupApplianceIdentity struct {
 	Capacity StorageCapacity
 
 	ManagementInterface *NetworkInterface
+
+	// Clock is how the appliance keeps time (populated by environment generation).
+	Clock *MachineClock
 }
 
 // backupApplianceSpec describes a backup appliance.

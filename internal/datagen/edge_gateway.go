@@ -17,6 +17,9 @@ type EdgeGatewayIdentity struct {
 	Uplink    string   // "ethernet" or "lte"
 
 	ManagementInterface *NetworkInterface
+
+	// Clock is how the gateway keeps time (populated by environment generation).
+	Clock *MachineClock
 }
 
 // The one edge gateway model is the Cisco IR1101. IOS XE translates the SCADA

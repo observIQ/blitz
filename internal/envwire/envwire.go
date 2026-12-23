@@ -26,11 +26,34 @@ const SchemaVersion uint32 = 1
 // is newer than SchemaVersion.
 var ErrUnsupportedVersion = errors.New("unsupported environment schema version")
 
+// checks are what an environment has to pass in both directions, in this order.
+var checks = []func(*datagen.Environment) error{
+	builds(datagen.NewTimeCoordinator),
+}
+
+// builds is the check that build succeeds.
+func builds[T any](build func(*datagen.Environment) (T, error)) func(*datagen.Environment) error {
+	return func(env *datagen.Environment) error {
+		_, err := build(env)
+		return err
+	}
+}
+
+func check(env *datagen.Environment) error {
+	for _, c := range checks {
+		if err := c(env); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ToProto returns the wire form of env. The result shares no mutable memory
 // with env, and its trace context is not set: a caller that is tracing sets it.
 //
 // It fails on an environment the wire cannot carry: one with a nil entry in a
-// list, a time outside years 1 to 9999, or an admin who is not in Users.
+// list, a time outside years 1 to 9999, an admin who is not in Users, or one that
+// one of checks refuses.
 func ToProto(env *datagen.Environment) (*environmentv1.Environment, error) {
 	if env == nil {
 		return nil, errors.New("environment is nil")
@@ -40,6 +63,9 @@ func ToProto(env *datagen.Environment) (*environmentv1.Environment, error) {
 	if e.err != nil {
 		return nil, fmt.Errorf("encode environment: %w", e.err)
 	}
+	if err := check(env); err != nil {
+		return nil, fmt.Errorf("encode environment: %w", err)
+	}
 	return pb, nil
 }
 
@@ -48,7 +74,9 @@ func ToProto(env *datagen.Environment) (*environmentv1.Environment, error) {
 // build does not know are dropped, so a relay forwards pb instead of
 // converting it.
 //
-// It fails with ErrUnsupportedVersion on a schema version it cannot read.
+// It fails with ErrUnsupportedVersion on a schema version it cannot read, and on
+// an environment that one of checks refuses, so a caller can rely on all of those
+// succeeding.
 func FromProto(pb *environmentv1.Environment) (*datagen.Environment, error) {
 	if pb == nil {
 		return nil, errors.New("environment is nil")
@@ -60,6 +88,9 @@ func FromProto(pb *environmentv1.Environment) (*datagen.Environment, error) {
 	env := d.environment(pb)
 	if d.err != nil {
 		return nil, fmt.Errorf("decode environment: %w", d.err)
+	}
+	if err := check(env); err != nil {
+		return nil, fmt.Errorf("decode environment: %w", err)
 	}
 	return env, nil
 }

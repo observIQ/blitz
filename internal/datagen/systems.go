@@ -133,6 +133,9 @@ type SystemIdentity struct {
 	// Sub-identities (populated by environment generation)
 	Services     []*ServiceIdentity
 	Applications []*ApplicationIdentity
+
+	// Clock is how the machine keeps time (populated by environment generation).
+	Clock *MachineClock
 }
 
 // WithHostname returns the identity with its hostname replaced, for an explicit

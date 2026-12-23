@@ -74,6 +74,9 @@ type StorageSystemIdentity struct {
 
 	AdminUserRef        *UserIdentity
 	ManagementInterface *NetworkInterface
+
+	// Clock is how the array keeps time (populated by environment generation).
+	Clock *MachineClock
 }
 
 // storageModelSpec describes a concrete storage model: its vendor, the OS

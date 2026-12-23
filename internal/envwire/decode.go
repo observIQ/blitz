@@ -44,6 +44,8 @@ func (d *decoder) environment(pb *environmentv1.Environment) *datagen.Environmen
 		HCINodes:         pointers(c, "hci_nodes", pb.GetHciNodes(), d.hciNode),
 		Mainframes:       pointers(c, "mainframes", pb.GetMainframes(), d.mainframe),
 		EdgeGateways:     pointers(c, "edge_gateways", pb.GetEdgeGateways(), d.edgeGateway),
+
+		TimeServers: pointers(c, "time_servers", pb.GetTimeServers(), d.timeServer),
 	}
 }
 
@@ -132,6 +134,24 @@ func (d *decoder) system(pb *environmentv1.System) *datagen.SystemIdentity {
 		Image:        optional(pb.GetImage(), decodeHostImage),
 		Services:     pointers(c, "services", pb.GetServices(), decodeService),
 		Applications: pointers(c, "applications", pb.GetApplications(), decodeApplication),
+		Clock:        optional(pb.GetClock(), d.machineClock),
+	}
+}
+
+func (d *decoder) timeServer(pb *environmentv1.TimeServer) *datagen.TimeServer {
+	return &datagen.TimeServer{Hostname: pb.GetHostname(), Clock: optional(pb.GetClock(), d.machineClock)}
+}
+
+func (d *decoder) machineClock(pb *environmentv1.MachineClock) *datagen.MachineClock {
+	return &datagen.MachineClock{
+		Upstream:     pb.GetUpstream(),
+		Stratum:      d.int("clock.stratum", pb.GetStratum()),
+		PollSeconds:  d.int("clock.poll_seconds", pb.GetPollSeconds()),
+		OffsetMicros: d.int("clock.offset_micros", pb.GetOffsetMicros()),
+		JitterMicros: d.int("clock.jitter_micros", pb.GetJitterMicros()),
+		DriftPPB:     d.int("clock.drift_ppb", pb.GetDriftPpb()),
+		StepMicros:   d.int("clock.step_micros", pb.GetStepMicros()),
+		Seed:         pb.GetSeed(),
 	}
 }
 
@@ -219,6 +239,7 @@ func (d *decoder) storageSystem(pb *environmentv1.StorageSystem) *datagen.Storag
 		Drives:              pointers(c, "drives", pb.GetDrives(), decodeStorageDrive),
 		AdminUserRef:        d.user("storage_systems.admin_username", pb.GetAdminUsername()),
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
+		Clock:               optional(pb.GetClock(), d.machineClock),
 	}
 }
 
@@ -279,6 +300,7 @@ func (d *decoder) networkSystem(pb *environmentv1.NetworkSystem) *datagen.Networ
 		WANOptimization:     optional(pb.GetWanOptimization(), decodeWANOptimization),
 		Proxy:               optional(pb.GetProxy(), decodeProxy),
 		DPI:                 optional(pb.GetDpi(), decodeDPI),
+		Clock:               optional(pb.GetClock(), d.machineClock),
 	}
 }
 
@@ -360,6 +382,7 @@ func (d *decoder) objectStore(pb *environmentv1.ObjectStore) *datagen.ObjectStor
 		Capacity:            decodeStorageCapacity(pb.GetCapacity()),
 		Nodes:               pointers(&d.converter, "nodes", pb.GetNodes(), d.objectStoreNode),
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
+		Clock:               optional(pb.GetClock(), d.machineClock),
 	}
 }
 
@@ -381,6 +404,7 @@ func (d *decoder) backupAppliance(pb *environmentv1.BackupAppliance) *datagen.Ba
 		Protocols:           texts(pb.GetProtocols()),
 		Capacity:            decodeStorageCapacity(pb.GetCapacity()),
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
+		Clock:               optional(pb.GetClock(), d.machineClock),
 	}
 }
 
@@ -398,6 +422,7 @@ func (d *decoder) hciNode(pb *environmentv1.HciNode) *datagen.HCINodeIdentity {
 		MemoryGB:            d.int("hci_nodes.memory_gb", pb.GetMemoryGb()),
 		Drives:              pointers(&d.converter, "drives", pb.GetDrives(), decodeStorageDrive),
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
+		Clock:               optional(pb.GetClock(), d.machineClock),
 	}
 }
 
@@ -417,6 +442,7 @@ func (d *decoder) mainframe(pb *environmentv1.Mainframe) *datagen.MainframeIdent
 		Sysplex:             pb.GetSysplex(),
 		LPARs:               pointers(&d.converter, "lpars", pb.GetLpars(), d.lpar),
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
+		Clock:               optional(pb.GetClock(), d.machineClock),
 	}
 }
 
@@ -440,5 +466,6 @@ func (d *decoder) edgeGateway(pb *environmentv1.EdgeGateway) *datagen.EdgeGatewa
 		Protocols:           texts(pb.GetProtocols()),
 		Uplink:              pb.GetUplink(),
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
+		Clock:               optional(pb.GetClock(), d.machineClock),
 	}
 }
