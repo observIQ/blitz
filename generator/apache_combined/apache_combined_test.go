@@ -11,6 +11,7 @@ import (
 
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/generator/resource"
 	"github.com/observiq/blitz/internal/counttest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -163,7 +164,7 @@ func TestApacheCombinedGenerator_Start(t *testing.T) {
 	assert.Greater(t, len(writes), 0, "Expected some logs to be written")
 
 	// Verify Combined Log Format - should have referer and user-agent
-	combinedPattern := regexp.MustCompile(`^\d+\.\d+\.\d+\.\d+ - - \[.*\] ".*" \d+ \d+ ".*" ".*"$`)
+	combinedPattern := regexp.MustCompile(`^\d+\.\d+\.\d+\.\d+ - - \[.*\] ".*" \d+ (\d+|-) ".*" ".*"$`)
 	for _, write := range writes {
 		line := string(write)
 		assert.True(t, combinedPattern.MatchString(line), "Log should match Combined Log Format: %s", line)
@@ -413,4 +414,12 @@ func TestApacheCombinedLogGenerator_RefusedWorkerStops(t *testing.T) {
 	gen.SetCountTracker(tracker)
 	require.NoError(t, gen.Start(context.Background()))
 	counttest.StopsWhileRefused(t, tracker, func() int { return len(consumer.writes()) }, gen.Stop)
+}
+
+func TestTheTimeZoneIsThatOfTheTimestamp(t *testing.T) {
+	for offset, want := range map[int]string{-5 * 3600: "-0500", -(3*3600 + 1800): "-0330", 5*3600 + 2700: "+0545", 0: "+0000"} {
+		line, err := formatAsApacheCombined(&apacheCombinedLogData{timestamp: time.Date(2026, 5, 1, 12, 0, 9, 0, time.FixedZone("", offset))}, resource.FromIdentity(nil, componentName))
+		require.NoError(t, err)
+		require.Contains(t, line.Message, "[01/May/2026:12:00:09 "+want+"]")
+	}
 }

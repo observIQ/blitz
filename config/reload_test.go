@@ -38,21 +38,24 @@ func TestALaterLoadTakesOver(t *testing.T) {
 		return fmt.Appendf(nil, `
 generator: {type: %s}
 output: {type: nop}
+environment: {traffic: {enabled: true}}
 coordination: {servers: [%q], instance: %s, environmentProvider: a}
 `, generator, url, instance)
 	}
 	opts := config.EmbedOpts{LogConsumer: &mockConsumer{}, Logger: zap.New(core)}
-	node, err := config.NewCoordination(yaml("a", "json"), opts)
+	node, err := config.NewCoordination(yaml("a", "nginx"), opts)
 	require.NoError(t, err)
 	require.NoError(t, node.Start(context.Background()))
 	opts.Coordination = node
 
 	working := func(want int) {
 		t.Helper()
-		require.Eventually(t, func() bool { return goroutines(t, "envshare.reportOthers") == want }, 10*time.Second, 5*time.Millisecond)
+		for _, function := range []string{"envshare.reportOthers", "dispatch.(*Conditions).ShareRates"} {
+			require.Eventually(t, func() bool { return goroutines(t, function) == want }, 10*time.Second, 5*time.Millisecond, function)
+		}
 	}
 	for range 2 {
-		_, err = config.LoadModules(yaml("a", "json"), opts)
+		_, err = config.LoadModules(yaml("a", "nginx"), opts)
 		require.NoError(t, err)
 		working(1)
 	}
@@ -61,7 +64,7 @@ coordination: {servers: [%q], instance: %s, environmentProvider: a}
 	working(1)
 
 	// The one that is left still does its work, once.
-	other, err := config.NewCoordination(yaml("b", "json"), config.EmbedOpts{})
+	other, err := config.NewCoordination(yaml("b", "nginx"), config.EmbedOpts{})
 	require.NoError(t, err)
 	require.NoError(t, other.Start(context.Background()))
 	require.NoError(t, other.SetState(context.Background(), "environment", coordination.Payload{Type: "x", Version: 1}))

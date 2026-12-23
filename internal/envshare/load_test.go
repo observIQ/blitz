@@ -2,6 +2,7 @@ package envshare
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"runtime/pprof"
 	"strings"
@@ -47,7 +48,7 @@ func TestALaterLoadTakesOver(t *testing.T) {
 
 	first, begun, ended := load()
 	require.True(t, open(begun), "not before it takes over")
-	first.TakeOver()
+	require.NoError(t, first.TakeOver())
 	<-begun
 
 	_, failedBegun, _ := load() // this one never takes over
@@ -55,23 +56,56 @@ func TestALaterLoadTakesOver(t *testing.T) {
 	require.True(t, open(ended))
 
 	second, secondBegun, secondEnded := load()
-	second.TakeOver()
+	require.NoError(t, second.TakeOver())
 	<-ended
 	<-secondBegun
 	require.True(t, open(secondEnded))
 	require.True(t, open(failedBegun))
 
 	other := NewLoad(startNode(t, startServer(t), "a"))
-	other.TakeOver()
+	require.NoError(t, other.TakeOver())
 	require.True(t, open(secondEnded), "loads of another node do not matter")
-	NewLoad(n).TakeOver()
+	require.NoError(t, NewLoad(n).TakeOver())
 	<-secondEnded
+}
+
+func TestALoadThatCannotPrepareChangesNothing(t *testing.T) {
+	n := startNode(t, startServer(t), "a")
+	current := func(l *Load) bool {
+		ran := false
+		require.Equal(t, l.IfCurrent(func() { ran = true }), ran)
+		return ran
+	}
+	first := NewLoad(n)
+	require.False(t, current(first), "not before it takes over")
+	prepared := 0
+	first.Prepare(func() error { prepared++; return nil })
+	require.Zero(t, prepared)
+	require.NoError(t, first.TakeOver())
+	require.Equal(t, 1, prepared)
+	require.True(t, current(first))
+
+	second, failed := NewLoad(n), errors.New("no luck")
+	second.Prepare(func() error { return failed })
+	second.Go(func() { t.Error("it has not taken over") })
+	require.ErrorIs(t, second.TakeOver(), failed)
+	require.False(t, current(second))
+	require.True(t, current(first))
+	select {
+	case <-first.Done():
+		t.Fatal("it is over")
+	default:
+	}
+
+	require.NoError(t, NewLoad(n).TakeOver())
+	require.False(t, current(first))
+	<-first.Done()
 }
 
 func TestWithoutANodeThereIsNoLoad(t *testing.T) {
 	load := NewLoad(nil)
 	require.Nil(t, load)
-	load.TakeOver()
+	require.NoError(t, load.TakeOver())
 }
 
 // Of loads of the provider at once, one builds the environment for all of them, and
@@ -92,7 +126,7 @@ func TestLoadsAtOnce(t *testing.T) {
 				},
 			})
 			assert.NoError(t, err)
-			load.TakeOver()
+			assert.NoError(t, load.TakeOver())
 			envs <- env
 		}()
 	}
@@ -121,7 +155,7 @@ func TestAStoppedNodeIsFreed(t *testing.T) {
 			load := NewLoad(n)
 			_, err := Share(context.Background(), load, Options{Instance: "a", Provider: "a", Timeout: waitFor, Build: build(t, 2, 2)})
 			require.NoError(t, err)
-			load.TakeOver()
+			require.NoError(t, load.TakeOver())
 		}
 		stopNode(t, n)
 		return weak.Make(n)

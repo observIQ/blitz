@@ -28,5 +28,5 @@ func TestSeededScrapesAreUnchanged(t *testing.T) {
 	out, err := json.Marshal(points)
 	require.NoError(t, err)
 	sum := sha256.Sum256(out)
-	require.Equal(t, "eb38c3ae2862603617fef092cf040f0d74db6ae98b85679b9ef371277ffb2b2d", hex.EncodeToString(sum[:]))
+	require.Equal(t, "42ca48d89c394d89a4b83595a802f1909bdbad4b1f3ca484b926867f3996e2d2", hex.EncodeToString(sum[:]))
 }

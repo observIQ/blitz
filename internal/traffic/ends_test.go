@@ -363,7 +363,7 @@ func TestAWebServerSeesItsRequests(t *testing.T) {
 	require.False(t, ok, "it has answered nothing")
 	for from, q := range map[string]*Requests{"127.0.0.1": unasked, "192.0.2.1": nil} {
 		line, client, status, severity, size := "GET / HTTP/1.1", "192.0.2.1", 200, "INFO", 100
-		_, ok = q.Fill(&line, &client, &status, &severity, &size)
+		_, _, ok = q.Fill(&line, &client, &status, &severity, &size)
 		require.False(t, ok)
 		require.Equal(t, from, client, "with traffic, no client that nobody else knows")
 		require.Equal(t, []any{"GET / HTTP/1.1", 200, "INFO", 100}, []any{line, status, severity, size})
@@ -405,7 +405,7 @@ func TestStatusMethodAndSizeFit(t *testing.T) {
 			_, again, _ = q.Next()
 		}
 		client, severity, size := "", "INFO", 100
-		_, ok := q.Fill(&tc.line, &client, &tc.status, &severity, &size)
+		_, _, ok := q.Fill(&tc.line, &client, &tc.status, &severity, &size)
 		require.True(t, ok)
 		require.Equal(t, tc.wantLine, tc.line)
 		require.Equal(t, tc.wantStatus, tc.status, tc.line)
@@ -443,7 +443,6 @@ func TestADatabaseSeesItsConnections(t *testing.T) {
 	opts, clock := clocked(opts)
 	m := newModel(t, env, opts)
 	s := m.Sessions(r.targets[0])
-	require.Nil(t, m.Sessions(datagen.Endpoint{MachineID: r.targets[0].MachineID}))
 	open, opened, closed := map[uint64]bool{}, 0, 0
 	for clock.Now().Before(start.Add(90 * time.Minute)) {
 		clock.Advance(time.Second)
@@ -504,6 +503,23 @@ func TestADatabaseSeesWhatOpenedAtTheLaunch(t *testing.T) {
 	}
 }
 
+// It has no connection, which is not the same as traffic that is turned off.
+func TestADatabaseThatNobodyUses(t *testing.T) {
+	env := environment(t, 60)
+	opts, clock := clocked(Options{})
+	m := newModel(t, env, opts)
+	s := m.Sessions(datagen.Endpoint{MachineID: env.Machines()[0].ID, Software: "unused"})
+	require.NotNil(t, s)
+	for i := range uint64(10) {
+		clock.Advance(time.Minute)
+		_, ok := s.Next(i)
+		require.False(t, ok)
+		c, ok := s.Open(i)
+		require.False(t, ok)
+		require.Zero(t, c)
+	}
+}
+
 // A log with fewer lines than there are connections leaves some out, instead of
 // falling behind more and more.
 func TestASlowDatabaseLogDoesNotFallBehind(t *testing.T) {
@@ -511,7 +527,7 @@ func TestASlowDatabaseLogDoesNotFallBehind(t *testing.T) {
 	m := newModel(t, environment(t, 200), opts)
 	var s *Sessions
 	for _, r := range m.routes {
-		if q := m.Sessions(r.targets[0]); r.shape.life != always && q != nil && (s == nil || len(q.routes) > len(s.routes)) {
+		if q := m.Sessions(r.targets[0]); r.shape.life != always && (s == nil || len(q.routes) > len(s.routes)) {
 			s = q
 		}
 	}
@@ -616,5 +632,80 @@ func TestFlowsOfAttempts(t *testing.T) {
 			flags = append(flags, f.TCPFlags)
 		}
 		require.Equal(t, tc.flags, flags)
+	}
+}
+
+// opening returns when the first connection of a route after ten minutes opens.
+func opening(m *Model, r *route) time.Time {
+	for w := m.WindowAt(start.Add(10 * time.Minute)); ; w++ {
+		for _, p := range m.window(r, w, nil) {
+			if p.first && p.Outcome == Connected && p.Start.After(start.Add(10*time.Minute)) {
+				return p.Start
+			}
+		}
+	}
+}
+
+// After a restart, the log of a server has nothing from before it: not what it had not
+// written yet, and no more requests of a client that was connected then.
+func TestALogStartsAnewWithItsServer(t *testing.T) {
+	env := environment(t, 200)
+	for name, what := range map[string]func(datagen.Endpoint) datagen.Endpoint{
+		"machine": func(e datagen.Endpoint) datagen.Endpoint { return datagen.Endpoint{MachineID: e.MachineID} },
+		"program": func(e datagen.Endpoint) datagen.Endpoint { return e },
+	} {
+		t.Run(name, func(t *testing.T) {
+			down := start.Add(30*time.Minute + 5*time.Second)
+			up := down.Add(3 * time.Second)
+			at := func(server datagen.Endpoint, isolated bool) (*Model, *clockwork.FakeClock) {
+				opts, _ := under(condition.Effect{Target: what(server), From: down, Until: up, Absent: true, Isolated: isolated})
+				opts, clock := clocked(opts)
+				clock.Advance(down.Sub(start) - time.Second)
+				return newModel(t, env, opts), clock
+			}
+			plain := newModel(t, env, Options{})
+
+			for _, isolated := range []bool{false, true} {
+				web := plain.find(t, webRoute).targets[0]
+				m, clock := at(web, isolated)
+				q := m.Requests(web)
+				_, _, ok := q.Next()
+				require.True(t, ok)
+				clock.Advance(5 * time.Second)
+				earlier := 0
+				for range 100 {
+					if c, _, ok := q.Next(); ok && c.Start.Before(up) {
+						earlier++
+					}
+				}
+				require.Equal(t, isolated, earlier > 0, "requests, isolated: %v", isolated)
+				clock.Advance(10 * time.Minute)
+				c, _, ok := q.Next()
+				require.True(t, ok)
+				require.True(t, c.Start.After(up))
+			}
+
+			// Each database goes down right after a connection to it has opened.
+			earlier := map[bool]int{}
+			for _, r := range plain.routes {
+				if r.shape.lasting < 2 || len(r.targets) > 1 || !r.reaches(r.servers[0]) {
+					continue
+				}
+				down, up = opening(plain, r).Add(100*time.Millisecond), opening(plain, r).Add(3*time.Second)
+				for _, isolated := range []bool{false, true} {
+					m, clock := at(r.targets[0], isolated)
+					s := m.Sessions(r.targets[0])
+					_, _ = s.Next(0)
+					clock.Advance(5 * time.Second)
+					for range 100 {
+						if c, _ := s.Next(0); (c.Opened || c.Closed) && c.at().Before(up) {
+							earlier[isolated]++
+						}
+					}
+				}
+			}
+			require.Zero(t, earlier[false])
+			require.NotZero(t, earlier[true], "it goes on when it was only cut off")
+		})
 	}
 }

@@ -345,7 +345,7 @@ func TestReportsAnotherEnvironment(t *testing.T) {
 	load := NewLoad(a)
 	_, err := Share(context.Background(), load, Options{Instance: "a", Provider: "a", Timeout: waitFor, Build: build(t, 2, 2), Logger: zap.New(core)})
 	require.NoError(t, err)
-	load.TakeOver()
+	require.NoError(t, load.TakeOver())
 	share(t, b, "b", mustNotBuild(t))
 	differs := func() int { return logs.FilterMessageSnippet("another simulated environment").Len() }
 
