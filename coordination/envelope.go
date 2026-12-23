@@ -77,14 +77,31 @@ func (e *versionError) Error() string {
 
 // propagator is fixed to W3C Trace Context, since the wire format is. The
 // process-global one may be anything, and does nothing unless a host sets it.
+// Baggage is neither sent nor read: a host may keep private data in it.
 var propagator propagation.TextMapPropagator = propagation.TraceContext{}
 
 // headerCarrier keeps the propagator's lower-case names, which
 // propagation.HeaderCarrier would capitalize.
 type headerCarrier nats.Header
 
-func (c headerCarrier) Get(key string) string { return nats.Header(c).Get(key) }
-func (c headerCarrier) Set(key, value string) { nats.Header(c).Set(key, value) }
+// Get leaves out a tracestate over the limit, before anything parses it.
+func (c headerCarrier) Get(key string) string {
+	if v := nats.Header(c).Get(key); fits(key, v) {
+		return v
+	}
+	return ""
+}
+
+func (c headerCarrier) Set(key, value string) {
+	if fits(key, value) {
+		nats.Header(c).Set(key, value)
+	}
+}
+
+func fits(key, value string) bool {
+	return key != "tracestate" || len(value) <= MaxTraceStateLength
+}
+
 func (c headerCarrier) Keys() []string {
 	return slices.Collect(maps.Keys(c))
 }

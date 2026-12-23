@@ -307,12 +307,111 @@ schema version exits with an error. Run the same Blitz version everywhere.
 ### Trace context
 
 A message carries the sender's W3C trace context in the NATS headers
-`traceparent` and `tracestate`. They are absent when the sender is not tracing.
+`traceparent` and `tracestate`. They are absent when the sender is not tracing,
+and always on `Heartbeat`, `Claimed`, `SyncRequest` and `SyncEnd`. A `SyncState`
+has the context that the state was set in, and a `FetchRequest` that of the
+reader.
+
+A trace context that cannot be parsed is ignored, and the message still counts. A
+`tracestate` over 512 bytes is neither sent nor accepted, and the `traceparent`
+then stands alone. W3C baggage is neither sent nor read, since a host may keep
+private data in it and Blitz has no use for that of a peer.
 
 The environment also has a `trace_context` field, and the two always agree: both
 hold the span the snapshot was built in, on every chunk, whichever instance
 sends it. A relay keeps them and does not put its own span there. A program that
 offers an environment must set both or neither.
+
+## Traces
+
+Blitz can trace its own work, so that an operation that spans several instances is
+one trace. These are real traces of Blitz. They never reach the configured
+outputs, and do not count towards `generator.count`.
+
+Point every instance at the same OTLP backend:
+
+```yaml
+telemetry:
+  traces:
+    otlpEndpoint: localhost:4317
+    insecure: true
+```
+
+An embedded instance uses the
+[`TracerProvider` of its host](embed.md#self-telemetry-logs-metrics-traces)
+instead. Without either there are no spans, and next to no cost.
+
+| Span | Kind | What it covers |
+|------|------|----------------|
+| `blitz.coordination.join` | Internal | Connecting, claiming the instance name, and announcing the instance |
+| `blitz.coordination.leave` | Internal | Leaving, also when another process keeps the name |
+| `blitz.coordination.refuse` | Internal | Turning away a second process of this instance's name |
+| `publish blitz.{simulation}.member`, `.state`, `.event.<topic>` | Producer | Sending that this instance joins or leaves, a new state, or an event |
+| `process blitz.{simulation}.member`, `.state`, `.event.<topic>` | Consumer | Handling it on another instance. For an event, this includes the handler |
+| `process blitz.{simulation}.direct.{instance}` | Consumer | Learning a state later than the others, after joining or after a lost message |
+| `blitz.environment.share` | Internal | Getting the shared environment. The steps below are its children |
+| `blitz.environment.fetch` | Client | Waiting for an instance that has the environment, and reading it. One span, however often it asks |
+| `blitz.coordination.serve` | Server | Handing the environment to a reader, on the instance that answers its first request |
+| `blitz.environment.build` | Internal | Generating the environment, on the provider only |
+| `blitz.environment.decode`, `.offer`, `.bind` | Internal | Decoding and checking it, offering it to others, and finding machines for the generators |
+
+**One operation is one trace.** What an instance does directly because of a
+message is a child of the sender's span: another instance noticing a join or a
+state, handing out the environment, or handling an event and everything that
+event leads to. What builds on something that may have ended long ago starts a
+trace of its own with a link to it:
+
+- leaving links to joining
+- decoding the environment links to building it, on whichever instance and
+  whenever that was
+- a state learned late links to where it was set
+
+So a run of several days is many short traces and not one endless one. All spans
+carry `blitz.coordination.simulation` and `blitz.coordination.instance`, to find
+those that belong together.
+
+**Not traced:** heartbeats and the answers to them, requests for missing states,
+reconnects, members that time out, and every message whose sender did not trace
+it. An instance without trace export therefore leaves a gap. A sender's decision
+not to sample a trace holds on the instances it reaches.
+
+**Attributes** follow the OpenTelemetry semantic conventions for messaging, with
+`nats` as `messaging.system.name`, and `server.address`, `server.port` and
+`error.type`. The others are:
+
+| Attribute | On |
+|-----------|----|
+| `blitz.coordination.peer` | `process`, `serve` and `refuse`: the other instance |
+| `blitz.coordination.message.kind` | `publish` and `process`: `join`, `leave`, `state`, `sync_state` or `event` |
+| `blitz.coordination.state.name` | States |
+| `blitz.coordination.event.tick`, `.sequence`, `.missed` | Events. `missed` only when some were lost before this one |
+| `blitz.coordination.document.name`, `.size` | `serve` |
+| `blitz.coordination.refusal.reason` | `refuse`: `duplicate_instance` |
+| `blitz.environment.found`, `.size`, `.fetch.attempts` | `fetch`. `found` is `false` on the provider when it has to build the environment |
+
+A failed step has the status `Error`, the message, and an `error.type` such as
+`duplicate_instance`, `partitions_differ`, `not_offered`, `unusable_environment`,
+`unauthorized` or `unreachable`. No span holds a payload, a credential or a server
+URL.
+
+### From Go
+
+`Publish` and `SetState` create their spans by themselves, and so does handling
+what they send. Three things are up to the caller:
+
+- **Begin with `StartOperation`** where a failure or a change originates, and
+  publish with the context it returns. A generator's own context belongs to a span
+  that is open for the whole run.
+- **Pass on the context a handler gets**, so that what follows from an event stays
+  in its trace.
+- **Wrap the context in `Untraced`** for frequent traffic, which would bury
+  everything else.
+
+```go
+ctx, span := node.StartOperation(ctx, "blitz.failure.inject")
+err := node.Publish(ctx, "failure", tick, payload)
+coordination.EndSpan(span, err)
+```
 
 ## Metrics
 

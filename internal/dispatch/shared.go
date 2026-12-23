@@ -26,7 +26,7 @@ func NewCoordination(logger *zap.Logger, cfg config.Coordination, tel embed.Tele
 	if err != nil {
 		return nil, err
 	}
-	return coordination.New(nodeCfg, coordination.Options{Logger: logger, MeterProvider: tel.MeterProvider})
+	return coordination.New(nodeCfg, coordination.Options{Logger: logger, MeterProvider: tel.MeterProvider, TracerProvider: tel.TracerProvider})
 }
 
 // SharedEnvironment returns the simulated environment that every instance of
@@ -34,14 +34,17 @@ func NewCoordination(logger *zap.Logger, cfg config.Coordination, tel embed.Tele
 // configured provider. It takes the place of BuildEnvironment when Blitz is
 // coordinated, and the node must be running. launched is when this instance was launched.
 // The simulation starts then if this instance builds the environment, and the others
-// learn it from that.
-func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.Load, cfg *config.Config, launched time.Time) (*datagen.Environment, error) {
+// learn it from that. All of it is one span of the node, with the steps below it.
+func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.Load, cfg *config.Config, launched time.Time) (env *datagen.Environment, err error) {
+	node := load.Node()
+	ctx, span := node.StartSpan(ctx, "blitz.environment.share")
+	defer func() { coordination.EndSpan(span, err) }()
 	coord, gens := cfg.Coordination, cfg.EffectiveGenerators()
 	if coord.Instance != coord.EnvironmentProvider && cfg.Environment != (config.EnvironmentConfig{}) {
 		logger.Warn("this instance's environment settings are not used, those of the provider are",
 			zap.String("provider", coord.EnvironmentProvider))
 	}
-	env, err := envshare.Share(ctx, load, envshare.Options{
+	env, err = envshare.Share(ctx, load, envshare.Options{
 		Instance: coord.Instance,
 		Provider: coord.EnvironmentProvider,
 		Timeout:  coord.StartTimeout,
@@ -60,9 +63,11 @@ func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.L
 		instances = append(instances, p.Instance)
 	}
 	if !slices.Equal(instances, coord.Partitions) {
-		return nil, fmt.Errorf("coordination.partitions is %v here, but the running simulation was started with %v: use the same list everywhere, and restart every instance to change it",
-			coord.Partitions, instances)
+		return nil, coordination.WithErrorType(fmt.Errorf("coordination.partitions is %v here, but the running simulation was started with %v: use the same list everywhere, and restart every instance to change it",
+			coord.Partitions, instances), "partitions_differ")
 	}
+	_, bindSpan := node.StartSpan(ctx, "blitz.environment.bind")
+	defer func() { coordination.EndSpan(bindSpan, err) }()
 	if len(instances) > 0 {
 		if err := describePartition(logger, env, coord, gens); err != nil {
 			return nil, err

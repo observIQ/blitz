@@ -41,7 +41,7 @@ type offer struct {
 //
 // Several instances may offer the same document, so that it outlives any one
 // of them. They must offer the same bytes. The span in ctx, if any, travels
-// with the document.
+// with the document. Offer has none of its own.
 func (n *Node) Offer(ctx context.Context, name string, p Payload) error {
 	if err := validateName("document name", name); err != nil {
 		return err
@@ -99,6 +99,13 @@ func (n *Node) serve(m *nats.Msg) {
 		return
 	}
 	size := uint64(len(o.payload.Data))
+	// One span for a document, not for each part of it.
+	if e.offset == 0 && e.span.IsValid() {
+		_, span := n.StartSpan(trace.ContextWithRemoteSpanContext(context.Background(), e.span), "blitz.coordination.serve",
+			trace.WithSpanKind(trace.SpanKindServer), trace.WithAttributes(
+				attrDocumentName.String(e.name), attrDocumentSize.Int(len(o.payload.Data)), attrPeer.String(e.instance)))
+		defer span.End()
+	}
 	// Past the end the reader gets an empty chunk, whose digest tells it that
 	// the document was replaced by a shorter one.
 	start := min(e.offset, size)
@@ -141,6 +148,9 @@ func (n *Node) withdrawOffers(ctx context.Context) {
 // result matches the digest its holder computed. It returns ErrNotOffered when
 // no instance offers the document at this moment. Any other error leaves that
 // open, except that ErrNotRunning and ErrDuplicateInstance are final.
+//
+// Fetch has no span of its own, since a caller may have to repeat it many times.
+// The span in ctx, if any, becomes the parent of the holder's.
 func (n *Node) Fetch(ctx context.Context, name string) (State, error) {
 	if err := validateName("document name", name); err != nil {
 		return State{}, err
@@ -212,7 +222,7 @@ func (n *Node) fetchChunk(ctx context.Context, nc *nats.Conn, name string, offse
 	ctx, cancel := context.WithTimeout(ctx, n.fetchTimeout)
 	defer cancel()
 	e := n.envelope(kindFetch)
-	e.name, e.offset = name, offset
+	e.name, e.offset, e.span = name, offset, trace.SpanContextFromContext(ctx)
 	request, err := e.encode(n.offerSubject(name))
 	if err != nil {
 		// Safety net: every name was validated, so encoding cannot fail.

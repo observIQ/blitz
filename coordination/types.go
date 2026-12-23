@@ -10,17 +10,17 @@ import (
 
 var (
 	// ErrNotRunning is returned by a call that needs a started Node.
-	ErrNotRunning = errors.New("coordination node is not running")
+	ErrNotRunning = WithErrorType(errors.New("coordination node is not running"), "not_running")
 	// ErrNotConnected is returned by Publish and Fetch while the NATS server is
 	// unreachable. Publish has not sent the event then.
-	ErrNotConnected = errors.New("not connected to a NATS server")
+	ErrNotConnected = WithErrorType(errors.New("not connected to a NATS server"), "not_connected")
 	// ErrDuplicateInstance means another live instance uses the same name.
-	ErrDuplicateInstance = errors.New("another instance is using the same instance name")
+	ErrDuplicateInstance = WithErrorType(errors.New("another instance is using the same instance name"), "duplicate_instance")
 	// ErrPayloadTooLarge means the message exceeds the NATS server's
 	// max_payload setting, or a document exceeds the 64 MiB that Offer takes.
-	ErrPayloadTooLarge = errors.New("payload is too large")
+	ErrPayloadTooLarge = WithErrorType(errors.New("payload is too large"), "payload_too_large")
 	// ErrNotOffered means that no instance offers the document right now.
-	ErrNotOffered = errors.New("no instance offers this document")
+	ErrNotOffered = WithErrorType(errors.New("no instance offers this document"), "not_offered")
 )
 
 // Payload is the opaque content of a state, an event or a document.
@@ -42,8 +42,8 @@ func (p Payload) clone() Payload {
 type State struct {
 	Name    string
 	Payload Payload
-	// SpanContext is the span the owner set the state in. It is not valid when
-	// the owner was not tracing.
+	// SpanContext is the owner's span for setting the state, or for a document
+	// the one it was offered in. It is not valid when the owner was not tracing.
 	SpanContext trace.SpanContext
 }
 

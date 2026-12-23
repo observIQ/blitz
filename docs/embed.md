@@ -207,7 +207,7 @@ type TelemetrySettings struct {
 
 **Nil-safe fallbacks.** Every field is optional. A nil `MeterProvider` or `TracerProvider` falls back to the process-global provider; a nil `LoggerProvider` leaves logs zap-only (no bridge). A zero-value bundle therefore behaves exactly as blitz did before providers were injectable, and `embed.NopTelemetry()` returns an all-no-op bundle for hosts that route nothing.
 
-**What blitz emits:** a `blitz.session` root span covering Start to Stop with a `blitz.generator.run` child span per module; per-generator and per-output metric instruments (`blitz.generator.entries`, and the rest); and blitz's internal zap logs, bridged to OTel when a `LoggerProvider` is set.
+**What blitz emits:** a `blitz.session` root span covering Start to Stop with a `blitz.generator.run` child span per module; for a coordinated instance, [spans of its work with the others](coordination.md#traces); per-generator and per-output metric instruments (`blitz.generator.entries`, and the rest); and blitz's internal zap logs, bridged to OTel when a `LoggerProvider` is set.
 
 ## Resource attributes
 
