@@ -36,6 +36,9 @@ func allGenerators() []config.Generator {
 	for _, os := range []string{"linux", "windows", "macos", "esxi", "xen-dom0", "nutanix-ahv", "openstack-kvm", "aix", "solaris", "freebsd", "openbsd"} {
 		gens = append(gens, config.Generator{Type: config.GeneratorTypeHostMetrics, HostMetrics: config.HostMetricsGeneratorConfig{OS: os}})
 	}
+	for _, kind := range datagen.MachineKinds() {
+		gens = append(gens, config.Generator{Type: config.GeneratorTypeHardware, Hardware: config.HardwareGeneratorConfig{Kind: string(kind)}})
+	}
 	for _, products := range [][]string{{"asm"}, {"nginx-plus"}, {"f5os"}} {
 		gens = append(gens, config.Generator{Type: config.GeneratorTypeF5, F5: config.F5GeneratorConfig{EnabledProducts: products}})
 	}

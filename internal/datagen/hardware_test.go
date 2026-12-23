@@ -499,3 +499,27 @@ func TestValidatingHardwareTakesLinearTime(t *testing.T) {
 		})
 	})
 }
+
+func TestMachineForFindsAMachineOfEachKind(t *testing.T) {
+	env := everyModel(t, 1)
+	for _, kind := range MachineKinds() {
+		m, ok := env.MachineFor("hardware", 0, kind)
+		require.True(t, ok, "%s", kind)
+		require.Equal(t, kind, m.Kind)
+		require.NotEmpty(t, m.Hardware())
+		require.Contains(t, env.Machines(), m)
+		again, _ := env.MachineFor("hardware", 0, kind)
+		require.Equal(t, m, again)
+		same, ok := env.MachineOf(m.Identity)
+		require.True(t, ok)
+		require.Equal(t, m, same)
+	}
+	first, _ := env.MachineFor("hardware", 0, KindStorageSystem)
+	second, _ := env.MachineFor("hardware", 1, KindStorageSystem)
+	require.NotEqual(t, first, second, "entries of one type get machines of their own")
+
+	_, ok := (&Environment{Systems: []*SystemIdentity{{Hostname: "virtual"}}}).MachineFor("hardware", 0, KindSystem)
+	require.False(t, ok, "a machine without hardware does not count")
+	_, ok = env.MachineOf(&SystemIdentity{})
+	require.False(t, ok)
+}
