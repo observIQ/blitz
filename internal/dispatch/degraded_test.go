@@ -119,7 +119,7 @@ func TestATraceGoesOnWithoutItsCache(t *testing.T) {
 	g, consumer := gens[0], &sink{}
 	from := endpointOf(t, env, g)
 	from.Software = hostIdentity(env, g, 0).Program()
-	conds, err := NewConditions(zap.NewNop(), clockwork.NewRealClock(), env, []condition.Effect{{Target: link(from, datagen.RequirementCache), Absent: true, Isolated: true}})
+	conds, err := NewConditions(zap.NewNop(), clockwork.NewRealClock(), env, []condition.Effect{{Target: condition.Link(from, datagen.RequirementCache), Absent: true, Isolated: true}})
 	require.NoError(t, err)
 	mod, err := ForEmbedAt(zap.NewNop(), g, 0, consumer.consumers(), nil, env, conds, embed.NopTelemetry())
 	require.NoError(t, err)
