@@ -163,6 +163,8 @@ leaves, Blitz calls `EnvironmentChanged`:
 [The contract](../../docs/plugin-interface.md#contributing-to-the-environment) lists the
 surfaces and what an answer has to have. `Contribute` answers for the surfaces in
 `Grants`, and `Granted(surface)` asks for one.
+[examples/sitenames](examples/sitenames/README.md) replaces the hostnames and explains each
+decision.
 
 - **Overriding needs the user.** Their entry for the plugin has to list the surface under
   `datagen`, or to have a `priority`. If neither is there and the plugin cannot add

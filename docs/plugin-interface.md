@@ -506,6 +506,9 @@ member:
 Later versions of Blitz can have more members. The family `profile`, for sets of
 behavior, is reserved: Blitz has no behavior profiles yet and refuses its surfaces.
 
+[Site Names](../sdk/go/examples/sitenames/README.md) is a complete example. It overrides
+`naming.hostname`, and its guide explains each decision.
+
 Blitz derives everything else in an `Environment` from these parts, so no plugin
 changes it: clocks and time servers, locations, certificates, accounts, access policies,
 relationships, hardware, change events, failures, traffic and the
