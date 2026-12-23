@@ -10,11 +10,14 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
 	coordinationv1 "github.com/observiq/blitz/proto/blitz/coordination/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,6 +26,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/trace"
+	"go.uber.org/zap/zaptest/observer"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -328,7 +332,7 @@ func TestSubscribeAndCancelWhileRunning(t *testing.T) {
 
 	s2.Cancel()
 	require.NoError(t, a.nc.Flush())
-	require.Equal(t, 4, a.nc.NumSubscriptions(), "the member, state, direct and request inbox subscriptions remain")
+	require.Equal(t, 3, a.nc.NumSubscriptions(), "the member, state and direct subscriptions remain")
 }
 
 // TestSlowSubscriberMissesEventsButNothingElse blocks one handler until its
@@ -500,47 +504,341 @@ func TestReconnectAfterServerRestart(t *testing.T) {
 	require.NotZero(t, aLogs.FilterMessageSnippet("reconnected").Len())
 }
 
+// TestDuplicateInstanceCannotStart pins that the running instance keeps its
+// name, also when its clock is ahead of the newcomer's.
 func TestDuplicateInstanceCannotStart(t *testing.T) {
 	srv := startServer(t, nil)
-	a := startNode(t, testConfig(srv.ClientURL(), "a"), Options{})
+	a := startNode(t, testConfig(srv.ClientURL(), "a"), Options{Clock: clockwork.NewFakeClockAt(time.Now().Add(time.Hour))})
+	b := startNode(t, testConfig(srv.ClientURL(), "b"), Options{})
+	requireInstances(t, b, "a", "b")
+	before := member(b, "a").Incarnation
 	dup, err := New(testConfig(srv.ClientURL(), "a"), Options{})
 	require.NoError(t, err)
-	require.ErrorIs(t, dup.Start(context.Background()), ErrDuplicateInstance)
+	err = dup.Start(context.Background())
+	require.ErrorIs(t, err, ErrDuplicateInstance)
+	require.ErrorContains(t, err, `"a"`)
+	require.ErrorIs(t, dup.Err(), ErrDuplicateInstance)
 	require.NoError(t, dup.Stop(context.Background()))
 	require.NoError(t, a.SetState(context.Background(), "s", text("v")), "the first instance is unaffected")
+	require.NoError(t, a.Err())
+	requireState(t, b, "a", map[string]string{"s": "v"})
+	require.Equal(t, before, member(b, "a").Incarnation, "the others never saw the newcomer")
 }
 
-func TestSupersededInstanceStopsPublishing(t *testing.T) {
+// TestOnlyOneOfManyStartsWins starts processes of one name together. Every
+// start ends, and exactly one instance is left.
+func TestOnlyOneOfManyStartsWins(t *testing.T) {
+	srv := startServer(t, nil)
+	for range 20 {
+		nodes := make([]*Node, 4)
+		errs := make([]error, len(nodes))
+		clock := fakeClock() // the same moment for all of them
+		for i := range nodes {
+			var err error
+			nodes[i], err = New(testConfig(srv.ClientURL(), "a"), Options{})
+			require.NoError(t, err)
+			nodes[i].claimTimeout = quiet
+			nodes[i].incarnation = newIncarnation(clock.Now())
+		}
+		var wg sync.WaitGroup
+		for i, n := range nodes {
+			wg.Go(func() { errs[i] = n.Start(context.Background()) })
+		}
+		wg.Wait()
+		started := 0
+		for i, n := range nodes {
+			if errs[i] == nil {
+				started++
+				require.NoError(t, n.SetState(context.Background(), "s", text("v")))
+			} else {
+				require.ErrorIs(t, errs[i], ErrDuplicateInstance)
+			}
+		}
+		require.Equal(t, 1, started)
+		for _, n := range nodes {
+			stopNode(t, n)
+		}
+	}
+}
+
+func TestIncarnationsDiffer(t *testing.T) {
+	now := time.Now()
+	seen := map[uint64]bool{}
+	for range 100 {
+		seen[newIncarnation(now)] = true
+	}
+	require.Greater(t, len(seen), 90, "two runs of the same moment can be told apart")
+	require.Less(t, newIncarnation(now), newIncarnation(now.Add(time.Second)))
+	require.NotZero(t, newIncarnation(time.Unix(0, 0)))
+	require.NotZero(t, newIncarnation(time.Unix(-5, 0)))
+}
+
+// claimFrom sends a claim as a starting process does, and returns the kind of
+// answer, or "" when there is none for a while.
+func claimFrom(t *testing.T, p *rawPeer, subject string) string {
+	t.Helper()
+	m, err := p.nc.Request(subject, p.encode(&coordinationv1.Envelope{Body: &coordinationv1.Envelope_Claim{Claim: &coordinationv1.Claim{}}}), quiet)
+	if err != nil {
+		return ""
+	}
+	require.NotNil(t, wire(t, m).GetClaimed())
+	return "claimed"
+}
+
+// TestClaimOrder pins the rule between processes that start together: the
+// earlier run stays. A process that already runs always does.
+func TestClaimOrder(t *testing.T) {
+	srv := startServer(t, nil)
+	const direct = "blitz.sim.direct.a"
+	starting := func(t *testing.T, incarnation uint64) (n *Node, result chan error) {
+		// A subscriber that never answers keeps the start waiting.
+		silent, err := nats.Connect(srv.ClientURL())
+		require.NoError(t, err)
+		t.Cleanup(silent.Close)
+		claims, err := silent.SubscribeSync(direct)
+		require.NoError(t, err)
+		require.NoError(t, silent.Flush())
+		n, err = New(testConfig(srv.ClientURL(), "a"), Options{})
+		require.NoError(t, err)
+		n.incarnation = incarnation
+		result = make(chan error, 1)
+		go func() { result <- n.Start(context.Background()) }()
+		t.Cleanup(func() { stopNode(t, n) })
+		_, err = claims.NextMsg(waitFor)
+		require.NoError(t, err)
+		return n, result
+	}
+
+	t.Run("later one is refused", func(t *testing.T) {
+		n, result := starting(t, 5)
+		require.Equal(t, "claimed", claimFrom(t, newRawPeer(t, srv.ClientURL(), "a", 6), direct))
+		require.Empty(t, result)
+		stopNode(t, n)
+		require.ErrorIs(t, <-result, context.Canceled)
+	})
+	t.Run("earlier one is not", func(t *testing.T) {
+		_, result := starting(t, 5)
+		require.Empty(t, claimFrom(t, newRawPeer(t, srv.ClientURL(), "a", 4), direct))
+		require.ErrorIs(t, <-result, ErrDuplicateInstance)
+	})
+	for name, incarnation := range map[string]uint64{"earlier run is alive": 4, "later run is alive": 6} {
+		t.Run(name, func(t *testing.T) {
+			_, result := starting(t, 5)
+			newRawPeer(t, srv.ClientURL(), "a", incarnation).heartbeat(0)
+			require.ErrorIs(t, <-result, ErrDuplicateInstance)
+		})
+	}
+	t.Run("a running one that asks for the name", func(t *testing.T) {
+		_, result := starting(t, 5)
+		p := newRawPeer(t, srv.ClientURL(), "a", 6)
+		require.NoError(t, p.nc.PublishRequest(direct, direct, p.encode(&coordinationv1.Envelope{Body: &coordinationv1.Envelope_Claim{Claim: &coordinationv1.Claim{}}})))
+		require.ErrorIs(t, <-result, ErrDuplicateInstance)
+	})
+	t.Run("another version", func(t *testing.T) {
+		_, result := starting(t, 5)
+		b, err := proto.Marshal(&coordinationv1.Envelope{ProtocolVersion: 99, Instance: "a", Incarnation: 1})
+		require.NoError(t, err)
+		newRawPeer(t, srv.ClientURL(), "a", 1).sendRaw("blitz.sim.member", b)
+		require.ErrorIs(t, <-result, ErrDuplicateInstance)
+	})
+	t.Run("messages that decide nothing", func(t *testing.T) {
+		n, result := starting(t, 5)
+		newRawPeer(t, srv.ClientURL(), "b", 1).heartbeat(0)
+		newRawPeer(t, srv.ClientURL(), "a", 1).leave()
+		newRawPeer(t, srv.ClientURL(), "a", 1).sendRaw("blitz.sim.member", []byte("?"))
+		require.Never(t, func() bool { return len(result) > 0 }, quiet, tick)
+		stopNode(t, n)
+		require.Error(t, <-result)
+	})
+}
+
+// The server can restart while a claim waits for a silent connection. The name is then
+// free, unless somebody answers.
+func TestAClaimOutlastsAServerRestart(t *testing.T) {
+	for name, tc := range map[string]struct {
+		back bool // the server
+		err  error
+	}{"the server comes back": {true, nil}, "it does not": {false, nats.ErrReconnectBufExceeded}} {
+		t.Run(name, func(t *testing.T) {
+			g := startGate(t)
+			srv := g.open(t, nil)
+			stale := newRawPeer(t, g.url, "a", 1)
+			claims, err := stale.nc.SubscribeSync("blitz.sim.direct.a")
+			require.NoError(t, err)
+			require.NoError(t, stale.nc.Flush())
+			logger, logs := observedLogger()
+			clock := fakeClock()
+			n, err := New(testConfig(g.url, "a"), Options{Logger: logger, Clock: clock})
+			require.NoError(t, err)
+			result := make(chan error, 1)
+			go func() { result <- n.Start(context.Background()) }()
+			t.Cleanup(func() { stopNode(t, n) })
+			_, err = claims.NextMsg(waitFor)
+			require.NoError(t, err)
+			ctx, cancel := context.WithTimeout(context.Background(), waitFor)
+			defer cancel()
+			require.NoError(t, clock.BlockUntilContext(ctx, 1))
+
+			stale.nc.Close()
+			g.stop(srv)
+			require.Eventually(t, func() bool { return logs.FilterMessageSnippet("lost the connection").Len() > 0 }, waitFor, tick)
+			clock.Advance(n.claimTimeout)
+			require.NoError(t, clock.BlockUntilContext(ctx, 1), "it goes on waiting")
+			require.Empty(t, result)
+			if !tc.back {
+				clock.Advance(n.cfg.StartTimeout)
+				require.ErrorIs(t, <-result, tc.err)
+				return
+			}
+			g.open(t, nil)
+			require.Eventually(t, func() bool { return logs.FilterMessageSnippet("reconnected").Len() > 0 }, waitFor, tick)
+			clock.Advance(n.claimTimeout)
+			require.NoError(t, <-result)
+		})
+	}
+}
+
+// Two messages can tell an instance that its name is taken before it has stopped.
+func TestAnInstanceStepsAsideOnce(t *testing.T) {
 	srv := startServer(t, nil)
 	logger, logs := observedLogger()
 	a := startNode(t, testConfig(srv.ClientURL(), "a"), Options{Logger: logger})
-
-	// An older run's leftovers do not displace the live one.
-	newRawPeer(t, srv.ClientURL(), "a", 1).heartbeat(0)
-	newRawPeer(t, srv.ClientURL(), "a", math.MaxUint64).heartbeat(0)
-	require.Eventually(t, func() bool {
-		return errors.Is(a.Publish(context.Background(), "t", 0, text("x")), ErrDuplicateInstance)
-	}, waitFor, tick)
-	require.ErrorIs(t, a.SetState(context.Background(), "s", text("x")), ErrDuplicateInstance)
-	// The error is logged after the instance has stepped aside.
-	require.Eventually(t, func() bool { return logs.FilterMessageSnippet("same instance name").Len() == 1 }, waitFor, tick)
+	a.stepAside()
+	a.stepAside()
+	<-a.Done()
+	require.Equal(t, 1, logs.FilterMessageSnippet("same instance name").Len())
+	require.Zero(t, logs.FilterMessageSnippet("could not announce leaving").Len())
 }
 
-// TestUnansweredClaimDoesNotBlockStart covers a crashed predecessor whose
-// connection the server has not noticed is dead.
-func TestUnansweredClaimDoesNotBlockStart(t *testing.T) {
+// TestTwoRunningInstancesOfOneName covers two that met only after a network
+// split: the one that started first stays, whoever notices the other.
+func TestTwoRunningInstancesOfOneName(t *testing.T) {
 	srv := startServer(t, nil)
-	peer := newRawPeer(t, srv.ClientURL(), "a", 1)
-	_, err := peer.nc.SubscribeSync("blitz.sim.direct.a")
+	const direct = "blitz.sim.direct.a"
+
+	t.Run("the later one gives way", func(t *testing.T) {
+		logger, logs := observedLogger()
+		b := startNode(t, testConfig(srv.ClientURL(), "b"), Options{})
+		a := startNode(t, testConfig(srv.ClientURL(), "a"), Options{Logger: logger})
+		requireInstances(t, b, "a", "b")
+		old := newRawPeer(t, srv.ClientURL(), "a", 1)
+
+		// An older run that does not answer is dead, and changes nothing.
+		old.heartbeat(0)
+		require.Never(t, func() bool { return a.Err() != nil }, quiet, tick)
+
+		old.serve(direct, func(*coordinationv1.Envelope) []byte {
+			return old.encode(&coordinationv1.Envelope{Body: &coordinationv1.Envelope_Claimed{Claimed: &coordinationv1.Claimed{}}})
+		})
+		old.heartbeat(0)
+		select {
+		case <-a.Done():
+		case <-time.After(waitFor):
+			t.Fatal("still running")
+		}
+		require.ErrorIs(t, a.Err(), ErrDuplicateInstance)
+		require.ErrorIs(t, a.Publish(context.Background(), "t", 0, text("x")), ErrDuplicateInstance)
+		require.ErrorIs(t, a.SetState(context.Background(), "s", text("x")), ErrDuplicateInstance)
+		require.Equal(t, 1, logs.FilterMessageSnippet("same instance name").Len())
+		requireInstances(t, b, "b") // it says that it leaves
+		old.heartbeat(0)
+		requireInstances(t, b, "a", "b")
+		require.Equal(t, uint64(1), member(b, "a").Incarnation)
+		stopNode(t, a)
+		require.ErrorIs(t, a.Err(), ErrDuplicateInstance, "Stop does not hide the reason")
+	})
+
+	t.Run("the earlier one stays", func(t *testing.T) {
+		a := startNode(t, testConfig(srv.ClientURL(), "a"), Options{})
+		later := newRawPeer(t, srv.ClientURL(), "a", math.MaxUint64)
+		answers, err := later.nc.SubscribeSync(direct)
+		require.NoError(t, err)
+		later.heartbeat(0)
+		m, err := answers.NextMsg(waitFor)
+		require.NoError(t, err)
+		require.NotNil(t, wire(t, m).GetClaimed(), "it tells the other")
+		// What a later run claims to be does not matter.
+		later.send(direct, &coordinationv1.Envelope{Body: &coordinationv1.Envelope_Claimed{Claimed: &coordinationv1.Claimed{}}})
+		later.leave()
+		require.Never(t, func() bool { return a.Err() != nil }, quiet, tick)
+		require.NoError(t, a.Publish(context.Background(), "t", 0, text("x")))
+	})
+}
+
+// TestInstancesMeetAfterASplit joins two servers that each have an instance of
+// one name.
+func TestInstancesMeetAfterASplit(t *testing.T) {
+	route := func(o *server.Options) {
+		o.Cluster = server.ClusterOpts{Name: "c", Host: "127.0.0.1", Port: server.RANDOM_PORT}
+	}
+	one := startServer(t, route)
+	g := startGate(t)
+	alone := g.open(t, nil)
+	earlier := startNode(t, testConfig(one.ClientURL(), "a"), Options{})
+	later, err := New(testConfig(g.url, "a"), Options{})
 	require.NoError(t, err)
-	require.NoError(t, peer.nc.Flush(), "the server knows the subscription")
-	logger, logs := observedLogger()
-	n, err := New(testConfig(srv.ClientURL(), "a"), Options{Logger: logger})
+	// Two nodes made within a millisecond can be numbered either way.
+	later.incarnation = earlier.incarnation + 1
+	require.NoError(t, later.Start(context.Background()))
+	t.Cleanup(func() { stopNode(t, later) })
+
+	g.stop(alone)
+	g.open(t, func(o *server.Options) {
+		route(o)
+		o.Routes = server.RoutesFromStr("nats://" + one.ClusterAddr().String())
+	})
+	require.Eventually(t, func() bool { return errors.Is(later.Err(), ErrDuplicateInstance) }, waitFor, tick)
+	<-later.Done()
+	require.NoError(t, earlier.Err())
+	require.NoError(t, earlier.Publish(context.Background(), "t", 0, text("x")))
+}
+
+// TestStaleConnectionHoldsTheNameUntilItTimesOut covers a crashed run whose
+// connection the server has not noticed is dead.
+func TestStaleConnectionHoldsTheNameUntilItTimesOut(t *testing.T) {
+	srv := startServer(t, nil)
+	stale := newRawPeer(t, srv.ClientURL(), "a", 1)
+	claims, err := stale.nc.SubscribeSync("blitz.sim.direct.a")
 	require.NoError(t, err)
-	n.claimTimeout = quiet
-	require.NoError(t, n.Start(context.Background()))
+	require.NoError(t, stale.nc.Flush())
+	alone := srv.NumSubscriptions()
+	start := func() (*Node, *clockwork.FakeClock, *observer.ObservedLogs, chan error) {
+		logger, logs := observedLogger()
+		clock := fakeClock()
+		n, err := New(testConfig(srv.ClientURL(), "a"), Options{Logger: logger, Clock: clock})
+		require.NoError(t, err)
+		result := make(chan error, 1)
+		go func() { result <- n.Start(context.Background()) }()
+		t.Cleanup(func() { stopNode(t, n) })
+		_, err = claims.NextMsg(waitFor)
+		require.NoError(t, err)
+		return n, clock, logs, result
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), waitFor)
+	defer cancel()
+
+	n, clock, logs, result := start()
+	require.NoError(t, clock.BlockUntilContext(ctx, 1))
+	clock.Advance(n.claimTimeout)
+	_, err = claims.NextMsg(waitFor)
+	require.NoError(t, err, "it asks again")
+	require.NoError(t, clock.BlockUntilContext(ctx, 1))
+	require.Empty(t, result)
+	require.Equal(t, 1, logs.FilterMessageSnippet("does not answer").Len())
+	clock.Advance(n.cfg.MemberTimeout)
+	require.NoError(t, <-result)
 	stopNode(t, n)
-	require.Equal(t, 1, logs.FilterMessageSnippet("did not answer").Len())
+	require.Eventually(t, func() bool { return srv.NumSubscriptions() == alone }, waitFor, tick, "the server dropped the node")
+
+	// The name is free as soon as the server drops the connection.
+	n, clock, _, result = start()
+	require.NoError(t, clock.BlockUntilContext(ctx, 1))
+	before, dropped := srv.NumSubscriptions(), uint32(stale.nc.NumSubscriptions()) // #nosec G115 -- a few
+	stale.nc.Close()
+	// The server hears of it later, and until then nobody answers the next claim.
+	require.Eventually(t, func() bool { return srv.NumSubscriptions() == before-dropped }, waitFor, tick)
+	clock.Advance(n.claimTimeout)
+	require.NoError(t, <-result)
 }
 
 func TestPayloadTooLarge(t *testing.T) {

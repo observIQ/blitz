@@ -25,6 +25,7 @@ var excluded = map[string]string{
 	"Environment.machinePicks": "which machine each hardware generator describes, redone by the reader for its own config",
 	"Environment.graph":        "a cache of what the rest tells, built again by the reader",
 	"Environment.bindings":     "the generators the sending process runs, recorded by the reader for its own config",
+	"Environment.own":          "the machines the sending process speaks for, set by the reader from its own name",
 }
 
 // references lists the fields that point at a user of the same environment,
@@ -229,6 +230,13 @@ func filledEnvironment(t *testing.T, bit int) *datagen.Environment {
 		if i == 1 {
 			f.Targets, f.Component = []datagen.Endpoint{{MachineID: env.Machines()[0].ID}}, env.Systems[0].Hardware.Components[0].ID
 		}
+	}
+	for i, m := range env.Machines() {
+		p := env.Partitions[i%len(env.Partitions)]
+		if i < len(env.Partitions) {
+			p.MachineIDs = nil
+		}
+		p.MachineIDs = append(p.MachineIDs, m.ID)
 	}
 	return env
 }

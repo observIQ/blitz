@@ -43,14 +43,14 @@ func TestDomainControllersRunWindowsServer(t *testing.T) {
 	}
 }
 
-// drawnSystems are the systems of a fleet as they are drawn. So many more follow them
-// that one is drawn as the domain controller, and none of these has to become it.
+// drawnSystems are the systems of a fleet as they are drawn.
 func drawnSystems(t *testing.T, seed int64, count int) []*SystemIdentity {
 	t.Helper()
-	systems, err := generateSystems(seed, seed, seed, 100, nil, GenerateDomainIdentity(seed, "", clockNow), generateNetworksList(seed, 4), clockNow, nil)
-	require.NoError(t, err)
+	b := newSystemBuilder(seed, seed, seed, GenerateDomainIdentity(seed, "", clockNow), generateNetworksList(seed, 4), clockNow, nil)
 	var out []*SystemIdentity
-	for _, s := range systems[:count] {
+	for range count {
+		s, err := b.build(weightedSelect(b.r, fleetSpecs, fleetWeights))
+		require.NoError(t, err)
 		out = append(out, identityOf(s))
 	}
 	return out

@@ -365,6 +365,8 @@ func TestToProtoRejects(t *testing.T) {
 		"nil failure":          {&datagen.Environment{Failures: []*datagen.Failure{nil}}, "failures[0] is nil"},
 		"failure time":         {&datagen.Environment{Failures: []*datagen.Failure{{Time: year10000}}}, "failures.time"},
 		"failure of nobody":    {&datagen.Environment{Failures: []*datagen.Failure{{ID: "f", Time: fixedNow, Kind: datagen.FailureCrash, State: datagen.FailureDown, Lasts: 1, Targets: []datagen.Endpoint{{MachineID: "system/nobody"}}}}}, `"system/nobody"`},
+		"nil partition":        {&datagen.Environment{Partitions: []*datagen.Partition{nil}}, "partitions[0] is nil"},
+		"unowned machine":      {&datagen.Environment{Systems: []*datagen.SystemIdentity{{Hostname: "web"}}, Partitions: []*datagen.Partition{{Instance: "a"}}}, `"system/web" is in no partition`},
 		"network device admin": {&datagen.Environment{NetworkSystems: []*datagen.NetworkSystemIdentity{{AdminUserRef: alice}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -403,6 +405,8 @@ func TestFromProtoRejects(t *testing.T) {
 		"parentless part":   {&environmentv1.Environment{Mainframes: []*environmentv1.Mainframe{{Hardware: &environmentv1.Hardware{Components: []*environmentv1.Component{{Id: "fan-1", Type: "fan", Parent: "psu-9"}}}}}}, `"psu-9"`},
 		"nil failure":       {&environmentv1.Environment{Failures: []*environmentv1.Failure{nil}}, "failures[0] is nil"},
 		"failure of nobody": {&environmentv1.Environment{Failures: []*environmentv1.Failure{{Id: "f", Time: timestamppb.New(fixedNow), Kind: "crash", State: "down", Lasts: 1, Targets: []*environmentv1.RelationshipEndpoint{{MachineId: "system/nobody"}}}}}, `"system/nobody"`},
+		"nil partition":     {&environmentv1.Environment{Partitions: []*environmentv1.Partition{nil}}, "partitions[0] is nil"},
+		"machine twice":     {&environmentv1.Environment{Systems: []*environmentv1.System{{Hostname: "web"}}, Partitions: []*environmentv1.Partition{{Instance: "a", MachineIds: []string{"system/web"}}, {Instance: "b", MachineIds: []string{"system/web"}}}}, `"system/web" is in the partitions of "a" and "b"`},
 		"unknown admin":     {&environmentv1.Environment{NetworkSystems: []*environmentv1.NetworkSystem{{AdminUsername: "alice"}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {

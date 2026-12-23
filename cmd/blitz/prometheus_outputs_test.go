@@ -17,10 +17,7 @@ import (
 // given output block, so run returns once the count is reached.
 func runCountedHostMetrics(t *testing.T, outputYAML string) error {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := l.Addr().(*net.TCPAddr).Port
-	require.NoError(t, l.Close())
+	port := freePort(t)
 	yaml := fmt.Sprintf("generator:\n  type: hostmetrics\n  count: 5\n  hostmetrics:\n    rate: 1ms\n%smetrics:\n  port: %d\n", outputYAML, port)
 	path := filepath.Join(t.TempDir(), "blitz.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(yaml), 0o600))

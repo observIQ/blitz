@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,10 +19,7 @@ func runReplay(t *testing.T, input string, count int) string {
 	in := filepath.Join(dir, "capture.log")
 	out := filepath.Join(dir, "out.log")
 	require.NoError(t, os.WriteFile(in, []byte(input), 0o600))
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := l.Addr().(*net.TCPAddr).Port
-	require.NoError(t, l.Close())
+	port := freePort(t)
 	yaml := fmt.Sprintf(`generator:
   type: filegen
   count: %d
@@ -88,7 +84,9 @@ func TestRunFilegenReplayMissingSource(t *testing.T) {
     mode: replay
 output:
   type: nop
-`, filepath.Join(dir, "missing.log"))
+metrics:
+  port: %d
+`, filepath.Join(dir, "missing.log"), freePort(t))
 	path := filepath.Join(dir, "blitz.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(yaml), 0o600))
 	origFile := configFile
@@ -117,10 +115,7 @@ func replayListWithRunCount(t *testing.T, entryCount, runCount, want string) {
 	in := filepath.Join(dir, "capture.log")
 	out := filepath.Join(dir, "out.log")
 	require.NoError(t, os.WriteFile(in, []byte("a\nb\nc\n"), 0o600))
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := l.Addr().(*net.TCPAddr).Port
-	require.NoError(t, l.Close())
+	port := freePort(t)
 	yaml := fmt.Sprintf(`generators:
   - type: filegen%s
     filegen:

@@ -1137,43 +1137,49 @@ func TestMoreMachinesKeepTheRelationshipsOfTheOthers(t *testing.T) {
 			{Applications: []string{AppPostgreSQL}}, {OS: OSMacOS}, {OS: OSESXi}, {OS: OSAIX},
 		}
 		before, after := clockEnvironment(t, sharedSeed(seed), opts), clockEnvironment(t, sharedSeed(seed), more)
-		old := machinesByID(before)
-		require.Greater(t, len(machinesByID(after)), len(old))
-
-		type requirement struct {
-			from Endpoint
-			kind RelationshipType
-			name string
-		}
-		about := func(r *Relationship) requirement { return requirement{r.From, r.Type, r.Requirement} }
-		joined, now, moved := map[requirement]bool{}, map[Relationship]bool{}, map[string]bool{}
-		for r := range graphOf(t, after).All() {
-			now[r] = true
-			if _, known := old[r.To.MachineID]; !known {
-				joined[about(&r)] = true
-			}
-			if _, known := old[r.From.MachineID]; !known && strings.HasPrefix(r.Requirement, requirementPool) {
-				moved[r.Requirement] = true // to a new load balancer
-			}
-		}
-		kept := 0
-		for _, r := range before.Relationships {
-			if joined[about(r)] || moved[r.Requirement] {
-				continue // it now uses a new machine
-			}
-			if r.Requirement == RequirementStorage && slices.ContainsFunc(before.Relationships, func(c *Relationship) bool {
-				return c.Type == ReplicatesTo && c.To == r.From && joined[requirement{c.From, DependsOn, RequirementStorage}]
-			}) {
-				continue // its primary now uses the new array, so the array that one had is free for it
-			}
-			if r.Type == TalksTo && old[r.To.MachineID].Kind == KindNetworkSystem {
-				continue // a user goes to a web server, and a new one may be behind another load balancer
-			}
-			require.True(t, now[*r], "seed %d: %v is gone", seed, *r)
-			kept++
-		}
-		require.Greater(t, kept, len(before.Relationships)/3, "seed %d", seed)
+		require.Greater(t, len(after.Machines()), len(before.Machines()))
+		require.Greater(t, requireRelationshipsKept(t, before, after, fmt.Sprintf("seed %d", seed)), len(before.Relationships)/3, "seed %d", seed)
 	}
+}
+
+// requireRelationshipsKept requires that after, which is before with more
+// machines, changes only the relationships that new machines take part in.
+func requireRelationshipsKept(t *testing.T, before, after *Environment, at string) (kept int) {
+	t.Helper()
+	old := machinesByID(before)
+
+	type requirement struct {
+		from Endpoint
+		kind RelationshipType
+		name string
+	}
+	about := func(r *Relationship) requirement { return requirement{r.From, r.Type, r.Requirement} }
+	joined, now, moved := map[requirement]bool{}, map[Relationship]bool{}, map[string]bool{}
+	for r := range graphOf(t, after).All() {
+		now[r] = true
+		if _, known := old[r.To.MachineID]; !known {
+			joined[about(&r)] = true
+		}
+		if _, known := old[r.From.MachineID]; !known && strings.HasPrefix(r.Requirement, requirementPool) {
+			moved[r.Requirement] = true // to a new load balancer
+		}
+	}
+	for _, r := range before.Relationships {
+		if joined[about(r)] || moved[r.Requirement] {
+			continue // it now uses a new machine
+		}
+		if r.Requirement == RequirementStorage && slices.ContainsFunc(before.Relationships, func(c *Relationship) bool {
+			return c.Type == ReplicatesTo && c.To == r.From && joined[requirement{c.From, DependsOn, RequirementStorage}]
+		}) {
+			continue // its primary now uses the new array, so the array that one had is free for it
+		}
+		if r.Type == TalksTo && old[r.To.MachineID].Kind == KindNetworkSystem {
+			continue // a user goes to a web server, and a new one may be behind another load balancer
+		}
+		require.True(t, now[*r], "%s: %v is gone", at, *r)
+		kept++
+	}
+	return kept
 }
 
 func TestSmallFleetsHaveAGraph(t *testing.T) {

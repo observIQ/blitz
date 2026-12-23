@@ -40,6 +40,11 @@ func TestCoordinationValidate(t *testing.T) {
 		"node config":              {func(c *Coordination) { c.Instance = "" }, "coordination: instance is required"},
 		"no provider":              {func(c *Coordination) { c.EnvironmentProvider = "" }, "coordination.environmentProvider is required"},
 		"bad provider":             {func(c *Coordination) { c.EnvironmentProvider = "a b" }, "coordination: environmentProvider"},
+		"partitions, no servers":   {func(c *Coordination) { *c = Coordination{Partitions: []string{"a"}} }, "coordination.partitions is set but coordination.servers is empty"},
+		"partition name":           {func(c *Coordination) { c.Partitions = []string{"a", "b c"} }, "coordination: partitions[1]"},
+		"partition twice":          {func(c *Coordination) { c.Partitions = []string{"a", "b", "a"} }, `coordination.partitions lists "a" twice`},
+		"instance not a partition": {func(c *Coordination) { c.Instance, c.Partitions = "c", []string{"a", "b"} }, `coordination.partitions does not list this instance, "c"`},
+		"provider not a partition": {func(c *Coordination) { c.EnvironmentProvider, c.Partitions = "c", []string{"a", "b"} }, `coordination.partitions does not list the environment provider, "c"`},
 		"missing credentials file": {func(c *Coordination) { c.CredentialsFile = "/does/not/exist" }, "coordination: credentialsFile"},
 		"tls server without tls":   {func(c *Coordination) { c.Servers = []string{"nats://x", "tls://y"} }, "coordination.enableTLS"},
 		"bad tls":                  {func(c *Coordination) { c.EnableTLS, c.TLS.Certificate = true, "x" }, "coordination TLS validation failed"},
@@ -54,6 +59,9 @@ func TestCoordinationValidate(t *testing.T) {
 	}
 
 	c := validCoordination()
+	c.EnvironmentProvider, c.Partitions = "b", []string{"b", "a"}
+	require.NoError(t, c.Validate())
+	c = validCoordination()
 	c.TLS.MinTLSVersion = TLSVersion12
 	require.NoError(t, c.Validate(), "the default is not a setting of the user")
 	c.CredentialsFile = filepath.Join(t.TempDir(), "a.creds")
@@ -78,6 +86,7 @@ func TestCoordinationRefusesSettingsWithoutEffect(t *testing.T) {
 		"simulation":          func(c *Coordination) { c.Simulation = "sim" },
 		"instance":            func(c *Coordination) { c.Instance = "a" },
 		"environmentProvider": func(c *Coordination) { c.EnvironmentProvider = "a" },
+		"partitions":          func(c *Coordination) { c.Partitions = []string{"a"} },
 		"heartbeatInterval":   func(c *Coordination) { c.HeartbeatInterval = time.Second },
 		"memberTimeout":       func(c *Coordination) { c.MemberTimeout = time.Second },
 		"startTimeout":        func(c *Coordination) { c.StartTimeout = time.Second },
