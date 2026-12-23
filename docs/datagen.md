@@ -48,8 +48,8 @@ environment:
     systems: 99999               # per-type overrides (optional)
     users: 88888
     # groups, services, applications, networks, domains, storage_systems,
-    # and network_systems fall back to shared when omitted or set to -1;
-    # setting any of them to 0 or a positive int gives that type its own
+    # network_systems, and machine_types fall back to shared when omitted or
+    # set to -1; setting any of them to 0 or a positive int gives that type its own
     # deterministic seed.
 ```
 
@@ -300,9 +300,9 @@ platform is the only software they run.
 
 Alongside the general-purpose `SystemIdentity`, datagen models purpose-built
 appliances that run an embedded `ApplianceOS` rather than a general-purpose OS.
-The classes modeled so far are storage arrays (`StorageSystemIdentity`) and
-network hardware (`NetworkSystemIdentity`); further appliance classes follow the
-same pattern (identity struct, vendor pools, `Validate()`, and Environment
+The classes modeled so far are storage arrays (`StorageSystemIdentity`),
+network hardware (`NetworkSystemIdentity`), and the
+[machine types](#machine-types) below; further classes follow the same pattern (identity struct, vendor pools, `Validate()`, and Environment
 composition).
 
 ### `ApplianceOS` taxonomy (`appliance.go`)
@@ -328,6 +328,7 @@ records parse the way genuine device output does:
 | Junos | `Junos: 23.4R1` |
 | PAN-OS | `PAN-OS 11.0.4` |
 | FortiOS | `FortiOS v7.4.3` |
+| Others | `<family> <version>`, such as `DXi 5.3.1` or `z/OS 3.1` |
 
 Each family maps to exactly one vendor, so vendor/family coherence is
 structural: a NimbleOS is always HPE and can never carry another vendor's
@@ -365,6 +366,28 @@ first vendor pool spans F5, Cisco (IOS-XE and NX-OS), Arista, Juniper, Palo
 Alto, and Fortinet. `Validate()` requires vendor/OS coherence, at least one
 facet, and a VPN facet that agrees with the firewall.
 
+### Machine types
+
+Five more kinds of machine share the `machine_types` seed. Each kind has its own
+random stream, so the count of one never changes another.
+
+| Type | File | Models | What sets it apart |
+|------|------|--------|--------------------|
+| `ObjectStoreIdentity` | `object_store.go` | IBM Cloud Object Storage (Slicestor 2212A) | Twelve storage nodes behind one S3 endpoint. No serial number, since IBM does not publish its form. |
+| `BackupApplianceIdentity` | `backup_appliance.go` | Quantum DXi4800, DXi9000, DXi T10 | Backup protocols and a high data reduction ratio. The raw capacity is 0 on the DXi4800 and DXi9000, where Quantum publishes only the usable one. HPE StoreOnce stays with the storage arrays. |
+| `HCINodeIdentity` | `hci.go` | Cisco HyperFlex HX220c and HX240c M5 | Nodes with the same `ClusterName` form a cluster of up to 32, with the same hardware and software, on a hypervisor release that the software supports. |
+| `MainframeIdentity` | `mainframe.go` | IBM z15, z16 | Processors by type, and partitions that each run z/OS or z/VM. |
+| `EdgeGatewayIdentity` | `edge_gateway.go` | Cisco IR1101 | The protocols it speaks to field devices, and its uplink. |
+
+Hostnames are `<vendor>-<role>-NN`, such as `ibm-obj-01`, `cisco-hci-03` or
+`ibm-mf-01`.
+
+Parsers are tested against these values, so every one follows the vendor's
+documentation: a model only gets sizes the vendor offers for it. Quantities that
+a site decides, such as partitions or buckets, stay within the vendor's limit.
+Where the vendor documents nothing, the field stays empty or 0, or is left out of
+the type. Keep to that when you add a model.
+
 ### Appliance hostnames
 
 `StyleAppliance` produces hostnames like `nimble-core-east-01`, combining a
@@ -377,7 +400,9 @@ the general-purpose `Systems`, each driven by its own seed
 (`SeedConfig.StorageSystems` / `SeedConfig.NetworkSystems`, both falling back to
 `Shared` when negative). Counts come from `EnvironmentOpts.StorageSystemCount`
 (default 2) and `NetworkSystemCount` (default 4). Each appliance's management
-interface is bound to the environment's management subnet.
+interface is bound to the environment's management subnet. The machine types
+have counts too: `ObjectStoreCount` (default 1), `BackupApplianceCount` (1),
+`HCINodeCount` (3), `MainframeCount` (1) and `EdgeGatewayCount` (2).
 
 ```go
 env := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{
@@ -388,3 +413,21 @@ for _, array := range env.AllStorageSystems() {
     fmt.Println(array.Model, array.OS) // e.g. "Nimble AF40 NimbleOS 6.1.2.0"
 }
 ```
+
+### Every machine at once
+
+`Environment.Machines()` lists the machines of every kind, general-purpose
+systems included. Each has a `Kind`, a pointer to its identity, and an `ID` such
+as `system/thor-web-01` or `storage_system/HPE-1A2B3C4D5E`. The ID is unique in
+the environment and the same on every run with the same seeds. Use it to refer to
+a machine from another one.
+
+```go
+for _, m := range env.Machines() {
+    if mf, ok := m.Identity.(*datagen.MainframeIdentity); ok {
+        fmt.Println(m.ID, mf.MachineType) // "mainframe/ibm-mf-01 3931"
+    }
+}
+```
+
+A new kind of machine needs a line in `Machines()`.

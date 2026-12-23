@@ -432,6 +432,10 @@ func applianceVendorShort(v ApplianceVendor) string {
 		return "arista"
 	case VendorCisco:
 		return "cisco"
+	case VendorQuantum:
+		return "qtm"
+	case VendorIBM:
+		return "ibm"
 	default:
 		return "net"
 	}

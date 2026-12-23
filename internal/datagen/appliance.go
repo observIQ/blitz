@@ -23,6 +23,8 @@ const (
 	VendorJuniper  ApplianceVendor = "Juniper"
 	VendorPaloAlto ApplianceVendor = "Palo Alto Networks"
 	VendorFortinet ApplianceVendor = "Fortinet"
+	VendorQuantum  ApplianceVendor = "Quantum"
+	VendorIBM      ApplianceVendor = "IBM"
 )
 
 // exporterVendors maps the config spellings of the vendors whose devices
@@ -69,6 +71,12 @@ const (
 	FamilyJunos       ApplianceOSFamily = "Junos"         // Juniper routers, switches, SRX firewalls
 	FamilyPANOS       ApplianceOSFamily = "PAN-OS"        // Palo Alto Networks NGFWs
 	FamilyFortiOS     ApplianceOSFamily = "FortiOS"       // Fortinet FortiGate NGFWs
+
+	FamilyClevOS ApplianceOSFamily = "ClevOS"           // IBM Cloud Object Storage
+	FamilyDXi    ApplianceOSFamily = "DXi"              // Quantum DXi backup appliances
+	FamilyHXDP   ApplianceOSFamily = "HX Data Platform" // Cisco HyperFlex cluster software
+	FamilyZOS    ApplianceOSFamily = "z/OS"             // IBM Z
+	FamilyZVM    ApplianceOSFamily = "z/VM"             // IBM Z hypervisor, host of Linux guests
 )
 
 // ApplianceOS is the {Vendor, Family, Version} triple describing the embedded
@@ -146,6 +154,11 @@ var applianceOSVendor = map[ApplianceOSFamily]ApplianceVendor{
 	FamilyJunos:       VendorJuniper,
 	FamilyPANOS:       VendorPaloAlto,
 	FamilyFortiOS:     VendorFortinet,
+	FamilyClevOS:      VendorIBM,
+	FamilyDXi:         VendorQuantum,
+	FamilyHXDP:        VendorCisco,
+	FamilyZOS:         VendorIBM,
+	FamilyZVM:         VendorIBM,
 }
 
 // applianceOSVersions holds real published version strings per family, in the
@@ -168,6 +181,12 @@ var applianceOSVersions = map[ApplianceOSFamily][]string{
 	// device's version.
 	FamilyPANOS:   {"11.0.4", "11.0.3", "11.0.2"},
 	FamilyFortiOS: {"7.4.3", "7.2.8", "7.0.14"},
+
+	FamilyClevOS: {"3.14.7.114", "3.10.0.141"},
+	FamilyDXi:    {"5.3.1", "5.3.0"},
+	FamilyHXDP:   {"5.5(2b)", "5.5(2a)", "5.0(2d)"}, // each needs an entry in hciHypervisors
+	FamilyZOS:    {"3.1", "2.5"},
+	FamilyZVM:    {"7.3", "7.2"},
 }
 
 // GenerateApplianceOS returns a valid ApplianceOS for the given family with a

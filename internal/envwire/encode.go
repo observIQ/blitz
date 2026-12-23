@@ -35,6 +35,12 @@ func (e *encoder) environment(env *datagen.Environment) *environmentv1.Environme
 		Systems:        pointers(c, "systems", env.Systems, e.system),
 		StorageSystems: pointers(c, "storage_systems", env.StorageSystems, e.storageSystem),
 		NetworkSystems: pointers(c, "network_systems", env.NetworkSystems, e.networkSystem),
+
+		ObjectStores:     pointers(c, "object_stores", env.ObjectStores, encodeObjectStore),
+		BackupAppliances: pointers(c, "backup_appliances", env.BackupAppliances, encodeBackupAppliance),
+		HciNodes:         pointers(c, "hci_nodes", env.HCINodes, encodeHCINode),
+		Mainframes:       pointers(c, "mainframes", env.Mainframes, encodeMainframe),
+		EdgeGateways:     pointers(c, "edge_gateways", env.EdgeGateways, encodeEdgeGateway),
 	}
 }
 
@@ -191,25 +197,29 @@ func encodeApplianceOS(o *datagen.ApplianceOS) *environmentv1.ApplianceOs {
 
 func (e *encoder) storageSystem(s *datagen.StorageSystemIdentity) *environmentv1.StorageSystem {
 	return &environmentv1.StorageSystem{
-		Vendor: string(s.Vendor),
-		Model:  s.Model,
-		Serial: s.Serial,
-		Os:     optional(s.OS, encodeApplianceOS),
-		Wwn:    s.WWN,
-		Iqn:    s.IQN,
-		Wwpn:   texts(s.WWPN),
-		Naa:    s.NAA,
-		Capacity: &environmentv1.StorageCapacity{
-			RawCapacityTb:       s.Capacity.RawCapacityTB,
-			UsableCapacityTb:    s.Capacity.UsableCapacityTB,
-			EffectiveCapacityTb: s.Capacity.EffectiveCapacityTB,
-			DataReductionRatio:  s.Capacity.DataReductionRatio,
-		},
+		Vendor:              string(s.Vendor),
+		Model:               s.Model,
+		Serial:              s.Serial,
+		Os:                  optional(s.OS, encodeApplianceOS),
+		Wwn:                 s.WWN,
+		Iqn:                 s.IQN,
+		Wwpn:                texts(s.WWPN),
+		Naa:                 s.NAA,
+		Capacity:            encodeStorageCapacity(&s.Capacity),
 		Controllers:         values(s.Controllers, encodeStorageController),
 		Shelves:             values(s.Shelves, encodeStorageShelf),
 		Drives:              values(s.Drives, encodeStorageDrive),
 		AdminUsername:       e.username("storage_systems.admin_username", s.AdminUserRef),
 		ManagementInterface: optional(s.ManagementInterface, encodeInterface),
+	}
+}
+
+func encodeStorageCapacity(c *datagen.StorageCapacity) *environmentv1.StorageCapacity {
+	return &environmentv1.StorageCapacity{
+		RawCapacityTb:       c.RawCapacityTB,
+		UsableCapacityTb:    c.UsableCapacityTB,
+		EffectiveCapacityTb: c.EffectiveCapacityTB,
+		DataReductionRatio:  c.DataReductionRatio,
 	}
 }
 
@@ -328,4 +338,99 @@ func encodeProxy(p *datagen.ProxyCapability) *environmentv1.Proxy {
 
 func encodeDPI(d *datagen.DPICapability) *environmentv1.Dpi {
 	return &environmentv1.Dpi{Engine: d.Engine}
+}
+
+func encodeObjectStore(v *datagen.ObjectStoreIdentity) *environmentv1.ObjectStore {
+	return &environmentv1.ObjectStore{
+		Hostname:            v.Hostname,
+		Fqdn:                v.FQDN,
+		Vendor:              string(v.Vendor),
+		Model:               v.Model,
+		Os:                  optional(v.OS, encodeApplianceOS),
+		S3Endpoint:          v.S3Endpoint,
+		Buckets:             int64(v.Buckets),
+		Capacity:            encodeStorageCapacity(&v.Capacity),
+		Nodes:               values(v.Nodes, encodeObjectStoreNode),
+		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
+	}
+}
+
+func encodeObjectStoreNode(v *datagen.ObjectStoreNode) *environmentv1.ObjectStoreNode {
+	return &environmentv1.ObjectStoreNode{
+		Name:   v.Name,
+		Drives: int64(v.Drives),
+	}
+}
+
+func encodeBackupAppliance(v *datagen.BackupApplianceIdentity) *environmentv1.BackupAppliance {
+	return &environmentv1.BackupAppliance{
+		Hostname:            v.Hostname,
+		Fqdn:                v.FQDN,
+		Vendor:              string(v.Vendor),
+		Model:               v.Model,
+		Serial:              v.Serial,
+		Os:                  optional(v.OS, encodeApplianceOS),
+		Protocols:           texts(v.Protocols),
+		Capacity:            encodeStorageCapacity(&v.Capacity),
+		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
+	}
+}
+
+func encodeHCINode(v *datagen.HCINodeIdentity) *environmentv1.HciNode {
+	return &environmentv1.HciNode{
+		Hostname:            v.Hostname,
+		Fqdn:                v.FQDN,
+		Vendor:              string(v.Vendor),
+		Model:               v.Model,
+		Serial:              v.Serial,
+		ClusterName:         v.ClusterName,
+		Os:                  optional(v.OS, encodeApplianceOS),
+		Hypervisor:          encodeOSInfo(&v.Hypervisor),
+		CpuCores:            int64(v.CPUCores),
+		MemoryGb:            int64(v.MemoryGB),
+		Drives:              values(v.Drives, encodeStorageDrive),
+		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
+	}
+}
+
+func encodeMainframe(v *datagen.MainframeIdentity) *environmentv1.Mainframe {
+	return &environmentv1.Mainframe{
+		Hostname:            v.Hostname,
+		Fqdn:                v.FQDN,
+		Vendor:              string(v.Vendor),
+		MachineType:         v.MachineType,
+		Model:               v.Model,
+		CapacityModel:       v.CapacityModel,
+		Serial:              v.Serial,
+		Cps:                 int64(v.CPs),
+		Ziips:               int64(v.ZIIPs),
+		Ifls:                int64(v.IFLs),
+		MemoryGb:            int64(v.MemoryGB),
+		Sysplex:             v.Sysplex,
+		Lpars:               values(v.LPARs, encodeLPAR),
+		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
+	}
+}
+
+func encodeLPAR(v *datagen.LPARIdentity) *environmentv1.Lpar {
+	return &environmentv1.Lpar{
+		Name:              v.Name,
+		Os:                optional(v.OS, encodeApplianceOS),
+		LogicalProcessors: int64(v.LogicalProcessors),
+		MemoryGb:          int64(v.MemoryGB),
+	}
+}
+
+func encodeEdgeGateway(v *datagen.EdgeGatewayIdentity) *environmentv1.EdgeGateway {
+	return &environmentv1.EdgeGateway{
+		Hostname:            v.Hostname,
+		Fqdn:                v.FQDN,
+		Vendor:              string(v.Vendor),
+		Model:               v.Model,
+		Serial:              v.Serial,
+		Os:                  optional(v.OS, encodeApplianceOS),
+		Protocols:           texts(v.Protocols),
+		Uplink:              v.Uplink,
+		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
+	}
 }

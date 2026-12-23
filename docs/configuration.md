@@ -292,6 +292,7 @@ deterministic only within the same Blitz version, see the
 | `environment.seed_config.domains` | `--environment-seed-config-domains` | `BLITZ_ENVIRONMENT_SEED_CONFIG_DOMAINS` | unset | Seed for the domain |
 | `environment.seed_config.storage_systems` | `--environment-seed-config-storage-systems` | `BLITZ_ENVIRONMENT_SEED_CONFIG_STORAGE_SYSTEMS` | unset | Seed for storage arrays |
 | `environment.seed_config.network_systems` | `--environment-seed-config-network-systems` | `BLITZ_ENVIRONMENT_SEED_CONFIG_NETWORK_SYSTEMS` | unset | Seed for network devices |
+| `environment.seed_config.machine_types` | `--environment-seed-config-machine-types` | `BLITZ_ENVIRONMENT_SEED_CONFIG_MACHINE_TYPES` | unset | Seed for object stores, backup appliances, hyperconverged nodes, mainframes and edge gateways |
 
 ### Run Configuration
 

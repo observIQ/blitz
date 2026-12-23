@@ -37,6 +37,17 @@ message Environment {
   repeated StorageSystem storage_systems = 15;
   // Network devices.
   repeated NetworkSystem network_systems = 16;
+
+  // Object storage clusters.
+  repeated ObjectStore object_stores = 20;
+  // Backup appliances.
+  repeated BackupAppliance backup_appliances = 21;
+  // Nodes of hyperconverged clusters.
+  repeated HciNode hci_nodes = 22;
+  // Mainframes.
+  repeated Mainframe mainframes = 23;
+  // Edge gateways.
+  repeated EdgeGateway edge_gateways = 24;
 }
 
 // TraceContext carries W3C Trace Context (https://www.w3.org/TR/trace-context/)
@@ -325,7 +336,7 @@ message StorageSystem {
   NetworkInterface management_interface = 14;
 }
 
-// StorageCapacity is the capacity accounting of a storage array.
+// StorageCapacity is the capacity accounting of a machine that stores data.
 message StorageCapacity {
   // Total size of the drives, in TB.
   double raw_capacity_tb = 1;
@@ -510,4 +521,154 @@ message Proxy {
 message Dpi {
   // The vendor's name for the engine, such as "App-ID" or "NBAR2".
   string engine = 1;
+}
+
+// ObjectStore is a cluster of object storage appliance nodes that serves one S3
+// endpoint.
+message ObjectStore {
+  // Host name, unique among the object stores.
+  string hostname = 1;
+  // Fully qualified domain name.
+  string fqdn = 2;
+  // Hardware vendor, such as "IBM".
+  string vendor = 3;
+  // Hardware model of the storage nodes.
+  string model = 4;
+  // Embedded operating system.
+  ApplianceOs os = 6;
+  // URL that S3 clients use.
+  string s3_endpoint = 7;
+  // Number of buckets.
+  int64 buckets = 8;
+  // Capacity totals.
+  StorageCapacity capacity = 9;
+  // Storage nodes.
+  repeated ObjectStoreNode nodes = 10;
+  // Management port. Its name is empty when the vendor does not document one.
+  NetworkInterface management_interface = 11;
+}
+
+// ObjectStoreNode is one storage node of an object store.
+message ObjectStoreNode {
+  // Node name, such as "node01".
+  string name = 1;
+  // Number of drives that hold objects.
+  int64 drives = 3;
+}
+
+// BackupAppliance is a deduplicating backup target.
+message BackupAppliance {
+  // Host name, unique among the backup appliances.
+  string hostname = 1;
+  // Fully qualified domain name.
+  string fqdn = 2;
+  // Hardware vendor, such as "Quantum".
+  string vendor = 3;
+  // Hardware model.
+  string model = 4;
+  // Serial number.
+  string serial = 5;
+  // Embedded operating system.
+  ApplianceOs os = 6;
+  // What backups arrive over: "nfs", "smb", "ost" or "vtl".
+  repeated string protocols = 7;
+  // Capacity totals. raw_capacity_tb is 0 when the vendor does not publish it.
+  StorageCapacity capacity = 8;
+  // Management port. Its name is empty when the vendor does not document one.
+  NetworkInterface management_interface = 9;
+}
+
+// HciNode is one node of a hyperconverged cluster.
+message HciNode {
+  // Host name, unique among the nodes.
+  string hostname = 1;
+  // Fully qualified domain name.
+  string fqdn = 2;
+  // Hardware vendor, such as "Cisco".
+  string vendor = 3;
+  // Hardware model.
+  string model = 4;
+  // Serial number.
+  string serial = 5;
+  // Name of the cluster. The nodes with the same name form the cluster.
+  string cluster_name = 8;
+  // Cluster software.
+  ApplianceOs os = 9;
+  // Hypervisor release, one the cluster software supports.
+  OsInfo hypervisor = 10;
+  // Number of CPU cores.
+  int64 cpu_cores = 11;
+  // Memory in GiB.
+  int64 memory_gb = 12;
+  // Drives that hold data. Their serial is empty.
+  repeated StorageDrive drives = 13;
+  // Management port. Its name is empty when the vendor does not document one.
+  NetworkInterface management_interface = 14;
+}
+
+// Mainframe is an IBM Z mainframe.
+message Mainframe {
+  // Host name, unique among the mainframes.
+  string hostname = 1;
+  // Fully qualified domain name.
+  string fqdn = 2;
+  // Hardware vendor, "IBM".
+  string vendor = 3;
+  // Machine type, such as "3931".
+  string machine_type = 4;
+  // Hardware model, such as "z16 A01".
+  string model = 5;
+  // Capacity identifier, such as "705" for five full-speed CPs.
+  string capacity_model = 6;
+  // Serial number as z/OS displays it, such as "0000000FD77D".
+  string serial = 7;
+  // Number of general purpose processors.
+  int64 cps = 8;
+  // Number of zIIPs.
+  int64 ziips = 9;
+  // Number of IFLs, the processors for Linux and z/VM.
+  int64 ifls = 10;
+  // Memory in GiB.
+  int64 memory_gb = 11;
+  // Name of the sysplex the z/OS partitions form.
+  string sysplex = 12;
+  // Logical partitions.
+  repeated Lpar lpars = 13;
+  // Management port. Its name is empty when the vendor does not document one.
+  NetworkInterface management_interface = 14;
+}
+
+// Lpar is a logical partition of a mainframe.
+message Lpar {
+  // Partition name, up to 8 characters.
+  string name = 1;
+  // Operating system.
+  ApplianceOs os = 2;
+  // Number of logical processors.
+  int64 logical_processors = 3;
+  // Memory in GiB.
+  int64 memory_gb = 4;
+}
+
+// EdgeGateway is a gateway between field devices and the network.
+message EdgeGateway {
+  // Host name, unique among the edge gateways.
+  string hostname = 1;
+  // Fully qualified domain name.
+  string fqdn = 2;
+  // Hardware vendor, such as "Cisco".
+  string vendor = 3;
+  // Hardware model.
+  string model = 4;
+  // Serial number.
+  string serial = 5;
+  // Embedded operating system.
+  ApplianceOs os = 6;
+  // Protocols spoken to field devices: "dnp3", "iec-101" or
+  // "iec-104".
+  repeated string protocols = 7;
+  // "ethernet" or "lte".
+  string uplink = 8;
+  // Management port. Its name is empty when the vendor does not document one.
+  NetworkInterface management_interface = 10;
 }
