@@ -29,7 +29,8 @@ type receiver = func([]*pluginv1.Record) error
 
 // fakePlugin answers Generate without a process.
 type fakePlugin struct {
-	generate func(ctx context.Context, tick *pluginv1.Tick, receive receiver) error
+	generate  func(ctx context.Context, tick *pluginv1.Tick, receive receiver) error
+	translate func(ctx context.Context, pair *pluginv1.Translation, receive receiver) error // instead of generate
 
 	mu    sync.Mutex
 	state pluginhost.State
@@ -69,6 +70,9 @@ func (p *fakePlugin) Generate(ctx context.Context, req *pluginv1.GenerateRequest
 	p.mu.Unlock()
 	if state != pluginhost.StateRunning {
 		return fmt.Errorf("%w: it is %s", pluginhost.ErrNotRunning, state)
+	}
+	if p.translate != nil {
+		return p.translate(ctx, req.GetTranslation(), receive)
 	}
 	return p.generate(ctx, req.GetTick(), receive)
 }

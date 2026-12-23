@@ -170,7 +170,7 @@ func TestResolveConflicts(t *testing.T) {
 		},
 		"priority without an override": {
 			[]candidate{named("a", claim("value.department", add, 0)).ranked(1)},
-			`plugins[0] "a": it has a priority, but the plugin does not offer to override anything`,
+			`plugins[0] "a": it has a priority, but the plugin neither offers to override anything nor translates`,
 		},
 		"another name": {
 			[]candidate{configured(config.Plugin{Name: "a"}, effector("b"))},
@@ -340,4 +340,14 @@ func TestResolveWithAPluginThatDidNotStart(t *testing.T) {
 
 	_, err = resolve([]candidate{missing, named("b", claim("seed.users", override, 0)).assigned("seed.users")})
 	require.EqualError(t, err, `surface "seed.users": it is listed under datagen: of plugins "a" and "b". Only one plugin can override it`)
+}
+
+// TestPriorityOfATranslator pins that a priority is of use to one.
+func TestPriorityOfATranslator(t *testing.T) {
+	c := configured(config.Plugin{Name: "a"}, effector("a")).ranked(1)
+	c.desc.Translator = &pluginv1.TranslatorCapability{Translations: []*pluginv1.Translation{
+		{FromTypeUrl: "type.googleapis.com/acme.v1.Thing", ToTypeUrl: "type.googleapis.com/acme.v1.Other"},
+	}}
+	_, err := resolve([]candidate{c})
+	require.NoError(t, err)
 }

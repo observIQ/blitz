@@ -58,6 +58,8 @@ type Plugin struct {
 	Records Records
 	// Sink is what it does with the records it gets, if its Description has an Output.
 	Sink Sink
+	// Turn is how it translates, if its Description has a Translator.
+	Turn Turn
 	// Listen is a TCP address at which it runs a server from start to stop. The
 	// address that it gets, which has a port also if Listen has port 0, follows "start"
 	// in the Journal. The server writes "received" there for each line it gets. The
@@ -74,6 +76,7 @@ type wire struct {
 	Environment string
 	Records     Records
 	Sink        Sink
+	Turn        Turn
 	Listen      string
 }
 
@@ -102,7 +105,7 @@ func Args(t *testing.T, p Plugin) []string {
 		restarted, err = protojson.Marshal(p.Restarted)
 		require.NoError(t, err)
 	}
-	arg, err := json.Marshal(wire{description, restarted, p.Journal, p.Refuse, p.Hang, p.Environment, p.Records, p.Sink, p.Listen})
+	arg, err := json.Marshal(wire{description, restarted, p.Journal, p.Refuse, p.Hang, p.Environment, p.Records, p.Sink, p.Turn, p.Listen})
 	require.NoError(t, err)
 	return []string{marker, string(arg)}
 }
@@ -152,6 +155,10 @@ type server struct {
 	description *pluginv1.DescribeResponse
 	first       bool // whether this is the first process
 	delivered   int  // records that Consume has written
+
+	translating sync.Mutex
+	batches     map[string][]*pluginv1.Record // the last one for each type to translate
+	turned      int                           // records that were translated
 
 	mu         sync.Mutex
 	stopServer func()

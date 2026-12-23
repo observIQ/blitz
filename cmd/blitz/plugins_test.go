@@ -52,6 +52,7 @@ type pluginRun struct {
 	source  string               // the YAML of the generators, one with a count of 5 without it
 	output  string               // the YAML of the output, a file without it, the outputs: list, or none
 	others  []*plugintest.Plugin // each with the name in its Description
+	last    string               // more lines for the entry of the last one
 	journal string
 	log     string
 	out     string // the file of the default output
@@ -101,6 +102,7 @@ func (r *pluginRun) prepare(t *testing.T) {
 		a := plugintest.Args(t, *p)
 		r.entry += fmt.Sprintf("\n  - name: %s\n    args: ['%s', '%s']", name, a[0], strings.ReplaceAll(a[1], "'", "''"))
 	}
+	r.entry += r.last
 	r.metrics = fmt.Sprintf("http://127.0.0.1:%d/metrics", port)
 	path := filepath.Join(dir, "blitz.yaml")
 	require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, `

@@ -248,9 +248,10 @@ func TestMachinesDownAndAPlugin(t *testing.T) {
 }
 
 // TestCommandRefusesACountNobodyCanReach pins that such a run says so instead of
-// waiting for ever.
+// waiting for ever. The plugin has other work, or it would be refused without a count.
 func TestCommandRefusesACountNobodyCanReach(t *testing.T) {
 	thing := producing(plugintest.Records{PerTick: 1, TypeURL: thingURL})
+	thing.Description.Effector = &pluginv1.EffectorCapability{}
 	r := pluginRun{source: "generator: {count: 5}", plugin: thing}
 	c := r.command(t)
 	require.Error(t, c.wait(t))
@@ -299,8 +300,10 @@ func TestRunWithAnOutputForThePlugin(t *testing.T) {
 // taken for one that delivers metrics, although it has the method for them.
 func TestRunAsksAFanOutWhatItTakes(t *testing.T) {
 	dir := t.TempDir()
+	metrics := producing(plugintest.Records{PerTick: 1, TypeURL: recordwire.MetricsURL})
+	metrics.Description.Effector = &pluginv1.EffectorCapability{}
 	r := pluginRun{
-		plugin: producing(plugintest.Records{PerTick: 1, TypeURL: recordwire.MetricsURL}),
+		plugin: metrics,
 		output: fmt.Sprintf("outputs:\n  - {type: file, file: {path: '%s'}}\n  - {type: file, file: {path: '%s'}}",
 			filepath.Join(dir, "a.log"), filepath.Join(dir, "b.log")),
 	}
@@ -315,7 +318,7 @@ func TestRunWithoutAnOutputForAnything(t *testing.T) {
 		plugin: producing(plugintest.Records{PerTick: 1}), source: "generator: {}",
 		output: "{type: prometheus-scrape, prometheus-scrape: {listenAddress: '127.0.0.1:0'}}",
 	}
-	require.ErrorContains(t, r.start(t), `output "prometheus-scrape" accepts no generated signal`)
+	require.ErrorContains(t, r.start(t), `logs, made by plugin "acme": no output takes this type`)
 }
 
 // TestRunRefusesAReplayWithAPlugin pins that a plugin cannot use up the count that

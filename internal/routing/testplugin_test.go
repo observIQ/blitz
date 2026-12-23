@@ -67,14 +67,26 @@ func (g *goPlugin) GRPCClient(context.Context, *goplugin.GRPCBroker, *grpc.Clien
 //	dies     crashes in every tick
 //	endless  a tick that never ends
 //	idle     no Producer at all
+//
+// Those that end in -to-logs translate, and quote the payload in the log.
 type testPlugin struct {
 	pluginv1.UnimplementedPluginServiceServer
-	name string
+	name  string
+	batch []*pluginv1.Record // the last one to translate
+}
+
+func (p *testPlugin) Consume(_ context.Context, req *pluginv1.ConsumeRequest) (*pluginv1.ConsumeResponse, error) {
+	p.batch = req.GetRecords()
+	return &pluginv1.ConsumeResponse{}, nil
 }
 
 func (p *testPlugin) Describe(context.Context, *pluginv1.DescribeRequest) (*pluginv1.DescribeResponse, error) {
 	desc := &pluginv1.DescribeResponse{InterfaceVersions: []uint32{1}, Name: p.name}
 	switch p.name {
+	case "pumps-to-logs":
+		desc.Translator = &pluginv1.TranslatorCapability{Translations: []*pluginv1.Translation{{FromTypeUrl: pumpURL, ToTypeUrl: recordwire.LogsURL}}}
+	case "alarms-to-logs":
+		desc.Translator = &pluginv1.TranslatorCapability{Translations: []*pluginv1.Translation{{FromTypeUrl: alarmURL, ToTypeUrl: recordwire.LogsURL}}}
 	case "idle":
 		desc.Effector = &pluginv1.EffectorCapability{}
 	case "mixed":
@@ -113,6 +125,16 @@ func (p *testPlugin) Generate(req *pluginv1.GenerateRequest, stream grpc.ServerS
 		return stream.Send(&pluginv1.GenerateResponse{Records: records})
 	}
 	switch p.name {
+	case "pumps-to-logs":
+		for _, rec := range p.batch {
+			log, err := recordwire.EncodeLog(embed.LogRecord{Message: strings.Trim(fmt.Sprintf("%+q", rec.GetPayload().GetValue()), `"`)})
+			if err != nil {
+				return err
+			}
+			if err := send(log); err != nil {
+				return err
+			}
+		}
 	case "logs":
 		for n := range 5 {
 			if err := send(logLine(tick.GetIndex(), n)); err != nil {

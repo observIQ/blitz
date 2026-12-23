@@ -27,6 +27,9 @@ type Records struct {
 
 // Generate makes the records of a tick, one to a message.
 func (s *server) Generate(req *pluginv1.GenerateRequest, stream grpc.ServerStreamingServer[pluginv1.GenerateResponse]) error {
+	if req.GetTranslation() != nil {
+		return s.translate(req.GetTranslation(), stream)
+	}
 	index := req.GetTick().GetIndex()
 	dies := s.first && s.Records.CrashAt != 0 && index == s.Records.CrashAt || !s.first && s.Records.CrashAgain
 	for line := range s.Records.PerTick {

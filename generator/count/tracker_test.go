@@ -620,3 +620,44 @@ func TestDrainWithTheLastRecord(t *testing.T) {
 	assert.True(t, isClosed(drained))
 	assert.True(t, isClosed(tracker.Done()))
 }
+
+// TestNewPermit pins that such a permit reports once, after the last hold, and touches
+// no count.
+func TestNewPermit(t *testing.T) {
+	failure := errors.New("not delivered")
+	for name, tt := range map[string]struct {
+		send    error
+		release bool
+		fails   bool
+	}{
+		"all is well":   {},
+		"a send fails":  {send: failure, fails: true},
+		"it is settled": {release: true, fails: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got []error
+			p := NewPermit(func(err error) { got = append(got, err) })
+			ctx := WithPermit(context.Background(), p)
+			first, second := Hold(ctx), Hold(ctx)
+			first(nil)
+			if tt.release {
+				p.Release()
+			} else {
+				p.Commit()
+			}
+			if len(got) > 0 {
+				t.Fatal("it reports while a send is owed")
+			}
+			second(tt.send)
+			second(nil)
+			p.Release()
+			Hold(ctx)(failure)
+			if len(got) != 1 || (got[0] != nil) != tt.fails {
+				t.Fatalf("got %v", got)
+			}
+			if p.Delivered() == tt.fails {
+				t.Fatal("Delivered does not agree")
+			}
+		})
+	}
+}

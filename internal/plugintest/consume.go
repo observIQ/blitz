@@ -30,6 +30,9 @@ type Sink struct {
 
 // Consume writes the records one by one.
 func (s *server) Consume(ctx context.Context, req *pluginv1.ConsumeRequest) (*pluginv1.ConsumeResponse, error) {
+	if req.GetTranslation() != nil {
+		return s.take(req), nil
+	}
 	if s.Sink.Block {
 		<-ctx.Done()
 		return nil, status.FromContextError(ctx.Err()).Err()
