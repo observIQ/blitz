@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,10 +15,7 @@ import (
 // hostmetrics workers warning at startup. An unparsable TLS CA stops the run
 // once outputs are built, after the warning.
 func TestRunWarnsAboutRemovedSettings(t *testing.T) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := l.Addr().(*net.TCPAddr).Port
-	require.NoError(t, l.Close())
+	port := freePort(t)
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "blitz.log")
 	caPath := filepath.Join(dir, "ca.pem")

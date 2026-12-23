@@ -83,13 +83,21 @@ func dropLocations(env *Environment) {
 	}
 }
 
+// fleetEnvironments has the environments of fleets by name. Many tests go over them,
+// and to generate them takes much longer than to check them. Tests that run at the same
+// time share them too, so no test may change one.
+var fleetEnvironments sync.Map
+
 // fleets are the environments the placement rules are checked on: the default
-// one, one with several of each kind, and a large one.
+// one, one with several of each kind, and a large one. All tests get the same ones,
+// so check must leave them as they were.
 func fleets(t *testing.T, check func(t *testing.T, env *Environment)) {
 	t.Helper()
 	run := func(name string, seed int64, opts EnvironmentOpts) {
-		t.Run(fmt.Sprintf("%s fleet, seed %d", name, seed), func(t *testing.T) {
-			check(t, clockEnvironment(t, sharedSeed(seed), opts))
+		name = fmt.Sprintf("%s fleet, seed %d", name, seed)
+		t.Run(name, func(t *testing.T) {
+			env, _ := fleetEnvironments.LoadOrStore(name, sync.OnceValue(func() *Environment { return clockEnvironment(t, sharedSeed(seed), opts) }))
+			check(t, env.(func() *Environment)())
 		})
 	}
 	for seed := range int64(40) {

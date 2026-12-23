@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,12 +46,33 @@ func TestRunRejectsAnImpossiblePlacement(t *testing.T) {
 	require.ErrorContains(t, run(nil, nil), `machine "m" cannot run both generators[0] (wel) and generators[1] (kubernetes)`)
 }
 
+// The ports of freePort are below those that the system itself gives to listeners and to
+// connections, which begin at 32768 on Linux and at 49152 on macOS and Windows.
+const (
+	lowestPort = 10000
+	ports      = 22000
+)
+
+var (
+	firstPort = rand.IntN(ports) // #nosec G404 -- not a secret
+	portsUsed atomic.Int64
+)
+
+// freePort returns a port on which nobody listens. A run of Blitz fails when its port for
+// metrics is taken, so no port comes twice, and the system gives it to nobody else.
 func freePort(t *testing.T) int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	for range ports {
+		port := lowestPort + (firstPort+int(portsUsed.Add(1)))%ports
+		l, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port)) // #nosec G102 -- as Blitz does
+		if err != nil {
+			continue
+		}
+		require.NoError(t, l.Close())
+		return port
+	}
+	require.FailNow(t, "there is no free port")
+	return 0
 }
 
 // runTwoJSONEntries runs the CLI with two json entries, both placed on machine
@@ -151,11 +174,12 @@ func TestTheExporterBootsWhenBlitzIsLaunched(t *testing.T) {
 			launched := time.Now()
 			origFile := configFile
 			t.Cleanup(func() { configFile = origFile })
-			configFile = writeConfig(t, fmt.Sprintf(`generators:
+			configFile = writeConfig(t, fmt.Sprintf(`metrics: {port: %[2]d}
+generators:
   - {type: flow, count: 50, flow: {workers: 1, rate: 1ms, seed: 1}}
 outputs:
   - {type: flow, flow: {host: 127.0.0.1, port: %[1]d, protocol: netflow-v5}}
-`+more, srv.LocalAddr().(*net.UDPAddr).Port))
+`+more, srv.LocalAddr().(*net.UDPAddr).Port, freePort(t)))
 			require.NoError(t, run(nil, nil))
 			most := uint32(time.Since(launched).Milliseconds())
 			require.NoError(t, srv.SetReadDeadline(time.Now().Add(5*time.Second)))

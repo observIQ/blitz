@@ -10,6 +10,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,9 +20,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
+	"github.com/observiq/blitz/coordination"
 	"github.com/observiq/blitz/internal/envwire"
+	coordinationv1 "github.com/observiq/blitz/proto/blitz/coordination/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 )
 
 // process is one running blitz.
@@ -30,13 +37,13 @@ type process struct {
 	exited chan error
 }
 
-func startBlitz(t *testing.T, config string) *process {
+func startBlitz(t *testing.T, config string, args ...string) *process {
 	t.Helper()
 	logPath := filepath.Join(t.TempDir(), "log")
 	logFile, err := os.Create(logPath) // #nosec G304 -- test temp file
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = logFile.Close() })
-	cmd := exec.Command(os.Args[0], "--config", config, "--logging-level", "debug") // #nosec G204 -- the test binary
+	cmd := exec.Command(os.Args[0], append([]string{"--config", config, "--logging-level", "debug"}, args...)...) // #nosec G204 -- the test binary
 	cmd.Env = append(os.Environ(), runMainEnv+"=1")
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	require.NoError(t, cmd.Start())
@@ -64,6 +71,20 @@ func (p *process) stop(t *testing.T) {
 		t.Fatal("blitz did not stop on SIGTERM:\n" + p.output(t))
 	}
 	require.NotContains(t, p.output(t), coordinationToken)
+}
+
+// requireFailure waits for the process to exit by itself, with an error that
+// says why.
+func (p *process) requireFailure(t *testing.T, why string) {
+	t.Helper()
+	select {
+	case err := <-p.exited:
+		var exit *exec.ExitError
+		require.ErrorAs(t, err, &exit, p.output(t))
+		require.Contains(t, p.output(t), why)
+	case <-time.After(coordinationWait):
+		t.Fatal("blitz did not exit:\n" + p.output(t))
+	}
 }
 
 // hostsIn returns the hosts named by the JSON records in a file.
@@ -204,4 +225,118 @@ func TestSignalWhileWaitingForTheProvider(t *testing.T) {
 		return strings.Contains(b.output(t), "waiting for the simulated environment")
 	}, coordinationWait, 10*time.Millisecond)
 	b.stop(t)
+}
+
+const jsonTwice = "generators:\n  - type: json\n    json:\n      rate: 5ms\n  - type: json\n    json:\n      rate: 5ms\n"
+
+// TestInstancesDivideTheMachines runs three blitz processes with the same
+// generators. One of them crashes and comes back.
+func TestInstancesDivideTheMachines(t *testing.T) {
+	srv := startNATS(t)
+	dir := t.TempDir()
+	start := func(instance, out string) *process {
+		return startBlitz(t, coordinatedConfig(t, srv.ClientURL(), instance, "30s", jsonTwice, filepath.Join(dir, out)), "--coordination-partitions", "a,b,c")
+	}
+	hosts := func(out string) map[string]bool { return hostsIn(t, filepath.Join(dir, out)) }
+	running := map[string]*process{}
+	for _, instance := range []string{"a", "b", "c"} {
+		running[instance] = start(instance, instance)
+	}
+	describedBy := map[string]string{}
+	for instance, p := range running {
+		if !assert.Eventually(t, func() bool { return len(hosts(instance)) == 2 }, coordinationWait, 20*time.Millisecond) {
+			t.Fatal(p.output(t))
+		}
+		for host := range hosts(instance) {
+			require.Empty(t, describedBy[host], "%s describes %s too", instance, host)
+			describedBy[host] = instance
+		}
+		require.Contains(t, p.output(t), "this instance describes only the machines of its partition")
+	}
+
+	before := hosts("c")
+	require.NoError(t, running["c"].cmd.Process.Kill())
+	<-running["c"].exited
+	running["c"] = start("c", "c again")
+	require.Eventually(t, func() bool { return len(hosts("c again")) == 2 }, coordinationWait, 20*time.Millisecond)
+	require.Equal(t, before, hosts("c again"), "it describes the same hosts as before")
+	require.Len(t, hosts("a"), 2, "nobody took them over")
+	require.Len(t, hosts("b"), 2)
+
+	stranger := startBlitz(t, coordinatedConfig(t, srv.ClientURL(), "d", "30s", jsonTwice, filepath.Join(dir, "d")), "--coordination-partitions", "a,b,c,d")
+	stranger.requireFailure(t, "the running simulation was started with [a b c]")
+	require.Empty(t, hosts("d"))
+	for _, p := range running {
+		p.stop(t)
+	}
+}
+
+func TestSecondProcessOfOneNameDoesNotGenerate(t *testing.T) {
+	srv := startNATS(t)
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first"), filepath.Join(dir, "second")
+	a := startBlitz(t, coordinatedConfig(t, srv.ClientURL(), "a", "30s", jsonTwice, first))
+	require.Eventually(t, func() bool { return len(hostsIn(t, first)) == 2 }, coordinationWait, 20*time.Millisecond)
+
+	startBlitz(t, coordinatedConfig(t, srv.ClientURL(), "a", "30s", jsonTwice, second)).
+		requireFailure(t, `another instance is using the same instance name: "a"`)
+	require.Empty(t, hostsIn(t, second))
+	requireStillGenerating(t, first)
+	a.stop(t)
+}
+
+func requireStillGenerating(t *testing.T, path string) {
+	t.Helper()
+	size := func() int64 {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		return info.Size()
+	}
+	before := size()
+	require.Eventually(t, func() bool { return size() > before }, coordinationWait, 20*time.Millisecond)
+}
+
+// TestProcessThatLosesItsNameStops covers two processes of one name that meet
+// after a network split. The older one is played by the test.
+func TestProcessThatLosesItsNameStops(t *testing.T) {
+	srv := startNATS(t)
+	out := filepath.Join(t.TempDir(), "out")
+	a := startBlitz(t, coordinatedConfig(t, srv.ClientURL(), "a", "30s", jsonTwice, out))
+	require.Eventually(t, func() bool { return len(hostsIn(t, out)) == 2 }, coordinationWait, 20*time.Millisecond)
+
+	takeName(t, srv, "a")
+	a.requireFailure(t, `another instance is using the same instance name: "a"`)
+}
+
+// takeName tells an instance that an older process has its name.
+func takeName(t *testing.T, srv *server.Server, instance string) {
+	t.Helper()
+	nc, err := nats.Connect(srv.ClientURL(), nats.Token(coordinationToken))
+	require.NoError(t, err)
+	defer nc.Close()
+	b, err := proto.Marshal(&coordinationv1.Envelope{
+		ProtocolVersion: 1, Instance: instance, Incarnation: 1,
+		Body: &coordinationv1.Envelope_Claimed{Claimed: &coordinationv1.Claimed{}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, nc.Publish("blitz.sim.direct."+instance, b))
+	require.NoError(t, nc.Flush())
+}
+
+// The error of a run has everything that went wrong, and why the node ended only once.
+func TestTheReasonOfTheNodeIsNotLost(t *testing.T) {
+	srv := startNATS(t)
+	node := startObserver(t, srv)
+	other := errors.New("stop output: it did not drain")
+	require.NoError(t, withReason(node, nil))
+	require.Equal(t, other, withReason(node, other), "the node still runs")
+
+	takeName(t, srv, "observer")
+	require.Eventually(t, func() bool { return node.Err() != nil }, coordinationWait, 5*time.Millisecond)
+	require.ErrorIs(t, withReason(node, nil), coordination.ErrDuplicateInstance)
+	both := withReason(node, other)
+	require.ErrorIs(t, both, coordination.ErrDuplicateInstance)
+	require.ErrorIs(t, both, other)
+	known := fmt.Errorf("get the simulated environment: %w", coordination.ErrDuplicateInstance)
+	require.Equal(t, known, withReason(node, known))
 }

@@ -13,9 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestEmbeddedInstancesShareAnEnvironment runs two embedded Blitz sessions
-// through the public API. One gives its records' hosts to the other.
-func TestEmbeddedInstancesShareAnEnvironment(t *testing.T) {
+// embeddedHosts runs the same config on two embedded Blitz sessions, a and b,
+// through the public API. It returns the host that each one's records describe.
+func embeddedHosts(t *testing.T, coordinationYAML string) map[string]string {
+	t.Helper()
 	srv, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: server.RANDOM_PORT, NoLog: true, NoSigs: true})
 	require.NoError(t, err)
 	srv.Start()
@@ -38,7 +39,7 @@ coordination:
   servers: [%q]
   instance: %s
   environmentProvider: a
-`, srv.ClientURL(), instance)
+%s`, srv.ClientURL(), instance, coordinationYAML)
 		consumer := &hostConsumer{host: make(chan string, 1)}
 		opts := config.EmbedOpts{LogConsumer: consumer}
 		_, err := config.LoadModules(yaml, opts)
@@ -59,8 +60,20 @@ coordination:
 		hosts[instance] = <-consumer.host
 		require.NoError(t, runner.Stop(context.Background()))
 	}
+	return hosts
+}
+
+func TestEmbeddedInstancesShareAnEnvironment(t *testing.T) {
+	hosts := embeddedHosts(t, "")
 	require.NotEmpty(t, hosts["a"])
 	require.Equal(t, hosts["a"], hosts["b"], "the same generator in the same environment describes the same host")
+}
+
+func TestEmbeddedInstancesDivideAnEnvironment(t *testing.T) {
+	hosts := embeddedHosts(t, "  partitions: [a, b]\n")
+	require.NotEmpty(t, hosts["a"])
+	require.NotEmpty(t, hosts["b"])
+	require.NotEqual(t, hosts["a"], hosts["b"])
 }
 
 // bootConsumer keeps the time that the first counter of processor time counts from.

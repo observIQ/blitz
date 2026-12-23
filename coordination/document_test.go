@@ -240,7 +240,7 @@ func TestSupersededInstanceStopsAnswering(t *testing.T) {
 	a := startNode(t, testConfig(srv.ClientURL(), "a"), Options{})
 	require.NoError(t, a.Offer(context.Background(), "doc", text("x")))
 	b := startNode(t, testConfig(srv.ClientURL(), "b"), Options{})
-	newRawPeer(t, srv.ClientURL(), "a", 1<<63).heartbeat(0)
+	newRawPeer(t, srv.ClientURL(), "a", 1).send("blitz.sim.direct.a", &coordinationv1.Envelope{Body: &coordinationv1.Envelope_Claimed{Claimed: &coordinationv1.Claimed{}}})
 	require.Eventually(t, func() bool {
 		_, err := b.Fetch(context.Background(), "doc")
 		return errors.Is(err, ErrNotOffered)

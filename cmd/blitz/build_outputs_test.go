@@ -118,10 +118,7 @@ func TestRunStopsOutputsWhenStartupFails(t *testing.T) {
 	t.Cleanup(func() { buildOneOutput = orig })
 	buildOneOutput = func(*zap.Logger, config.Output, embed.TelemetrySettings) (output.Output, error) { return built, nil }
 
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := l.Addr().(*net.TCPAddr).Port
-	require.NoError(t, l.Close())
+	port := freePort(t)
 	path := filepath.Join(t.TempDir(), "blitz.yaml")
 	yaml := fmt.Sprintf("generator:\n  type: hostmetrics\noutput:\n  type: nop\nmetrics:\n  port: %d\n", port)
 	require.NoError(t, os.WriteFile(path, []byte(yaml), 0o600))
@@ -129,7 +126,7 @@ func TestRunStopsOutputsWhenStartupFails(t *testing.T) {
 	t.Cleanup(func() { configFile = origFile })
 	configFile = path
 
-	err = run(nil, nil)
+	err := run(nil, nil)
 	require.ErrorContains(t, err, "signal compatibility")
 	assert.True(t, built.stopped, "outputs built before a startup failure must be stopped")
 }
@@ -140,10 +137,7 @@ func TestRunLogsAStopFailureAfterStartupFails(t *testing.T) {
 	t.Cleanup(func() { buildOneOutput = orig })
 	buildOneOutput = func(*zap.Logger, config.Output, embed.TelemetrySettings) (output.Output, error) { return built, nil }
 
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := l.Addr().(*net.TCPAddr).Port
-	require.NoError(t, l.Close())
+	port := freePort(t)
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "blitz.log")
 	path := filepath.Join(dir, "blitz.yaml")
@@ -217,7 +211,7 @@ func TestRunIgnoresUnprefixedEnvVars(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "blitz.yaml")
 	// hostmetrics into nop fails signal compatibility, so a run that gets past
 	// config loading stops there instead of running.
-	require.NoError(t, os.WriteFile(path, []byte("generator:\n  type: hostmetrics\noutput:\n  type: nop\n"), 0o600))
+	require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, "generator:\n  type: hostmetrics\noutput:\n  type: nop\nmetrics:\n  port: %d\n", freePort(t)), 0o600))
 	origFile := configFile
 	t.Cleanup(func() { configFile = origFile })
 	configFile = path
@@ -258,10 +252,7 @@ func TestRunCompletionLogNamesListGenerators(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "blitz.log")
 	path := filepath.Join(dir, "blitz.yaml")
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := l.Addr().(*net.TCPAddr).Port
-	require.NoError(t, l.Close())
+	port := freePort(t)
 	yaml := fmt.Sprintf(`logging:
   type: file
   file:
@@ -300,10 +291,7 @@ func TestRunGeneratorCountBoundsAList(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out.log")
 	path := filepath.Join(dir, "blitz.yaml")
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := l.Addr().(*net.TCPAddr).Port
-	require.NoError(t, l.Close())
+	port := freePort(t)
 	yaml := fmt.Sprintf(`generators:
   - type: json
     json:

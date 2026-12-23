@@ -79,7 +79,7 @@ coordination:
   startTimeout: %s
   memberTimeout: 1m
   token: %s
-`, generator, output, freeAddrs(t, 1)[0].(*net.TCPAddr).Port, url, instance, startTimeout, coordinationToken)
+`, generator, output, freePort(t), url, instance, startTimeout, coordinationToken)
 	path := filepath.Join(t.TempDir(), instance+".yaml")
 	require.NoError(t, os.WriteFile(path, []byte(yaml), 0o600))
 	return path
@@ -150,17 +150,12 @@ func silentPort(t *testing.T, network string) int {
 	return n
 }
 
-// freeAddrs returns n distinct loopback addresses with ports free at call
-// time. Every listener stays open until all n are picked, so the kernel cannot
-// hand the same port out twice.
+// freeAddrs returns n distinct loopback addresses with free ports.
 func freeAddrs(t *testing.T, n int) []net.Addr {
 	t.Helper()
 	addrs := make([]net.Addr, 0, n)
 	for range n {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		require.NoError(t, err)
-		defer func() { _ = l.Close() }()
-		addrs = append(addrs, l.Addr())
+		addrs = append(addrs, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: freePort(t)})
 	}
 	return addrs
 }
