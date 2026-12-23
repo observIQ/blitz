@@ -158,3 +158,11 @@ func TestEnvironmentSeedViaEnvOverrides(t *testing.T) {
 	require.NotNil(t, cfg.Environment.SeedConfig.Users)
 	require.Equal(t, int64(0), *cfg.Environment.SeedConfig.Users)
 }
+
+// TestEnvironmentSeedOmittedStaysUnset: the loader declares no seed value, so
+// an omitted key stays nil rather than becoming a deterministic 0.
+func TestEnvironmentSeedOmittedStaysUnset(t *testing.T) {
+	cfg, err := config.Load([]byte("generator:\n  type: json\n"), config.LoadOpts{})
+	require.NoError(t, err)
+	require.Zero(t, cfg.Environment.SeedConfig, "every seed key is nil")
+}

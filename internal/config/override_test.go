@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -199,6 +200,16 @@ func getTestOverrideFlagsArgs() []string {
 		"--telemetry-traces-perbatchspans", "true",
 		"--telemetry-logs-otlpendpoint", "logs.example:4317",
 		"--telemetry-logs-insecure", "true",
+		"--environment-seed-config-shared=4294967297",
+		"--environment-seed-config-systems=0",
+		"--environment-seed-config-users=-1",
+		"--environment-seed-config-groups=3",
+		"--environment-seed-config-services=4",
+		"--environment-seed-config-applications=5",
+		"--environment-seed-config-networks=6",
+		"--environment-seed-config-domains=7",
+		"--environment-seed-config-storage-systems=8",
+		"--environment-seed-config-network-systems=9",
 	}
 }
 
@@ -389,6 +400,16 @@ func getTestOverrideEnvs() map[string]string {
 		"BLITZ_GENERATOR_F5_HOSTNAME":                            "env-bigip",
 		"BLITZ_GENERATOR_F5_SEED":                                "7",
 		"BLITZ_GENERATOR_F5_ENABLEDPRODUCTS":                     "dns,afm",
+		"BLITZ_ENVIRONMENT_SEED_CONFIG_SHARED":                   "4294967298",
+		"BLITZ_ENVIRONMENT_SEED_CONFIG_SYSTEMS":                  "0",
+		"BLITZ_ENVIRONMENT_SEED_CONFIG_USERS":                    "-2",
+		"BLITZ_ENVIRONMENT_SEED_CONFIG_GROUPS":                   "13",
+		"BLITZ_ENVIRONMENT_SEED_CONFIG_SERVICES":                 "14",
+		"BLITZ_ENVIRONMENT_SEED_CONFIG_APPLICATIONS":             "15",
+		"BLITZ_ENVIRONMENT_SEED_CONFIG_NETWORKS":                 "16",
+		"BLITZ_ENVIRONMENT_SEED_CONFIG_DOMAINS":                  "17",
+		"BLITZ_ENVIRONMENT_SEED_CONFIG_STORAGE_SYSTEMS":          "18",
+		"BLITZ_ENVIRONMENT_SEED_CONFIG_NETWORK_SYSTEMS":          "19",
 	}
 }
 
@@ -912,6 +933,18 @@ func TestOverrideFlags(t *testing.T) {
 				MetricExpiration: 7 * time.Minute,
 			},
 		},
+		Environment: EnvironmentConfig{SeedConfig: EnvironmentSeedConfig{
+			Shared:         i64(4294967297),
+			Systems:        i64(0),
+			Users:          i64(-1),
+			Groups:         i64(3),
+			Services:       i64(4),
+			Applications:   i64(5),
+			Networks:       i64(6),
+			Domains:        i64(7),
+			StorageSystems: i64(8),
+			NetworkSystems: i64(9),
+		}},
 		Metrics: Metrics{
 			Port: 8080,
 		},
@@ -1201,6 +1234,18 @@ func TestOverrideEnvs(t *testing.T) {
 				MetricExpiration: 9 * time.Minute,
 			},
 		},
+		Environment: EnvironmentConfig{SeedConfig: EnvironmentSeedConfig{
+			Shared:         i64(4294967298),
+			Systems:        i64(0),
+			Users:          i64(-2),
+			Groups:         i64(13),
+			Services:       i64(14),
+			Applications:   i64(15),
+			Networks:       i64(16),
+			Domains:        i64(17),
+			StorageSystems: i64(18),
+			NetworkSystems: i64(19),
+		}},
 		Metrics: Metrics{
 			Port: 9100,
 		},
@@ -1379,4 +1424,24 @@ func TestOverrideChoices(t *testing.T) {
 	os := fieldChoices(t, "generator.hostmetrics.os")
 	require.Equal(t, "openbsd", os[len(os)-1], "text after the list is not a value")
 	require.Nil(t, fieldChoices(t, "logging.file.path"))
+}
+
+// TestEverySeedKeyHasAnOverride pins that each environment.seed_config key is
+// in the override table, which gives it its flag and environment variable.
+func TestEverySeedKeyHasAnOverride(t *testing.T) {
+	overrides := map[string]*Override{}
+	for _, o := range DefaultOverrides() {
+		overrides[o.Field] = o
+	}
+	typ := reflect.TypeFor[EnvironmentSeedConfig]()
+	for i := range typ.NumField() {
+		key, _, _ := strings.Cut(typ.Field(i).Tag.Get("yaml"), ",")
+		field := "environment.seed_config." + key
+		o := overrides[field]
+		require.NotNil(t, o, "no override for %s, so it has no CLI flag", field)
+		require.Equal(t, "environment-seed-config-"+strings.ReplaceAll(key, "_", "-"), o.Flag)
+		require.Equal(t, "BLITZ_ENVIRONMENT_SEED_CONFIG_"+strings.ToUpper(key), o.Env)
+		flag := o.createFlag(pflag.NewFlagSet("test", pflag.ContinueOnError))
+		require.Equal(t, "int64", flag.Value.Type(), field)
+	}
 }
