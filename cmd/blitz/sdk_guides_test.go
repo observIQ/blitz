@@ -61,14 +61,18 @@ func runGuide(t *testing.T, dir, guide string, paths ...string) {
 	require.Len(t, lines, 2, output)
 }
 
-// runCommand runs the blitz command with the config.yaml in dir for two records, and
-// returns what it prints.
-func runCommand(t *testing.T, dir string) (string, error) {
+// runCommand runs the blitz command with the config.yaml in dir, and returns what it
+// prints. It ends after two records, unless args say something else.
+func runCommand(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
 	self, err := os.Executable()
 	require.NoError(t, err)
-	// The configuration sets no end, and its port for metrics may be taken.
-	cmd := exec.CommandContext(t.Context(), self, "--config", "config.yaml", "--generator-count", "2", "--metrics-port", strconv.Itoa(freePort(t))) // #nosec G204 -- the test itself
+	if len(args) == 0 {
+		args = []string{"--generator-count", "2"}
+	}
+	// The port for metrics in the configuration may be taken.
+	args = append([]string{"--config", "config.yaml", "--metrics-port", strconv.Itoa(freePort(t))}, args...)
+	cmd := exec.CommandContext(t.Context(), self, args...) // #nosec G204 -- the test itself
 	cmd.Dir, cmd.Env = dir, append(os.Environ(), runMainEnv+"=1")
 	output, err := cmd.CombinedOutput()
 	return string(output), err
