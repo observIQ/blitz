@@ -31,6 +31,7 @@ import (
 
 	"github.com/hashicorp/go-hclog"
 	goplugin "github.com/hashicorp/go-plugin"
+	"github.com/observiq/blitz/internal/pluginhost/handshake"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/encoding"
 	"google.golang.org/grpc/mem"
@@ -67,7 +68,7 @@ func main() {
 		cmd.Env = append(cmd.Env, goplugin.EnvUnixSocketDir+"="+*socketDir)
 	}
 	client := goplugin.NewClient(&goplugin.ClientConfig{
-		HandshakeConfig:  goplugin.HandshakeConfig{ProtocolVersion: 1, MagicCookieKey: "TEST_HOST", MagicCookieValue: "1"},
+		HandshakeConfig:  handshake.Config(),
 		Plugins:          goplugin.PluginSet{},
 		Cmd:              cmd,
 		SkipHostEnv:      true,

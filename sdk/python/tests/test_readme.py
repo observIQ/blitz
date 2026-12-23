@@ -14,6 +14,7 @@ from opentelemetry.proto.logs.v1.logs_pb2 import ResourceLogs
 import blitz_plugin as blitz
 from blitz_plugin import plugin_pb2 as pb
 
+EXAMPLE = Path(__file__).parents[1] / "examples" / "door_badges.py"
 README = (Path(__file__).parents[1] / "README.md").read_text()
 CONTRACT = (Path(__file__).parents[3] / "docs" / "plugin-interface.md").read_text()
 
@@ -23,10 +24,9 @@ def block(language: str) -> str:
     return str(found)
 
 
-def test_example(host: Callable[..., Hosted], tmp_path: Path) -> None:
-    program = tmp_path / "door_badges.py"
-    program.write_text(block("python"))
-    client = host(program).connect()
+def test_example(host: Callable[..., Hosted]) -> None:
+    assert block("python") == EXAMPLE.read_text()
+    client = host(EXAMPLE).connect()
     description = client.Describe(pb.DescribeRequest())
     assert (description.name, list(description.producer.type_urls)) == ("door-badges", [blitz.LOGS])
 

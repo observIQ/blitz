@@ -210,9 +210,15 @@ def host(host_program: Path) -> Iterator[Callable[..., Hosted]]:
     """Runs a plugin under a plain go-plugin client."""
     started: list[Hosted] = []
 
-    def start(*command: str | Path, flags: tuple[str, ...] = (), starts: bool = True, **env: str) -> Hosted:
+    def start(
+        *command: str | Path,
+        flags: tuple[str, ...] = (),
+        starts: bool = True,
+        interpreter: tuple[str, ...] = (sys.executable,),
+        **env: str,
+    ) -> Hosted:
         # go-plugin kills a plugin that does not start, maybe while it saves its coverage.
-        hosted = Hosted(host_program, [sys.executable, *map(str, command)], list(flags), env, measured=starts)
+        hosted = Hosted(host_program, [*interpreter, *map(str, command)], list(flags), env, measured=starts)
         started.append(hosted)
         return hosted
 
