@@ -12,12 +12,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestSDKFollowers has a plugin of the Go SDK follow two instances of blitz. It answers
+// TestSDKFollowers has a Go and a Lua plugin follow two instances of blitz. Each answers
 // its first change with an error that it does not handle, and gets it again.
 func TestSDKFollowers(t *testing.T) {
 	t.Run("go", func(t *testing.T) {
 		program := buildProgram(t, "../../sdk/go/blitzplugin/testdata/follower", filepath.Join(t.TempDir(), "follower"))
 		runFollowers(t, fmt.Sprintf("    path: '%s'\n", program))
+	})
+	t.Run("lua", func(t *testing.T) {
+		runner := buildProgram(t, "../../sdk/lua/cmd/blitz-lua", filepath.Join(t.TempDir(), "blitz-lua"))
+		script, err := filepath.Abs("../../sdk/lua/luaplugin/testdata/follower.lua")
+		require.NoError(t, err)
+		runFollowers(t, fmt.Sprintf("    path: '%s'\n    args: ['%s']\n", runner, script))
 	})
 }
 

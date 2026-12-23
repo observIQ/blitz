@@ -107,6 +107,13 @@ func TestInitialize(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, identities, 1)
 	assert.Equal(t, "pump-7", identities[0].GetValue())
+	for range 2 { // Changing the slice does not change the snapshot.
+		all := snapshot.ExtraIdentities()
+		require.Len(t, all, 2)
+		assert.True(t, proto.Equal(host.Context.ExtraIdentities[0], all[0]))
+		assert.True(t, proto.Equal(known, all[1]))
+		all[0] = nil
+	}
 	none, err := blitzplugin.Identities[*structpb.Struct](snapshot)
 	require.NoError(t, err)
 	assert.Empty(t, none)

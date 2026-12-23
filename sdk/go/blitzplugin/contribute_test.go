@@ -54,6 +54,8 @@ func ask(subjects uint64, granted ...string) *pluginv1.ContributeRequest {
 
 func TestContributeToEachFamily(t *testing.T) {
 	users := &environmentv1.Environment{Users: []*environmentv1.User{{Username: "svc-pump"}}}
+	packed, err := anypb.New(wrapperspb.String("pump-8"))
+	require.NoError(t, err)
 	var got *blitzplugin.ContributeRequest
 	host := plugintest.New(t, provider(func(_ context.Context, req *blitzplugin.ContributeRequest) (*blitzplugin.Contribution, error) {
 		got = req
@@ -65,7 +67,7 @@ func TestContributeToEachFamily(t *testing.T) {
 			},
 			Names:       []string{"n-0", ""},
 			Environment: users,
-			Identities:  []proto.Message{wrapperspb.String("pump-7")},
+			Identities:  []proto.Message{wrapperspb.String("pump-7"), packed},
 		}, nil
 	}))
 	resp, err := host.Contribute(ask(2, "seed.users", "seed.dns", "value.department", "value.title", "naming.hostname",
@@ -81,7 +83,7 @@ func TestContributeToEachFamily(t *testing.T) {
 		},
 		Names:       []string{"n-0", ""},
 		Environment: &environmentv1.Environment{SchemaVersion: 1, Users: []*environmentv1.User{{Username: "svc-pump"}}},
-		Identities:  []*anypb.Any{identity},
+		Identities:  []*anypb.Any{identity, packed},
 	}
 	assert.Truef(t, proto.Equal(want, resp), "%v", resp)
 	assert.Zero(t, users.GetSchemaVersion(), "the plugin's own message stays as it was")
