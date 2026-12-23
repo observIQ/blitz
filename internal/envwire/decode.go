@@ -152,6 +152,7 @@ func (d *decoder) system(pb *environmentv1.System) *datagen.SystemIdentity {
 		BuiltForApps: pb.GetBuiltForApps(),
 		Clock:        optional(pb.GetClock(), d.machineClock),
 		Location:     optional(pb.GetLocation(), d.location),
+		Hardware:     optional(pb.GetHardware(), d.hardware),
 	}
 }
 
@@ -258,6 +259,7 @@ func (d *decoder) storageSystem(pb *environmentv1.StorageSystem) *datagen.Storag
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
 		Clock:               optional(pb.GetClock(), d.machineClock),
 		Location:            optional(pb.GetLocation(), d.location),
+		Hardware:            optional(pb.GetHardware(), d.hardware),
 	}
 }
 
@@ -320,6 +322,7 @@ func (d *decoder) networkSystem(pb *environmentv1.NetworkSystem) *datagen.Networ
 		DPI:                 optional(pb.GetDpi(), decodeDPI),
 		Clock:               optional(pb.GetClock(), d.machineClock),
 		Location:            optional(pb.GetLocation(), d.location),
+		Hardware:            optional(pb.GetHardware(), d.hardware),
 	}
 }
 
@@ -411,6 +414,7 @@ func (d *decoder) objectStoreNode(pb *environmentv1.ObjectStoreNode) datagen.Obj
 		Name:     pb.GetName(),
 		Drives:   d.int("nodes.drives", pb.GetDrives()),
 		Location: optional(pb.GetLocation(), d.location),
+		Hardware: optional(pb.GetHardware(), d.hardware),
 	}
 }
 
@@ -427,6 +431,7 @@ func (d *decoder) backupAppliance(pb *environmentv1.BackupAppliance) *datagen.Ba
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
 		Clock:               optional(pb.GetClock(), d.machineClock),
 		Location:            optional(pb.GetLocation(), d.location),
+		Hardware:            optional(pb.GetHardware(), d.hardware),
 	}
 }
 
@@ -446,6 +451,7 @@ func (d *decoder) hciNode(pb *environmentv1.HciNode) *datagen.HCINodeIdentity {
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
 		Clock:               optional(pb.GetClock(), d.machineClock),
 		Location:            optional(pb.GetLocation(), d.location),
+		Hardware:            optional(pb.GetHardware(), d.hardware),
 	}
 }
 
@@ -467,6 +473,7 @@ func (d *decoder) mainframe(pb *environmentv1.Mainframe) *datagen.MainframeIdent
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
 		Clock:               optional(pb.GetClock(), d.machineClock),
 		Location:            optional(pb.GetLocation(), d.location),
+		Hardware:            optional(pb.GetHardware(), d.hardware),
 	}
 }
 
@@ -492,6 +499,7 @@ func (d *decoder) edgeGateway(pb *environmentv1.EdgeGateway) *datagen.EdgeGatewa
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
 		Clock:               optional(pb.GetClock(), d.machineClock),
 		Location:            optional(pb.GetLocation(), d.location),
+		Hardware:            optional(pb.GetHardware(), d.hardware),
 	}
 }
 
@@ -504,6 +512,35 @@ func (d *decoder) location(pb *environmentv1.PhysicalLocation) *datagen.Physical
 		Rack:       pb.GetRack(),
 		Unit:       d.int("location.unit", pb.GetUnit()),
 		Units:      d.int("location.units", pb.GetUnits()),
+	}
+}
+
+func (d *decoder) hardware(pb *environmentv1.Hardware) *datagen.Hardware {
+	return &datagen.Hardware{
+		Vendor:               pb.GetVendor(),
+		Model:                pb.GetModel(),
+		ManagementController: pb.GetManagementController(),
+		SuppliesNeeded:       d.int("hardware.supplies_needed", pb.GetSuppliesNeeded()),
+		MinWatts:             pb.GetMinWatts(),
+		MaxWatts:             pb.GetMaxWatts(),
+		InletMinCelsius:      d.int("hardware.inlet_min_celsius", pb.GetInletMinCelsius()),
+		InletMaxCelsius:      d.int("hardware.inlet_max_celsius", pb.GetInletMaxCelsius()),
+		Components:           pointers(&d.converter, "hardware.components", pb.GetComponents(), d.component),
+	}
+}
+
+func (d *decoder) component(pb *environmentv1.Component) datagen.Component {
+	return datagen.Component{
+		ID:        pb.GetId(),
+		Type:      datagen.ComponentType(pb.GetType()),
+		Name:      pb.GetName(),
+		Parent:    pb.GetParent(),
+		Model:     pb.GetModel(),
+		Feed:      pb.GetFeed(),
+		Watts:     d.int("component.watts", pb.GetWatts()),
+		Bytes:     pb.GetBytes(),
+		Volts:     d.int("component.volts", pb.GetVolts()),
+		RAIDLevel: pb.GetRaidLevel(),
 	}
 }
 

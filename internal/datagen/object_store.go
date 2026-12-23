@@ -10,6 +10,9 @@ type ObjectStoreNode struct {
 	Drives int    // drives that hold objects
 	// Location is where the node is (populated by environment generation).
 	Location *PhysicalLocation
+	// Hardware is what the node is built from (populated by environment
+	// generation).
+	Hardware *Hardware
 }
 
 // ObjectStoreIdentity is a cluster of object storage appliance nodes that

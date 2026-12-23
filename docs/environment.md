@@ -47,6 +47,7 @@ environment:
     security: 112       # accounts, credentials, certificates and access rights
     relationships: 113  # what depends on, talks to, replicates to and backs up to what
     change_events: 114  # what changes during the run, and when
+    hardware: 115       # one power supply or two, and which feed one is on
 
   # Deploys, patches, incidents and other changes during the run. Off by default.
   change_events:
@@ -316,6 +317,90 @@ In Go, a `datagen.PhysicalLayout` tells which machines are in a place, which one
 a power feed supplies, and how close two are. See
 [Machine locations](datagen.md#machine-locations).
 
+## Hardware
+
+Every machine has the parts that it monitors itself: power supplies and their
+fans, chassis fans, temperature and voltage sensors, disks, storage controllers
+and their batteries, memory modules, processors and network ports. They agree with
+the rest of the environment. A server has at least the memory that its operating
+system sees, and a switch has a port for each of its interfaces.
+
+In a rack with two power feeds, half of a machine's supplies are on each feed. A
+single supply is on one of them. In a rack with one feed, all of them are on it. No
+machine is cabled wrongly. A workstation's supply is on no feed.
+
+The counts come from the vendors' data sheets and hardware guides. "Not known"
+means that no public source with the number was found. Such a machine has no fan
+components, which does not mean that its fans are healthy or that it has none.
+
+| Model | Power supplies | Needed | Chassis fans |
+|-------|----------------|--------|--------------|
+| PowerEdge R660 | 2 x 800 W | 1 | 8 |
+| PowerEdge R760 | 1 or 2 x 800 W | 1 | 6 |
+| ProLiant RL300 Gen11 | 1 or 2 x 800 W | 1 | 7 |
+| Power S1022 | 2 x 2000 W | 1 | not known |
+| Nimble HF20, HF40, AF40, AF80 | 2 x 1200 W | 1 | not known |
+| 3PAR 8200, 8440 | 2 x 764 W, each with a fan and a battery | 1 | none besides |
+| 3PAR 9450 | 2 | 1 | not known |
+| Alletra 6010 / 6030 | 4 x 800 W / 1600 W | 2 (assumed) | not known |
+| Alletra MP B10000 | 2 x 1600 W | 1 | not known |
+| Alletra MP X10000 | 4 x 1600 W, in two enclosures | 2 | not known |
+| StoreOnce 3660, 5260 | 2 (assumed) | 1 | not known |
+| Catalyst 9300-48P | 1 or 2 x 715 W | 1 | 3 |
+| Catalyst 9500-48Y4C | 1 or 2 x 650 W, each with a fan | 1 | 4 |
+| Catalyst 9800-40 | 1 or 2 | 1 | not known |
+| Nexus 9336C-FX2 | 2 x 1100 W | 1 | 6, in 3 trays |
+| Arista 7050SX3-48YC8, 7280SR3-48YC8 | 2 x 500 W | 1 | 2 |
+| EX4300-48T | 1 or 2 x 350 W, each with a fan | 1 | 2 |
+| SRX1500 | 1 or 2 x 400 W, each with a fan | 1 | 4 |
+| MX240 | 2 x 2050 W, each with a fan | 1 | 3 |
+| BIG-IP i5800 | 1 or 2 x 650 W | 1 | not known |
+| PA-3220 | 2 x 650 W | 1 | 3 |
+| FortiGate 100F | 2 | 1 | 2 |
+| Slicestor 2212A, each node | 2 x 750 W | 1 | not known |
+| HyperFlex HX220C M5 | 1 or 2 | 1 | 7 |
+| HyperFlex HX240C, HXAF240C M5 | 1 or 2 x 1050 W | 1 | 6 |
+| DXi4800, DXi T10 | 2 | 1 | not known |
+| DXi9000 | 2 x 1500 W | 1 | not known |
+| z15 T01, z16 A01, one processor drawer | 4, each with a fan | 2 | 5 |
+| z16 A02, one processor drawer | 4 x 2000 W, each with a fan | 2 | 5 |
+| IR1101 | none, runs on direct current | | not known |
+
+These are assumptions, because no vendor publishes them:
+
+- One in five machines of a model that is sold with one supply or two has one.
+- An Alletra 6010 or 6030 runs on two of its four supplies.
+- A machine whose highest draw is not published takes 75% of what the supplies that
+  it needs deliver. That is every PowerEdge and ProLiant, the HyperFlex HX240C and
+  HXAF240C, the 3PAR 8200 and 8440, the Alletra MP B10000, the Catalyst 9300, the
+  EX4300, the MX240 and the z16 A02. A machine with neither number has no draw.
+- A machine without a published idle or typical draw takes a third of its highest
+  when it is idle. Two StoreOnce models with published numbers do.
+- The feeds deliver 230 V.
+- A server has one processor up to 32 cores and two above. An Arm server is a ProLiant
+  RL300, which has one socket, so it always has one. Every server has two mirrored
+  disks. In a PowerEdge they are behind a PERC H755 with a battery.
+- A server has 16 GB memory modules and a workstation 8 GB ones. Their number is the
+  smallest power of two that holds the memory, so 40 GB in a server take four.
+- A workstation has one supply, one processor and one disk. Nothing is known about its
+  draw and its fans, and its only sensor is the one for the temperature of the processor.
+- Every processor has a temperature sensor. Every machine except a workstation also has
+  one at the inlet and one in the chassis, and a voltage sensor at the input of each
+  supply.
+
+Some things are simpler than in a real machine. The supplies and fans of drive
+shelves, of cards and of all but one drawer of a mainframe are left out. So are the
+drives of a DXi4800 or DXi9000 and the processors and memory of storage arrays,
+network devices and mainframes, whose number or size is not published, and the
+processors and memory of object stores, backup appliances and edge gateways.
+
+The PowerEdge, ProLiant, Power, StoreOnce, HyperFlex, Slicestor, DXi9000 and
+mainframe models have a management controller, which watches the hardware while the
+operating system is down.
+
+The `hardware` seed drives how many supplies a machine has and which feed a single
+one is on. See [Machine hardware](datagen.md#machine-hardware) for the Go API.
+
 ## Security identities
 
 The environment knows which accounts, credentials, certificates and access rights
@@ -418,7 +503,8 @@ A fleet without a database, a domain controller or a switch has no relationship
 that would need one. Some things are not covered:
 
 - **Power.** [Physical locations](#physical-locations) tell which feeds supply a
-  rack. A machine loses power only when all of its rack's feeds do.
+  rack, and [hardware](#hardware) which one each power supply is on. A machine
+  stops when too few of its supplies have power.
 - **The four `ntp` servers.** They are not machines of the fleet, so no
   relationship leads to them.
 - **The certificate authority.** Windows hosts talk to it, but nothing stops when

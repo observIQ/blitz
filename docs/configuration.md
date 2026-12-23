@@ -305,6 +305,7 @@ deterministic only within the same Blitz version, see the
 | `environment.seed_config.security` | `--environment-seed-config-security` | `BLITZ_ENVIRONMENT_SEED_CONFIG_SECURITY` | unset | Seed for accounts, credentials, certificates and access rights |
 | `environment.seed_config.relationships` | `--environment-seed-config-relationships` | `BLITZ_ENVIRONMENT_SEED_CONFIG_RELATIONSHIPS` | unset | Seed for which machines depend on, talk to, replicate to and back up to which |
 | `environment.seed_config.change_events` | `--environment-seed-config-change-events` | `BLITZ_ENVIRONMENT_SEED_CONFIG_CHANGE_EVENTS` | unset | Seed for what changes during the run, and when |
+| `environment.seed_config.hardware` | `--environment-seed-config-hardware` | `BLITZ_ENVIRONMENT_SEED_CONFIG_HARDWARE` | unset | Seed for how many power supplies a machine has, where its model leaves a choice, and which power feed a single one is on |
 
 ### Environment Change Events
 

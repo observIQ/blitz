@@ -83,6 +83,11 @@ a writer always sets it. A reader follows two rules:
   `rate`, `latency` or `peer_rate` above 1000. When several hold at once, their combined
   factors stop at 1000 too. A reader can meet a `kind` that it does not know, and still
   apply its other fields.
+- **`hardware` says 0 for what is not known.** A machine without a fan in its
+  `components` may have fans that nobody publishes. Blitz refuses hardware with two
+  components of one `id`, a `parent` that is not there, a `feed` that is not in the
+  machine's rack, or more `supplies_needed` than there are. It also refuses a system
+  with more than 8192 `cpu_cores`, 268435456 `memory_mb` or 1073741824 `disk_gb`.
 - **Vocabularies are open.** Values such as `role`, `arch` and `vendor` are
   strings, not enums, so a new operating system or vendor is not a schema
   change. Expect values you do not know. Only the type of a hyperconverged cluster has
@@ -100,8 +105,8 @@ With a fixed seed and a fixed `EnvironmentOpts.Now`, so does a regenerated one.
 Protobuf does not promise the same bytes across library versions or languages,
 so compare decoded messages, not bytes, between processes.
 
-A default environment is about 104 KB. One with 1,000 systems and 5,000 users is
-about 5.5 MB. Check that against the message size limit of the transport: by
+A default environment is about 146 KB. One with 1,000 systems and 5,000 users is
+about 6.3 MB. Check that against the message size limit of the transport: by
 default 1 MB for NATS and 4 MB for a gRPC receiver.
 
 ## Types of hyperconverged clusters

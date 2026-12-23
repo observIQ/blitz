@@ -60,8 +60,9 @@ type Rack struct {
 	Name  string
 	Units int // height in rack units, at most maxRackHeight
 	// PowerFeeds are the power distribution units in the rack, each with an ID
-	// that is unique in the environment. A machine in the rack runs as long as
-	// one of them does.
+	// that is unique in the environment. Component.Feed tells which one each power
+	// supply is plugged in to, and Hardware.Runs whether a machine runs without
+	// some of them.
 	PowerFeeds []string
 }
 
@@ -293,8 +294,9 @@ func (l *PhysicalLayout) PowerFeeds(place PhysicalLocation) []string {
 	return slices.Clone(l.racks[place.place()].PowerFeeds)
 }
 
-// MachinesPoweredBy returns the machines in the rack that feed is in. When the
-// rack has another feed, they keep running without this one.
+// MachinesPoweredBy returns the machines in the rack that feed is in. Use
+// Hardware.Runs to tell which of them stop without it: one with a single power
+// supply may be on the other feed, and one with two keeps running on the second.
 func (l *PhysicalLayout) MachinesPoweredBy(feed string) []Machine {
 	return l.MachinesIn(l.racksOf[feed])
 }

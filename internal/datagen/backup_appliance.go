@@ -24,24 +24,28 @@ type BackupApplianceIdentity struct {
 	Clock *MachineClock
 	// Location is where the appliance is (populated by environment generation).
 	Location *PhysicalLocation
+	// Hardware is what the appliance is built from (populated by environment
+	// generation).
+	Hardware *Hardware
 }
 
 // backupApplianceSpec describes a backup appliance.
 type backupApplianceSpec struct {
 	model    string
-	usableTB []int   // the capacities it is licensed for
-	rawTB    float64 // 0 when not published
+	usableTB []int // the capacities it is licensed for
+	disks    int   // 0 when not published
+	diskTB   float64
 }
 
 // backupApplianceModels is the backup appliance pool, all Quantum DXi. HPE
 // StoreOnce, also a backup appliance, is in the storage array pool.
 var backupApplianceModels = []backupApplianceSpec{
-	{"DXi4800", append([]int{8, 11, 16, 27}, steps(45, 315, 18)...), 0},
-	{"DXi9000", steps(51, 1020, 51), 0},
-	{"DXi T10-60", steps(15, 60, 15), 6 * 15.36},
-	{"DXi T10-120", steps(30, 120, 15), 10 * 15.36},
-	{"DXi T10-240", steps(60, 240, 15), 10 * 30.72},
-	{"DXi T10-480", steps(120, 480, 15), 10 * 61.44},
+	{"DXi4800", append([]int{8, 11, 16, 27}, steps(45, 315, 18)...), 0, 0},
+	{"DXi9000", steps(51, 1020, 51), 0, 0},
+	{"DXi T10-60", steps(15, 60, 15), 6, 15.36},
+	{"DXi T10-120", steps(30, 120, 15), 10, 15.36},
+	{"DXi T10-240", steps(60, 240, 15), 10, 30.72},
+	{"DXi T10-480", steps(120, 480, 15), 10, 61.44},
 }
 
 func (b *machineBuilder) backupAppliance() *BackupApplianceIdentity {
@@ -60,7 +64,7 @@ func (b *machineBuilder) backupAppliance() *BackupApplianceIdentity {
 		OS:        b.os(FamilyDXi),
 		Protocols: []string{"nfs", "smb", "ost", "vtl"},
 		Capacity: StorageCapacity{
-			RawCapacityTB:       spec.rawTB,
+			RawCapacityTB:       float64(spec.disks) * spec.diskTB,
 			UsableCapacityTB:    usable,
 			EffectiveCapacityTB: usable * reduction,
 			DataReductionRatio:  reduction,

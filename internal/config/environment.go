@@ -45,6 +45,7 @@ type EnvironmentSeedConfig struct {
 	Security          *int64 `yaml:"security,omitempty" mapstructure:"security,omitempty"`
 	Relationships     *int64 `yaml:"relationships,omitempty" mapstructure:"relationships,omitempty"`
 	ChangeEvents      *int64 `yaml:"change_events,omitempty" mapstructure:"change_events,omitempty"`
+	Hardware          *int64 `yaml:"hardware,omitempty" mapstructure:"hardware,omitempty"`
 }
 
 // EnvironmentChangeEvents configures the deploys, patches, incidents and other
@@ -206,6 +207,9 @@ func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.Appliance
 	}
 	if sc.ChangeEvents != nil {
 		seeds.ChangeEvents = *sc.ChangeEvents
+	}
+	if sc.Hardware != nil {
+		seeds.Hardware = *sc.Hardware
 	}
 	seeds.Init(logger)
 
