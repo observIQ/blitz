@@ -163,6 +163,8 @@ type Set struct {
 	mu      sync.Mutex          // guards the fields below
 	effects map[string][]Effect // by Target.MachineID, since each hook needs those of one machine
 	hooks   map[datagen.Endpoint]*Hook
+
+	revision atomic.Uint64 // rises with each Replace, once all hooks have the new effects
 }
 
 // NewSet returns a set with the given effects, or nil when there are none. The
@@ -218,6 +220,7 @@ func (s *Set) Replace(effects []Effect) {
 	for _, h := range s.hooks {
 		h.compile(s.effects[h.target.MachineID])
 	}
+	s.revision.Add(1)
 }
 
 // Hook is a generator's view of one machine, or of one program on it. It is safe
@@ -250,6 +253,28 @@ func (h *Hook) Now() *State {
 		h.logTransition(segments, i)
 	}
 	return state
+}
+
+// Changes returns the moments when the state becomes another, in order. They hold
+// until Revision returns another number.
+func (h *Hook) Changes() []time.Time {
+	if h == nil {
+		return nil
+	}
+	var at []time.Time
+	for _, s := range (*h.segments.Load())[1:] {
+		at = append(at, s.from)
+	}
+	return at
+}
+
+// Revision counts how often Set.Replace has put other effects in place. Read it
+// before what depends on the effects.
+func (h *Hook) Revision() uint64 {
+	if h == nil {
+		return 0
+	}
+	return h.set.revision.Load()
 }
 
 // Time returns the present time of the clock that the state follows.
@@ -434,6 +459,12 @@ type Peers struct {
 	Link *Hook
 }
 
+// Link is the target that stands for the way from a program to the servers that meet
+// one of its requirements, for Peers.Link and the effects on it.
+func Link(from datagen.Endpoint, requirement string) datagen.Endpoint {
+	return datagen.Endpoint{MachineID: from.MachineID, Software: from.Software + "\x00" + requirement}
+}
+
 // StateAt returns the state at t of the first one that is up then, or that of the
 // last one when all are down. While the link is down it is that of the link.
 // Without any it is the normal state.
@@ -441,11 +472,25 @@ func (p Peers) StateAt(t time.Time) *State {
 	if state := p.Link.At(t); state.Absent {
 		return state
 	}
-	state := normal
-	for _, h := range p.Servers {
-		if state = h.At(t); !state.Absent {
+	_, state := p.first(t)
+	return state
+}
+
+// At returns which one of Servers is asked at a time, and its state: the one that
+// StateAt tells of, or the preferred one while the link is down.
+func (p Peers) At(t time.Time) (int, *State) {
+	if p.Link.At(t).Absent {
+		return 0, p.Servers[0].At(t)
+	}
+	return p.first(t)
+}
+
+func (p Peers) first(t time.Time) (int, *State) {
+	i, state := 0, normal
+	for n, h := range p.Servers {
+		if i, state = n, h.At(t); !state.Absent {
 			break
 		}
 	}
-	return state
+	return i, state
 }

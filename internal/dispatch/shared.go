@@ -50,8 +50,11 @@ func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.L
 		Timeout:  coord.StartTimeout,
 		Build: func() (*datagen.Environment, error) {
 			built, err := buildSharedEnvironment(logger, cfg.Environment, gens, coord.Partitions...)
-			built.SetLaunched(launched)
-			return built, err
+			if err != nil {
+				return nil, err
+			}
+			SetLaunched(built, false, launched)
+			return built, nil
 		},
 		Logger: logger,
 	})

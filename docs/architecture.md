@@ -384,6 +384,9 @@ An effect can also be about the hardware of a machine, for the
 - The worst health of a component wins. `State.Components` and `State.Feeds` have
   the result, and `Hook.History` what held before.
 
+`Hook.At` gives the state at any time, past or future. The
+[traffic](traffic.md) between the machines uses it, in `internal/traffic`.
+
 Without effects there are no hooks. Every generator then behaves as if this did
 not exist, at the cost of a nil check.
 

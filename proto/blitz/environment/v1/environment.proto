@@ -97,6 +97,21 @@ message Environment {
   // refuses anything else. Without partitions, every instance may speak for
   // every machine.
   repeated Partition partitions = 65;
+
+  // What a reader needs to work out the same connections between the machines as
+  // every other. Not set when the sender has the traffic turned off.
+  Traffic traffic = 75;
+}
+
+// Traffic is the origin of the connections between the machines. They follow from
+// it, the relationships, the change events and the load of the generators. See
+// docs/traffic.md.
+message Traffic {
+  // The origin of their time, not before the start of the environment. The change
+  // events count from it as well. The machines booted at the start of the environment.
+  google.protobuf.Timestamp start = 1;
+  // Decides every draw.
+  int64 seed = 2;
 }
 
 // UserProgram is one of the user's own programs. The same one runs on every system
