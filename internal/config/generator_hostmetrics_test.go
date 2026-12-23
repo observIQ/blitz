@@ -97,6 +97,24 @@ func TestHostMetricsGeneratorConfig_Validate(t *testing.T) {
 			errMsg:  "unsupported OS",
 		},
 		{
+			name: "valid process scraper",
+			config: HostMetricsGeneratorConfig{
+				Rate:     time.Second,
+				OS:       "darwin",
+				Scrapers: []string{"process"},
+			},
+		},
+		{
+			name: "process scraper on an OS the collector does not support",
+			config: HostMetricsGeneratorConfig{
+				Rate:     time.Second,
+				OS:       "vmware",
+				Scrapers: []string{"cpu", "process"},
+			},
+			wantErr: true,
+			errMsg:  `scraper "process" does not support esxi`,
+		},
+		{
 			name: "invalid scraper",
 			config: HostMetricsGeneratorConfig{
 				Workers:  1,

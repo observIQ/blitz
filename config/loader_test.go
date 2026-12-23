@@ -537,3 +537,33 @@ metrics:
 	rec, _ := cons.first()
 	assert.Regexp(t, `^pa-fw-\d{2}$`, rec.Metadata.Resource["host.name"])
 }
+
+// TestLoadModulesIsTheLaunch pins that the machines of an embedded Blitz boot when the
+// host loads its modules.
+func TestLoadModulesIsTheLaunch(t *testing.T) {
+	cons := &pointsConsumer{points: make(chan []embed.MetricPoint, 1)}
+	before := time.Now().Round(0)
+	mods, err := config.LoadModules([]byte("generator: {type: hostmetrics, hostmetrics: {rate: 10ms, os: linux, scrapers: [process]}}"), config.EmbedOpts{MetricConsumer: cons})
+	require.NoError(t, err)
+	after := time.Now()
+	require.NoError(t, mods[0].Start(context.Background()))
+	points := <-cons.points
+	require.NoError(t, mods[0].Stop(context.Background()))
+	booted := time.Now()
+	for _, p := range points {
+		if at := p.Metadata.StartTime; p.Name == "process.cpu.time" && at.Before(booted) {
+			booted = at // the first process starts with the machine
+		}
+	}
+	require.WithinRange(t, booted, before, after)
+}
+
+type pointsConsumer struct{ points chan []embed.MetricPoint }
+
+func (c *pointsConsumer) ConsumeMetrics(_ context.Context, points []embed.MetricPoint) error {
+	select {
+	case c.points <- points:
+	default:
+	}
+	return nil
+}

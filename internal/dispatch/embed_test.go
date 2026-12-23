@@ -111,16 +111,19 @@ func TestForEmbedLogGeneratorWiresEnvironmentIdentity(t *testing.T) {
 }
 
 // TestForEmbedPropagatesConstructorError confirms module forwards a
-// constructor error (here nginx.New rejecting Workers=0) as a nil module rather
-// than a typed-nil pointer wrapped in a non-nil interface.
+// constructor error as a nil module rather than a typed-nil pointer wrapped in
+// a non-nil interface.
 func TestForEmbedPropagatesConstructorError(t *testing.T) {
-	cfg := config.Generator{
-		Type:  config.GeneratorTypeNginx,
-		Nginx: config.NginxGeneratorConfig{Workers: 0, Rate: time.Second},
+	consumers := EmbedConsumers{LogConsumer: noopConsumer{}, MetricConsumer: metricCollector{}, TraceConsumer: noopTraceConsumer{}}
+	for _, cfg := range []config.Generator{
+		{Type: config.GeneratorTypeNginx, Nginx: config.NginxGeneratorConfig{Workers: 0, Rate: time.Second}},
+		{Type: config.GeneratorTypeHostMetrics, HostMetrics: config.HostMetricsGeneratorConfig{Rate: -1}},
+		{Type: config.GeneratorTypeTraces, Traces: config.TracesGeneratorConfig{Workers: 0, Rate: time.Second}},
+	} {
+		mod, err := ForEmbed(zap.NewNop(), cfg, consumers, nil, nil, embed.NopTelemetry())
+		require.Error(t, err, cfg.Type)
+		require.True(t, mod == nil, "%s: a nil pointer in the interface", cfg.Type) // require.Nil takes one for nil
 	}
-	mod, err := ForEmbed(zap.NewNop(), cfg, EmbedConsumers{LogConsumer: noopConsumer{}}, nil, nil, embed.NopTelemetry())
-	require.Error(t, err)
-	require.Nil(t, mod)
 }
 
 // TestHostIdentityResolvesFromEnvironment covers the component-keyed identity

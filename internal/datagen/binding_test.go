@@ -266,3 +266,18 @@ func TestGeneratorsOnReportsBindings(t *testing.T) {
 	wg.Wait()
 	require.Len(t, env.GeneratorsOn(Machine{Identity: host}), 10)
 }
+
+// TestEventsPerSecond pins the load that a binding stands for.
+func TestEventsPerSecond(t *testing.T) {
+	for name, tc := range map[string]struct {
+		b    GeneratorBinding
+		want float64
+	}{
+		"every worker emits": {GeneratorBinding{Workers: 4, Rate: 100 * time.Millisecond}, 40},
+		"a slow one":         {GeneratorBinding{Workers: 1, Rate: time.Minute}, 1.0 / 60},
+		"a share":            {GeneratorBinding{Workers: 2, Rate: time.Second, Share: 0.25}, 0.5},
+		"no rate":            {GeneratorBinding{Workers: 2}, 0},
+	} {
+		require.InDelta(t, tc.want, tc.b.EventsPerSecond(), 1e-9, name)
+	}
+}

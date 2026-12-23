@@ -324,6 +324,7 @@ func TestToProtoRejects(t *testing.T) {
 		"admin not a user":     {storage(nil, alice), `"alice"`},
 		"admin is a copy":      {storage([]*datagen.UserIdentity{alice}, &datagen.UserIdentity{Username: "alice"}), `"alice"`},
 		"admin has no name":    {storage([]*datagen.UserIdentity{unnamed}, unnamed), `""`},
+		"start too late":       {&datagen.Environment{Start: fixedNow.AddDate(300, 0, 0)}, "the simulation starts in the year 2326,"},
 		"nil time server":      {&datagen.Environment{TimeServers: []*datagen.TimeServer{nil}}, "time_servers[0] is nil"},
 		"impossible clock":     {&datagen.Environment{Systems: []*datagen.SystemIdentity{{Hostname: "web-01", Clock: &datagen.MachineClock{Upstream: "nobody"}}}}, `"nobody"`},
 		"nil site":             {&datagen.Environment{Sites: []*datagen.Site{nil}}, "sites[0] is nil"},
@@ -355,6 +356,7 @@ func TestFromProtoRejects(t *testing.T) {
 	}{
 		"nil environment":   {nil, "environment is nil"},
 		"nil system":        {&environmentv1.Environment{Systems: []*environmentv1.System{nil}}, "systems[0] is nil"},
+		"start at 1 AD":     {&environmentv1.Environment{Start: timestamppb.New(time.Date(1, 1, 1, 0, 0, 1, 0, time.UTC))}, "the simulation starts in the year 1,"},
 		"nil interface":     {&environmentv1.Environment{Systems: []*environmentv1.System{{Interfaces: []*environmentv1.NetworkInterface{nil}}}}, "interfaces[0] is nil"},
 		"time out of range": {&environmentv1.Environment{Systems: []*environmentv1.System{{Cert: &environmentv1.Certificate{ValidFrom: &timestamppb.Timestamp{Nanos: -1}}}}}, "cert.valid_from"},
 		"impossible clock":  {&environmentv1.Environment{NetworkSystems: []*environmentv1.NetworkSystem{{Hostname: "sw-01", Clock: &environmentv1.MachineClock{Upstream: "nobody"}}}}, `"nobody"`},

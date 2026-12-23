@@ -21,6 +21,7 @@ var excluded = map[string]string{
 	"Environment.mu":          "lock, meaningless in another process",
 	"Environment.hostPicks":   "which host each configured generator describes, redone by the reader for its own config",
 	"Environment.devicePicks": "which device each configured generator describes, redone by the reader for its own config",
+	"Environment.graph":       "a cache of what the rest tells, built again by the reader",
 	"Environment.bindings":    "the generators the sending process runs, recorded by the reader for its own config",
 }
 
