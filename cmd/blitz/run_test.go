@@ -229,3 +229,31 @@ metrics: {port: %d}
 	require.Equal(t, 20, bytes.Count(data, []byte("<Event xmlns=")))
 	require.Equal(t, 20, bytes.Count(data, []byte("</Event>")))
 }
+
+// TestRunWithChangeEvents runs the CLI with a timeline. The count is delivered in
+// full, and the program has one name and version from the start.
+func TestRunWithChangeEvents(t *testing.T) {
+	outPath := filepath.Join(t.TempDir(), "out.log")
+	origFile := configFile
+	t.Cleanup(func() { configFile = origFile })
+	configFile = writeConfig(t, fmt.Sprintf(`environment:
+  counts: {systems: 6}
+  seed_config: {shared: 130}
+  change_events: {enabled: true, duration: 1h}
+generator: {type: json, count: 200, json: {workers: 1, rate: 1ms}}
+output: {type: file, file: {path: %s}}
+metrics: {port: %d}
+`, outPath, freePort(t)))
+	require.NoError(t, run(nil, nil))
+	data, err := os.ReadFile(outPath) // #nosec G304 -- test temp file
+	require.NoError(t, err)
+	seen := map[string]bool{}
+	lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+	for _, line := range lines {
+		var rec struct{ Service, Version string }
+		require.NoError(t, json.Unmarshal(line, &rec))
+		seen[rec.Service+" "+rec.Version] = true
+	}
+	require.Len(t, lines, 200)
+	require.Len(t, seen, 1)
+}

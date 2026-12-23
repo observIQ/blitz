@@ -73,15 +73,17 @@ func TestADegradedMachineLogsErrorsInPIILogs(t *testing.T) {
 
 // A version that changes shows in the log text too, where it has a version.
 func TestAnUpgradedProgramLogsItsVersion(t *testing.T) {
-	out := degraded(t, hookedGenerators(t)["json"], 20, condition.Effect{Latency: 100, Attributes: map[string]string{"service.version": "9.9.9"}})
+	out := degraded(t, hookedGenerators(t)["json"], 20, condition.Effect{Latency: 100, Attributes: map[string]string{"service.name": "order-service", "service.version": "9.9.9"}})
 	slow := 0
 	for _, r := range out.logs {
 		var rec struct {
+			Service  string `json:"service"`
 			Version  string `json:"version"`
 			Duration int    `json:"duration_ms"`
 		}
 		require.NoError(t, json.Unmarshal([]byte(r.Message), &rec))
 		require.Equal(t, "9.9.9", rec.Version)
+		require.Equal(t, "order-service", rec.Service)
 		require.Zero(t, rec.Duration%100, "every duration is 100 times as long")
 		if rec.Duration > 10000 {
 			slow++
