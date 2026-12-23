@@ -31,7 +31,9 @@ make proto
 ```
 
 The same command covers the gRPC interface between Blitz and its plugins, which
-[plugin-interface.md](plugin-interface.md) describes.
+[plugin-interface.md](plugin-interface.md) describes. The Python SDK has generated
+code of its own, which its CI job checks. See
+[its README](../sdk/python/README.md#development).
 
 ## Updating the OS Releases
 

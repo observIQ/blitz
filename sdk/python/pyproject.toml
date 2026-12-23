@@ -1,0 +1,85 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "blitz-plugin-sdk"
+version = "0.1.0"
+description = "Write plugins for Blitz, the telemetry load generator, in Python"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+# The versions that get security fixes: https://devguide.python.org/versions/
+requires-python = ">=3.11"
+classifiers = [
+    # The package is not on PyPI. PyPI refuses an upload with this classifier.
+    "Private :: Do Not Upload",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
+# Generated code needs grpcio and protobuf at least as new as grpcio-tools, below.
+dependencies = [
+    "grpcio>=1.86.1",
+    "grpcio-health-checking>=1.86.1",
+    "opentelemetry-proto>=1.46.2",
+    "protobuf>=7.35.1,<8",
+]
+
+[project.urls]
+Source = "https://github.com/observIQ/blitz/tree/main/sdk/python"
+
+[dependency-groups]
+dev = [
+    "build==1.6.1",
+    "grpcio-tools==1.86.1",
+    "mypy==2.5.0",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.8",
+    "types-protobuf==7.37.0.20261223",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/blitz_plugin"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["blitz_plugin"]
+branch = true
+# The end-to-end tests run plugins as processes.
+patch = ["subprocess", "_exit"]
+parallel = true
+omit = ["*/blitz_plugin/proto/*"]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 100
+
+[tool.mypy]
+strict = true
+files = ["src", "tests", "scripts"]
+
+[[tool.mypy.overrides]]
+module = ["grpc.*", "grpc_health.*", "grpc_tools.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "blitz_plugin.proto.*"
+ignore_errors = true
+
+[tool.ruff]
+line-length = 110
+extend-exclude = ["src/blitz_plugin/proto"]
+
+[tool.ruff.lint]
+select = ["B", "D1", "E", "F", "I", "RUF", "UP", "W"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D1"]

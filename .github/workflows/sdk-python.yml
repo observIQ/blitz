@@ -1,0 +1,99 @@
+# Separate from ci.yml, so that the Go build needs no Python and a change to Go
+# code runs this only if it is in the plugin host or in the merge queue.
+name: Python SDK
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'sdk/python/**'
+      - 'proto/**/*.proto'
+      - 'internal/pluginhost/**'
+      - 'internal/recordwire/**' # A test has it read the records.
+      - 'docs/plugin-interface.md' # Has values that a test reads.
+      - '.github/workflows/sdk-python.yml'
+  pull_request:
+    paths:
+      - 'sdk/python/**'
+      - 'proto/**/*.proto'
+      - 'internal/pluginhost/**'
+      - 'internal/recordwire/**' # A test has it read the records.
+      - 'docs/plugin-interface.md' # Has values that a test reads.
+      - '.github/workflows/sdk-python.yml'
+  merge_group:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: sdk/python
+
+jobs:
+  check:
+    name: Lint, generated code, package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . --group dev
+
+      - name: Lint
+        run: |
+          ruff check
+          ruff format --check
+          mypy
+
+      - name: Check that the generated code is up to date
+        run: python scripts/generate_proto.py --check
+
+      - name: Build the package
+        run: python -m build
+
+  test:
+    name: Test - Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      # For the hosts that the end-to-end tests run plugins in.
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . --group dev
+
+      - name: Test
+        run: |
+          coverage run -m pytest
+          coverage combine
+          coverage report

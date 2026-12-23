@@ -15,7 +15,8 @@ A plugin that handles network flows also needs
 generated packages under `github.com/observiq/blitz/proto/blitz`. In this page,
 the *host* is Blitz.
 
-For Go there is an [SDK](../sdk/go/README.md) that takes care of most of this page.
+There are SDKs for [Go](../sdk/go/README.md) and [Python](../sdk/python/README.md)
+that take care of most of this page.
 
 [plugins.md](plugins.md) describes how a user configures a plugin.
 
@@ -705,7 +706,9 @@ environment over 64 MiB as an error instead of sending it.
 ## Changing the interface
 
 Edit the `.proto` files, then run `make proto`, which lints them and regenerates
-the Go code. `make proto-check` and `make proto-breaking` run in CI. The tests in
-`proto/blitz/plugin/v1` run every method and capability against an in-memory
-plugin. One of them fails when a native record type gains a field, until
-[Native signals](#native-signals) has a place for it.
+the Go code. The Python SDK has generated code of its own: run
+`python scripts/generate_proto.py` in `sdk/python`. `make proto-check` and
+`make proto-breaking` run in CI. The tests in `proto/blitz/plugin/v1` run every
+method and capability against an in-memory plugin. One of them fails when a native
+record type gains a field, until [Native signals](#native-signals) has a place for
+it.

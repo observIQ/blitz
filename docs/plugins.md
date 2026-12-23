@@ -2,7 +2,8 @@
 
 A plugin is a separate program that adds to Blitz. This page is for people who run
 plugins. [plugin-interface.md](plugin-interface.md) is for people who write them, and the
-[SDK for Go](../sdk/go/README.md) makes that easier.
+SDKs for [Go](../sdk/go/README.md) and [Python](../sdk/python/README.md) make that
+easier.
 
 Blitz runs a plugin when the `plugins:` list of its configuration file names it, and
 only then. A program that merely lies in a plugin directory is never started.
