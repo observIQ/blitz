@@ -369,6 +369,26 @@ opts.Coordination = node
 modules, err := blitzconfig.LoadModules(yamlBytes, opts)
 ```
 
+`Start` returns `coordination.ErrDuplicateInstance` when a live process has the
+instance name. After a network split, a node can also find out later that an
+earlier process has it. It then closes `Done`, and `Err` returns that error. Stop
+the runner when that happens, since both would generate the same data. Blitz never
+ends the host's process:
+
+```go
+go func() {
+    <-node.Done() // also closed by node.Stop
+    if err := node.Err(); err != nil {
+        logger.Error("another process has this instance's name", zap.Error(err))
+        stopRunner()
+    }
+}()
+```
+
+With [`partitions`](coordination.md#partitions), the generators of a session
+describe only machines of its own instance. To run several instances in one
+process, give each its own node and its own `LoadModules` call.
+
 The host can call `LoadModules` again with the same node, for example with a changed
 config. The new modules get the same simulated environment. Once the call has
 succeeded, what Blitz does in the background for the node, such as reporting an

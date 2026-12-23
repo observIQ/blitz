@@ -149,6 +149,13 @@ func (n *Node) Fetch(ctx context.Context, name string) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
+	// NATS does not deliver this instance's requests to itself.
+	n.mu.RLock()
+	own := n.offers[name]
+	n.mu.RUnlock()
+	if own != nil {
+		return State{Name: name, Payload: own.payload.clone(), SpanContext: own.span}, nil
+	}
 	// Stop ends a fetch in progress.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

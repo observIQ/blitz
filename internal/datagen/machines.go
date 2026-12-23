@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math/rand"
+	"strings"
 )
 
 // MachineKind names one of the environment's kinds of machine, as its list is
@@ -105,17 +106,21 @@ type machineBuilder struct {
 	names  map[string]int // devices so far per hostname prefix
 }
 
+// newMachineBuilder returns a builder for machines of env, with an RNG of its own
+// for each id.
+func newMachineBuilder(env *Environment, seed int64, id string) *machineBuilder {
+	return &machineBuilder{
+		r:      seededRNG(seed, id),
+		mgmt:   managementNetwork(env.Networks),
+		domain: env.Domain.Name,
+		names:  map[string]int{},
+	}
+}
+
 // addMachineTypes generates the kinds of machine the machine_types seed
 // drives. Each kind has its own RNG, so the count of one never changes another.
 func addMachineTypes(env *Environment, seed int64, opts *EnvironmentOpts) {
-	builder := func(kind MachineKind) *machineBuilder {
-		return &machineBuilder{
-			r:      seededRNG(seed, string(kind)),
-			mgmt:   managementNetwork(env.Networks),
-			domain: env.Domain.Name,
-			names:  map[string]int{},
-		}
-	}
+	builder := func(kind MachineKind) *machineBuilder { return newMachineBuilder(env, seed, string(kind)) }
 	b := builder(KindObjectStore)
 	for range opts.ObjectStoreCount {
 		env.ObjectStores = append(env.ObjectStores, b.objectStore())
@@ -142,6 +147,12 @@ func (b *machineBuilder) name(vendor ApplianceVendor, role string) (hostname, fq
 	b.names[prefix]++
 	hostname = fmt.Sprintf("%s-%02d", prefix, b.names[prefix])
 	return hostname, fqdnFor(hostname, b.domain)
+}
+
+// taken counts a name that name returned to another builder, so that the next one
+// follows it.
+func (b *machineBuilder) taken(name string) {
+	b.names[name[:strings.LastIndex(name, "-")]]++
 }
 
 // os draws a release of family.

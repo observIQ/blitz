@@ -10,23 +10,111 @@ newer, with default settings. JetStream is not used.
 
 ## Quick start
 
-Start a server, then two instances with the same `coordination` block except for
-`instance`:
+Start a server, then two instances with the same configuration except for
+`instance`. On one computer, `metrics.port` has to differ as well, because an
+instance does not start when its port is taken:
 
 ```bash
 nats-server &
 ```
 
 ```yaml
+generators:
+  - type: hostmetrics
+  - type: nginx
+output:
+  type: stdout
 coordination:
   servers: ["nats://localhost:4222"]
   simulation: demo
   instance: a              # b on the other instance
   environmentProvider: a
+  partitions: [a, b]
+metrics:
+  port: 9100               # 9101 on the other instance
 ```
 
 The instance named by `environmentProvider` builds the environment. The others
 wait for it, up to `startTimeout`, and can be started in any order.
+
+Each instance describes hosts of its own. Without `partitions`, both would
+describe the same two hosts, because they run the same generators.
+
+## Dividing the work
+
+There are two ways to divide a simulation. Blitz logs at startup which one is in
+force.
+
+| | Set | Each instance runs | A machine is described by |
+|---|---|---|---|
+| **By machine** | `coordination.partitions` | The same generators | One instance |
+| **By generator** | nothing more | Different generators, such as logs on one and metrics and traces on the other | Every instance that has a generator for it |
+
+Do not run the same type of generator on two instances without `partitions`. They
+then describe the same host, and the destination gets its data twice.
+
+### Partitions
+
+`partitions` lists every instance of the simulation, the provider included. Use
+the same list, in the same order, on all of them. Its length is the number of
+instances, from one for several datacenters to several for one datacenter.
+
+```yaml
+environment:
+  counts:
+    systems: 6000          # fills three datacenters
+coordination:
+  instance: east-1
+  environmentProvider: east-1
+  partitions: [east-1, east-2, west-1]
+```
+
+- **Every machine is in one partition**, of every kind and wherever it is. Each
+  instance still knows the whole environment, so its records can name machines
+  of the others, as a client or a database for example. Only the machine that a
+  record is about, and comes from, is always one of its own.
+- **Datacenters stay whole while there are enough.** With as many instances as
+  datacenters, each has one. With fewer, some have several. With more, the
+  datacenters with the most machines are shared by several instances. Offices and
+  wiring closets belong to the datacenter at their site. How many datacenters
+  there are follows from the size of the fleet, one for about every 2,700
+  systems: see [Physical locations](environment.md#physical-locations).
+- **It repeats.** The same list, environment settings and seeds give the same
+  partitions.
+- **Every partition suits the provider's generators**, and one of each kind that
+  any generator can require. For the `hardware` generator, that is a machine of
+  every kind, such as a storage array and a mainframe. What the fleet lacks is
+  added in the instance's own datacenter. So an environment grows with the number
+  of instances: with the default settings, by about 20 to 30 machines for each
+  after the first. An instance whose own list needs more, such as three domain
+  controllers for three placed groups, exits with an error that names the generator
+  and the partition. List the same generators on the provider to avoid that.
+- **An instance added at the end of the list moves little.** Every machine that was
+  there stays what and where it was. The new instance takes over whole
+  datacenters or its share of one, and the others keep the rest. A few machines
+  can move between the others, when one of them needs a kind of machine that the
+  new one took. Adding it anywhere else in the list, or taking one out, can move
+  many more.
+- **One timeline for all.** [Change events](environment.md#change-events) and
+  [failures](environment.md#failures) are planned once the machines of every
+  partition are there, so they can happen to any of them. Every instance has the
+  same events and logs all of them, and shows those of its own machines. When a
+  server leaves a load balancer's pool, its peers send more, on whichever instance
+  they are, and what a failure stops in turn stops there as well. The provider does
+  not know what the others describe, so a failure may reach no generator. The
+  `failures planned` log line says how many reach one of the instance
+  (`reach_generators`). An instance added to the list leaves the machines alone,
+  but brings a new timeline, with events at other times and on other machines.
+- **The list is fixed while the simulation runs.** An instance that is not in the
+  list, or has another list than the running simulation, exits with an error. To
+  change it, stop all instances and start them again.
+- **Nobody takes over for an instance that stopped.** Its machines are silent, as
+  they would be if their site lost its connection. When it starts again under the
+  same name, it describes the same machines.
+
+A generator describes one host or device, so most machines of a large partition
+have none. The startup log says how many (`without_generator`), and lists them at
+the `debug` level.
 
 ## Configuration
 
@@ -36,6 +124,7 @@ wait for it, up to `startTimeout`, and can be started in any order.
 | `coordination.simulation` | `--coordination-simulation` | `BLITZ_COORDINATION_SIMULATION` | `default` | Isolates this group of instances from others on the same servers. |
 | `coordination.instance` | `--coordination-instance` | `BLITZ_COORDINATION_INSTANCE` | (required) | This instance's name, unique in the simulation. Keep it stable between runs. |
 | `coordination.environmentProvider` | `--coordination-environmentprovider` | `BLITZ_COORDINATION_ENVIRONMENTPROVIDER` | (required) | The instance that builds the simulated environment. Set the same name on every instance. |
+| `coordination.partitions` | `--coordination-partitions` | `BLITZ_COORDINATION_PARTITIONS` | (empty) | The names of all instances, to give each its own part of the machines. Set the same list on every instance. See [Partitions](#partitions). |
 | `coordination.heartbeatInterval` | `--coordination-heartbeatinterval` | `BLITZ_COORDINATION_HEARTBEATINTERVAL` | `2s` | How often this instance reports that it is alive. |
 | `coordination.memberTimeout` | `--coordination-membertimeout` | `BLITZ_COORDINATION_MEMBERTIMEOUT` | `10s` | How long a silent instance stays a member. At least twice the heartbeat interval, and the same on every instance. |
 | `coordination.startTimeout` | `--coordination-starttimeout` | `BLITZ_COORDINATION_STARTTIMEOUT` | `30s` | How long to wait for a NATS server, and then again for the environment, before Blitz exits with an error. |
@@ -92,9 +181,10 @@ On a server with permissions, an instance publishes and subscribes to
   instance can join after the provider has gone, and a restarted provider takes
   the running environment back instead of building another. A new one is built
   only after all instances have stopped.
-- **The same generator describes the same host.** Two instances that both run
-  one `nginx` generator describe the same server, as the choice depends only on
-  the environment and the generator's type and position.
+- **The same generator describes the same host**, unless the instances have
+  [partitions](#partitions). Two instances that both run one `nginx` generator
+  describe the same server, as the choice depends only on the environment and the
+  generator's type and position.
 
 If the provider starts while it cannot reach instances that already have an
 environment (a split NATS cluster, or a server restart at that very moment), it
@@ -106,12 +196,18 @@ environment`. Restart one of them.
 - **Start**: Blitz joins before it creates generators. It exits with an error if
   no server or no environment appears within `startTimeout`, if the server
   refuses it, or if another live instance has its name.
+- **Restart after a crash**: usually at once. If the server still holds the
+  crashed run's connection, Blitz first waits until that has been silent for
+  `memberTimeout`.
 - **Lost connection**: generators carry on, and the client reconnects for as long
   as Blitz runs. The others drop this instance after `memberTimeout`, and see it
   again when it is back.
-- **Two processes with one name**: normally the second does not start. If both
-  start at the same moment, the newer run wins and the older one logs an error,
-  stops taking part, and keeps generating.
+- **Two processes with one name**: the one that runs stays, and the second exits
+  with an error before it generates anything. If both start at the same moment,
+  one of them does. If they could not reach each other at the start, as in a
+  split NATS cluster, both generate until they can. Then the one that started
+  later, by its own clock, stops and exits with an error. Neither can tell a split from the inside,
+  so give every instance its own name.
 - **Stop**: Blitz leaves after its generators have stopped, so the others know
   at once.
 
@@ -122,7 +218,7 @@ Instances run on different machines, so not everything can repeat exactly.
 | Deterministic | Not deterministic |
 |---------------|-------------------|
 | The environment: identical on every instance. | When an instance joins, and when others notice. |
-| Which host each generator describes, given the environment. | Whether an instance is a member at a given moment. |
+| Which instance speaks for each machine, and which host each generator describes, given the environment. | Whether an instance is a member at a given moment. |
 | The order of members and states in a snapshot: by name. | The order in which changes and events arrive. |
 | The order `CompareEvents` gives events: by tick, topic, instance, sequence. | Whether an event arrives. A subscriber learns how many it missed. |
 | The latest value of each state, once an instance has caught up. | Which intermediate values of a state an instance sees. |
@@ -154,14 +250,27 @@ NATS message holds one `blitz.coordination.v1.Envelope`.
 |---------|----------|
 | `blitz.<simulation>.member` | `Join`, `Heartbeat`, `Leave` |
 | `blitz.<simulation>.state` | `State` |
-| `blitz.<simulation>.direct.<instance>` | To one instance: `Claim`, `Heartbeat`, `SyncRequest`, `SyncState`, `SyncEnd` |
+| `blitz.<simulation>.direct.<instance>` | To one instance: `Claim`, answered on the reply subject with `Claimed`, and `Claimed`, `Heartbeat`, `SyncRequest`, `SyncState`, `SyncEnd` |
 | `blitz.<simulation>.event.<topic>` | `Event` |
 | `blitz.<simulation>.offer.<name>` | `FetchRequest`, answered on the reply subject with a `Chunk` |
 
-**Joining.** An instance first sends a `Claim` request to its own direct subject.
-No responders means the name is free, and `Claimed` means it is taken. It then
-subscribes and sends `Join`, and every other instance answers with a `Heartbeat`
-on its direct subject.
+**Joining.** An instance first subscribes to its own direct subject and the member
+subject, on a connection that does not echo its own messages. It then sends a
+`Claim` request to its direct subject. No responders means the name is free, and
+`Claimed` means it is taken. So does any other message from another run of that
+name, except `Leave` and the `Claim` of a run that is joining as well. A run that has
+joined sends a `Claim` with the direct subject as its reply subject (see below), and
+that name is taken. Of two runs that claim it at once, the one
+with the lower `incarnation` stays: it answers the other with `Claimed`. With no
+answer at all, the instance repeats the claim until `memberTimeout` has passed,
+and then has the name. It then sends `Join`, and every other instance answers
+with a `Heartbeat` on its direct subject.
+
+**Two running instances of one name** also settle on the lower `incarnation`. An
+instance that hears a higher one sends `Claimed` to the direct subject. One that
+hears a lower one sends a `Claim` with the direct subject as its reply subject,
+since the message can be left over from a run that has ended. When it gets a
+`Claimed` from the lower one, it sends `Leave` and stops.
 
 **State.** Each change to any of an instance's states raises its revision by one.
 A heartbeat carries the latest revision. An instance that has seen less, or

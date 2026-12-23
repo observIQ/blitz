@@ -58,6 +58,7 @@ func (e *encoder) environment(env *datagen.Environment) *environmentv1.Environme
 		ChangeEvents: pointers(c, "change_events", env.ChangeEvents, e.changeEvent),
 		UserPrograms: pointers(c, "user_programs", env.UserPrograms, encodeUserProgram),
 		Failures:     pointers(c, "failures", env.Failures, e.failure),
+		Partitions:   pointers(c, "partitions", env.Partitions, encodePartition),
 	}
 }
 
@@ -701,6 +702,10 @@ func (e *encoder) failure(f *datagen.Failure) *environmentv1.Failure {
 		Component:  f.Component,
 		Feeds:      texts(f.Feeds),
 	}
+}
+
+func encodePartition(p *datagen.Partition) *environmentv1.Partition {
+	return &environmentv1.Partition{Instance: p.Instance, MachineIds: texts(p.MachineIDs)}
 }
 
 func encodeEndpoint(e datagen.Endpoint) *environmentv1.RelationshipEndpoint {

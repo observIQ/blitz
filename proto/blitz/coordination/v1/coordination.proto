@@ -33,7 +33,7 @@ message Envelope {
     Leave leave = 12;
     // The sender is about to take its instance name.
     Claim claim = 13;
-    // The instance name in a claim is in use.
+    // The sender has the instance name.
     Claimed claimed = 14;
     // The sender set a state.
     State state = 15;
@@ -81,7 +81,8 @@ message Leave {}
 // Claim asks whether another process uses the sender's instance name.
 message Claim {}
 
-// Claimed answers a claim for a name in use.
+// Claimed says that the sender has the instance name, in answer to a claim or
+// to any other message from a later run under that name.
 message Claimed {}
 
 // State is a named value that the sender owns, replacing its earlier one.

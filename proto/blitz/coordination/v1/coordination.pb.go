@@ -253,7 +253,7 @@ type Envelope_Claim struct {
 }
 
 type Envelope_Claimed struct {
-	// The instance name in a claim is in use.
+	// The sender has the instance name.
 	Claimed *Claimed `protobuf:"bytes,14,opt,name=claimed,proto3,oneof"`
 }
 
@@ -547,7 +547,8 @@ func (*Claim) Descriptor() ([]byte, []int) {
 	return file_blitz_coordination_v1_coordination_proto_rawDescGZIP(), []int{5}
 }
 
-// Claimed answers a claim for a name in use.
+// Claimed says that the sender has the instance name, in answer to a claim or
+// to any other message from a later run under that name.
 type Claimed struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields

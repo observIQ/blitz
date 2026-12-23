@@ -95,6 +95,11 @@ a writer always sets it. A reader follows two rules:
   there, that have a `rate` or `latency` above 1000, or that name a `component` their
   target does not have. A `kind` can be new to a reader, but `state` is one of the
   four in the schema.
+- **`partitions` is all or nothing.** When there are any, every machine is in
+  exactly one, by kind and name. Blitz refuses to encode or decode anything else.
+  A reader that speaks for one instance calls `Environment.SpeakFor` with its
+  name before it binds its generators. See
+  [Partitions](coordination.md#partitions).
 - **Vocabularies are open.** Values such as `role`, `arch` and `vendor` are
   strings, not enums, so a new operating system or vendor is not a schema
   change. Expect values you do not know. Only the type of a hyperconverged cluster has
@@ -202,6 +207,7 @@ Everything reachable from `datagen.Environment` is on the wire, except:
 | `Environment.hostPicks`, `Environment.devicePicks`, `Environment.machinePicks` | The machine each configured generator describes. The reader redoes it for its own generators. |
 | `Environment.graph` | A cache of what the rest tells. The reader builds its own. |
 | `Environment.bindings` | The generators each machine runs in the sending process. The reader records its own. |
+| `Environment.own` | The machines the sending process speaks for. The reader sets its own. |
 
 A field may stay off the wire for one of two reasons: it only means something
 inside the process (a lock, a cache, a file handle, which generators the process

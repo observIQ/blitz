@@ -89,47 +89,22 @@ type Placement struct {
 // a system, otherwise -1.
 func (e *Environment) Place(placements []Placement) (unplaced int) {
 	// Each placement tries its candidates in order, starting where its position
-	// falls, and may move an earlier one to another candidate (augmenting paths
-	// for bipartite matching).
-	candidates := make([][]*SystemIdentity, len(placements))
+	// falls.
+	m := matching[*SystemIdentity]{holder: map[*SystemIdentity]int{}}
 	for i, p := range placements {
 		fits, built := e.hostsFor(p.Requirement)
 		if len(fits) > 0 {
 			at := firstChoice("", i, len(fits))
 			fits = slices.Concat(fits[at:], fits[:at])
 		}
-		candidates[i] = append(fits, built...)
-	}
-	holder := map[*SystemIdentity]int{}
-	var assign func(i int, tried map[*SystemIdentity]bool) bool
-	assign = func(i int, tried map[*SystemIdentity]bool) bool {
-		for _, s := range candidates[i] {
-			if _, taken := holder[s]; !taken {
-				holder[s] = i
-				return true
-			}
-		}
-		for _, s := range candidates[i] {
-			if tried[s] {
-				continue
-			}
-			tried[s] = true
-			if assign(holder[s], tried) {
-				holder[s] = i
-				return true
-			}
-		}
-		return false
-	}
-	for i := range placements {
-		if !assign(i, map[*SystemIdentity]bool{}) {
+		if !m.assign(append(fits, built...)) {
 			return i
 		}
 	}
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for s, i := range holder {
+	for s, i := range m.holder {
 		for _, m := range placements[i].Members {
 			e.hostPicks.set(m.Key, m.Ordinal, s)
 		}

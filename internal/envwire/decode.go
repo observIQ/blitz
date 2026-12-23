@@ -62,6 +62,7 @@ func (d *decoder) environment(pb *environmentv1.Environment) *datagen.Environmen
 		ChangeEvents: pointers(c, "change_events", pb.GetChangeEvents(), d.changeEvent),
 		UserPrograms: pointers(c, "user_programs", pb.GetUserPrograms(), decodeUserProgram),
 		Failures:     pointers(c, "failures", pb.GetFailures(), d.failure),
+		Partitions:   pointers(c, "partitions", pb.GetPartitions(), decodePartition),
 	}
 }
 
@@ -718,6 +719,10 @@ func (d *decoder) failure(pb *environmentv1.Failure) *datagen.Failure {
 		Component:  pb.GetComponent(),
 		Feeds:      texts(pb.GetFeeds()),
 	}
+}
+
+func decodePartition(pb *environmentv1.Partition) *datagen.Partition {
+	return &datagen.Partition{Instance: pb.GetInstance(), MachineIDs: texts(pb.GetMachineIds())}
 }
 
 func decodeEndpoint(pb *environmentv1.RelationshipEndpoint) datagen.Endpoint {

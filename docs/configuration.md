@@ -344,7 +344,7 @@ These settings apply to the whole run rather than to one generator or output.
 |-----------|-----------|---------------------|---------|-------------|
 | `generator.count` | `--generator-count` | `BLITZ_GENERATOR_COUNT` | `0` | Total number of records to deliver (0 = unlimited). See [Finite Generation](finite-generation.md). |
 | `onFinish` | `--onfinish` | `BLITZ_ONFINISH` | `exit` | What happens when the count is reached: `exit` or `idle`. See [Finite Generation](finite-generation.md). |
-| `metrics.port` | `--metrics-port` | `BLITZ_METRICS_PORT` | `9100` | HTTP port for blitz's own Prometheus metrics endpoint. See [Metrics](metrics.md). |
+| `metrics.port` | `--metrics-port` | `BLITZ_METRICS_PORT` | `9100` | HTTP port for blitz's own Prometheus metrics endpoint. Blitz does not start if another program uses the port. See [Metrics](metrics.md). |
 | `telemetry.traces.otlpEndpoint` | `--telemetry-traces-otlpendpoint` | `BLITZ_TELEMETRY_TRACES_OTLPENDPOINT` | `""` | OTLP gRPC endpoint (`host:port`) for exporting blitz's own spans. Empty disables it. |
 | `telemetry.traces.insecure` | `--telemetry-traces-insecure` | `BLITZ_TELEMETRY_TRACES_INSECURE` | `false` | Send blitz's own spans over plaintext gRPC (no TLS). |
 | `telemetry.traces.perBatchSpans` | `--telemetry-traces-perbatchspans` | `BLITZ_TELEMETRY_TRACES_PERBATCHSPANS` | `false` | Enable the higher-volume per-emit-cycle spans. |

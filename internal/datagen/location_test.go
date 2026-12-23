@@ -70,6 +70,14 @@ func locations(env *Environment) map[string]*PhysicalLocation {
 	return out
 }
 
+// assignLocations gives every machine of env its location, and env the sites
+// they are in.
+func assignLocations(env *Environment, seed int64) {
+	p := newPlacer(seed)
+	p.place(env)
+	p.addSites(env)
+}
+
 // dropLocations removes what assignLocations adds.
 func dropLocations(env *Environment) {
 	env.Sites = nil
