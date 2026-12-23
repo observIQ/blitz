@@ -13,6 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protopath"
+	"google.golang.org/protobuf/reflect/protorange"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -31,6 +34,7 @@ func generated(t *testing.T) *datagen.Environment {
 		RequiredHosts:   []datagen.HostRequirement{{OS: datagen.OSESXi}},
 		RequiredVendors: []datagen.ApplianceVendor{datagen.VendorF5, datagen.VendorPaloAlto},
 		Changes:         datagen.ChangeOpts{Duration: time.Hour, Period: 2000 * time.Hour},
+		Failures:        datagen.FailureOpts{Count: 8, Duration: time.Hour, Period: 2000 * time.Hour},
 	})
 	require.NoError(t, err)
 	return env
@@ -232,16 +236,30 @@ func TestToProtoWhileHostsAreSelected(t *testing.T) {
 	wg.Wait()
 }
 
+// A list must not be shared between an environment and its message, in either
+// direction, since each has its own owner.
 func TestConversionCopiesLists(t *testing.T) {
-	env := &datagen.Environment{Domain: &datagen.DomainIdentity{Sites: []string{"a"}}}
+	env := filledEnvironment(t, 0)
 	pb, err := ToProto(env)
 	require.NoError(t, err)
-	require.Equal(t, []string{"a"}, pb.GetDomain().GetSites())
 	got, err := FromProto(pb)
 	require.NoError(t, err)
-	pb.Domain.Sites[0] = "changed"
-	assert.Equal(t, "a", env.Domain.Sites[0])
-	assert.Equal(t, "a", got.Domain.Sites[0])
+	lists := 0
+	require.NoError(t, protorange.Range(pb.ProtoReflect(), func(p protopath.Values) error {
+		list, ok := p.Index(-1).Value.Interface().(protoreflect.List)
+		if !ok || p.Index(-1).Step.FieldDescriptor().Kind() != protoreflect.StringKind {
+			return nil
+		}
+		lists++
+		for i := range list.Len() {
+			list.Set(i, protoreflect.ValueOfString("changed"))
+		}
+		return nil
+	}))
+	require.Greater(t, lists, 20)
+	want := filledEnvironment(t, 0)
+	assert.Equal(t, want, env, "ToProto shares a list")
+	assert.Equal(t, want, got, "FromProto shares a list")
 }
 
 func TestTraceContextIsCarried(t *testing.T) {
@@ -344,6 +362,9 @@ func TestToProtoRejects(t *testing.T) {
 		"change event time":    {&datagen.Environment{ChangeEvents: []*datagen.ChangeEvent{{Time: year10000}}}, "change_events.time"},
 		"change to nobody":     {&datagen.Environment{ChangeEvents: []*datagen.ChangeEvent{{Time: fixedNow, Kind: datagen.ChangeDeploy, Target: datagen.Endpoint{MachineID: "system/nobody"}}}}, `"system/nobody"`},
 		"parentless part":      {&datagen.Environment{Systems: []*datagen.SystemIdentity{{Hardware: &datagen.Hardware{Components: []datagen.Component{{ID: "fan-1", Type: "fan", Parent: "psu-9"}}}}}}, `"psu-9"`},
+		"nil failure":          {&datagen.Environment{Failures: []*datagen.Failure{nil}}, "failures[0] is nil"},
+		"failure time":         {&datagen.Environment{Failures: []*datagen.Failure{{Time: year10000}}}, "failures.time"},
+		"failure of nobody":    {&datagen.Environment{Failures: []*datagen.Failure{{ID: "f", Time: fixedNow, Kind: datagen.FailureCrash, State: datagen.FailureDown, Lasts: 1, Targets: []datagen.Endpoint{{MachineID: "system/nobody"}}}}}, `"system/nobody"`},
 		"network device admin": {&datagen.Environment{NetworkSystems: []*datagen.NetworkSystemIdentity{{AdminUserRef: alice}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -380,6 +401,8 @@ func TestFromProtoRejects(t *testing.T) {
 		"change to nobody":  {&environmentv1.Environment{ChangeEvents: []*environmentv1.ChangeEvent{{Time: timestamppb.New(fixedNow), Kind: "deploy", Target: &environmentv1.RelationshipEndpoint{MachineId: "system/nobody"}}}}, `"system/nobody"`},
 		"nil component":     {&environmentv1.Environment{Systems: []*environmentv1.System{{Hardware: &environmentv1.Hardware{Components: []*environmentv1.Component{nil}}}}}, "hardware.components[0] is nil"},
 		"parentless part":   {&environmentv1.Environment{Mainframes: []*environmentv1.Mainframe{{Hardware: &environmentv1.Hardware{Components: []*environmentv1.Component{{Id: "fan-1", Type: "fan", Parent: "psu-9"}}}}}}, `"psu-9"`},
+		"nil failure":       {&environmentv1.Environment{Failures: []*environmentv1.Failure{nil}}, "failures[0] is nil"},
+		"failure of nobody": {&environmentv1.Environment{Failures: []*environmentv1.Failure{{Id: "f", Time: timestamppb.New(fixedNow), Kind: "crash", State: "down", Lasts: 1, Targets: []*environmentv1.RelationshipEndpoint{{MachineId: "system/nobody"}}}}}, `"system/nobody"`},
 		"unknown admin":     {&environmentv1.Environment{NetworkSystems: []*environmentv1.NetworkSystem{{AdminUsername: "alice"}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {

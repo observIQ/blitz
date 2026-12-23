@@ -567,6 +567,40 @@ func TestHardwareThatIsHalfKnown(t *testing.T) {
 	require.Positive(t, got.get("hw.host.power", "node02"))
 }
 
+// A node without power says nothing, and its counters begin again after that. The
+// other nodes go on.
+func TestANodeWithoutPowerIsSilent(t *testing.T) {
+	node := func(name, feed string) datagen.ObjectStoreNode {
+		h := &datagen.Hardware{SuppliesNeeded: 1, MinWatts: 100, MaxWatts: 200, ManagementController: "IPMI"}
+		h.Components = []datagen.Component{{ID: name + "/psu-1", Type: datagen.ComponentPowerSupply, Feed: feed}, {ID: name + "/disk-1", Type: datagen.ComponentPhysicalDisk}}
+		return datagen.ObjectStoreNode{Name: name, Hardware: h}
+	}
+	store := datagen.Machine{ID: "object_store/s", Kind: datagen.KindObjectStore, Identity: &datagen.ObjectStoreIdentity{Hostname: "s", Nodes: []datagen.ObjectStoreNode{node("n1", "a"), node("n2", "b")}}}
+	r := newRig(store, condition.Effect{Feed: "a", From: after(time.Minute), Until: after(2 * time.Minute)})
+	begin := func(got readings, id string) time.Time {
+		for _, p := range got.points {
+			if p.Name == "hw.host.energy" && p.Metadata.Attributes["hw.id"] == id {
+				return p.Metadata.StartTime
+			}
+		}
+		t.Fatalf("no energy of %s", id)
+		return time.Time{}
+	}
+	first := r.read(t)
+	require.Equal(t, begin(first, "n1"), begin(first, "n2"))
+	r.clock.Advance(time.Minute)
+	during := r.read(t)
+	require.NotContains(t, during.status, "n1/disk-1")
+	require.NotContains(t, during.values, "hw.host.power n1")
+	require.Equal(t, "ok", during.status["n2/disk-1"])
+	r.clock.Advance(90 * time.Second)
+	last := r.read(t)
+	require.Equal(t, "ok", last.status["n1/disk-1"])
+	require.Equal(t, after(2*time.Minute), begin(last, "n1"))
+	require.InDelta(t, 30*150, last.get("hw.host.energy", "n1"), 30*50+1)
+	require.Equal(t, begin(first, "n2"), begin(last, "n2"))
+}
+
 func TestTheSameSeedGivesTheSameReadings(t *testing.T) {
 	scrapes := func() (out [][]embed.MetricPoint) {
 		for _, m := range fleet(t, 10).Machines() {

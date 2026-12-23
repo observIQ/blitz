@@ -111,6 +111,38 @@ func TestADegradedHostIsUnderLoad(t *testing.T) {
 	require.Len(t, seen, 2)
 }
 
+// A request goes on without the cache, only slower. So the graph has it, and so do
+// the logs of the same program.
+func TestATraceGoesOnWithoutItsCache(t *testing.T) {
+	gens := []config.Generator{{Type: config.GeneratorTypeTraces, Traces: config.TracesGeneratorConfig{Workers: 1, Rate: fast}}}
+	env := hookEnv(t, gens...)
+	g, consumer := gens[0], &sink{}
+	from := endpointOf(t, env, g)
+	from.Software = hostIdentity(env, g, 0).Program()
+	conds, err := NewConditions(zap.NewNop(), clockwork.NewRealClock(), env, []condition.Effect{{Target: link(from, datagen.RequirementCache), Absent: true, Isolated: true}})
+	require.NoError(t, err)
+	mod, err := ForEmbedAt(zap.NewNop(), g, 0, consumer.consumers(), nil, env, conds, embed.NopTelemetry())
+	require.NoError(t, err)
+	tracker := count.NewTracker(200)
+	mod.(interface{ SetCountTracker(*count.Tracker) }).SetCountTracker(tracker)
+	require.NoError(t, mod.Start(t.Context()))
+	t.Cleanup(func() { _ = mod.Stop(t.Context()) })
+	require.Eventually(t, func() bool { return tracker.Emitted() == 200 }, 20*time.Second, 10*time.Millisecond)
+	_, roots := databaseCalls(consumer)
+	failed, served := 0, 0
+	for _, s := range consumer.spans {
+		if s.Metadata.Attributes["db.system"] == "redis" {
+			failed++
+			require.Equal(t, "connection failed", s.StatusMessage)
+			if roots[s.TraceID].StatusCode == 0 {
+				served++
+			}
+		}
+	}
+	require.Positive(t, failed)
+	require.Greater(t, 2*served, failed, "it has the failures that it always has, and no others")
+}
+
 // tracesWithDatabase runs a traces generator while e holds for every database that
 // its program uses, until the returned function stops it. change puts another effect
 // in the place of e.

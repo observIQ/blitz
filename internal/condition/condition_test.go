@@ -180,7 +180,7 @@ func TestPeersUseTheOneThatWorks(t *testing.T) {
 		{Target: machine("b"), From: at(2 * time.Second), Absent: true},
 		{Target: machine("b"), From: at(time.Second), Latency: 2},
 	})
-	p := Peers{set.Hook(machine("a")), set.Hook(machine("b"))}
+	p := Peers{Servers: []*Hook{set.Hook(machine("a")), set.Hook(machine("b"))}}
 	require.Equal(t, 1.0, p.StateAt(clock.Now()).Latency)
 	require.Equal(t, 2.0, p.StateAt(clock.Now().Add(time.Second)).Latency)
 	require.True(t, p.StateAt(clock.Now().Add(time.Hour)).Absent)
@@ -188,7 +188,26 @@ func TestPeersUseTheOneThatWorks(t *testing.T) {
 	require.Equal(t, 2.0, p.StateAt(clock.Now()).Latency)
 	clock.Advance(time.Second)
 	require.True(t, p.StateAt(clock.Now()).Absent)
-	require.False(t, Peers(nil).StateAt(clock.Now()).Absent)
+	require.False(t, Peers{}.StateAt(clock.Now()).Absent)
+}
+
+// The standby is up from the start, but nobody has turned to it yet.
+func TestPeersBehindALinkThatIsDown(t *testing.T) {
+	set := NewSet(zap.NewNop(), clockwork.NewFakeClockAt(start), []Effect{{Target: machine("link"), From: at(time.Second), Until: at(2 * time.Second), Absent: true}})
+	p := Peers{Servers: []*Hook{set.Hook(machine("a"))}, Link: set.Hook(machine("link"))}
+	require.False(t, p.StateAt(start).Absent)
+	require.True(t, p.StateAt(at(time.Second)).Absent)
+	require.False(t, p.StateAt(at(2*time.Second)).Absent)
+}
+
+func TestAStateInThePast(t *testing.T) {
+	clock := clockwork.NewFakeClockAt(start)
+	h := NewSet(zap.NewNop(), clock, []Effect{{Target: machine(web), From: at(time.Second), Until: at(2 * time.Second), Rate: 3}}).Hook(machine(web))
+	clock.Advance(time.Hour)
+	require.Equal(t, 1.0, h.At(start).Rate)
+	require.Equal(t, 3.0, h.At(at(time.Second)).Rate)
+	require.Equal(t, 1.0, h.At(at(2*time.Second)).Rate)
+	require.Equal(t, 1.0, (*Hook)(nil).At(start).Rate)
 }
 
 func TestHooksAreSafeForConcurrentUse(_ *testing.T) {
