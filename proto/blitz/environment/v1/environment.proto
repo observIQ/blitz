@@ -85,6 +85,12 @@ message Environment {
   // event. Each is there whether or not it gets a release, or a machine has its
   // runtime. Empty unless the sender has change events turned on.
   repeated UserProgram user_programs = 56;
+
+  // The failures of machines, software, the network and the power while Blitz
+  // runs, in order of time. What fails in turn is not in here: every reader
+  // derives that from the relationships. Empty unless the sender has failures
+  // turned on.
+  repeated Failure failures = 60;
 }
 
 // UserProgram is one of the user's own programs. The same one runs on every system
@@ -135,6 +141,52 @@ message ChangeEvent {
   repeated RelationshipEndpoint peers = 13;
   // Factor on how often each of the peers sends records meanwhile, at most 1000.
   double peer_rate = 14;
+}
+
+// Failure is something that breaks by itself, and is repaired after a time.
+message Failure {
+  // Unique among the failures.
+  string id = 1;
+  // When it begins.
+  google.protobuf.Timestamp time = 2;
+  // "disk", "memory", "processor", "disk_controller", "battery", "power_supply",
+  // "fan", "machine", "crash", "hang", "out_of_memory", "network_port",
+  // "network_device", "partition", "power_feed", "rack_power", "site_power",
+  // "expired_certificate" or "expired_credential". A later minor version may add
+  // kinds. The other fields tell what to do with one you do not know.
+  string kind = 3;
+  // The place, certificate name or ID of a Credential behind it. Empty when the
+  // other fields are all there is to say.
+  string subject = 4;
+  // What fails, all at once.
+  repeated RelationshipEndpoint targets = 5;
+  // "down" (does not run), "unreachable" (runs, but nobody reaches it),
+  // "failing" (answers, with errors) or "degraded" (works, but worse). What
+  // depends on a target suffers from all of them but "degraded".
+  string state = 6;
+  // Nanoseconds from time on in which rate, error_share and latency announce the
+  // state. The state begins after that.
+  int64 lead = 7;
+  // Nanoseconds for which the state holds.
+  int64 lasts = 8;
+  // Share of the records, from 0 to 1, that report a failure on top of the usual
+  // ones.
+  double error_share = 9;
+  // Factor on how long the work takes, at most 1000. 0 means unchanged.
+  double latency = 10;
+  // Factor on how often records come, at most 1000. 0 means unchanged.
+  double rate = 11;
+  // Nanoseconds that whoever depends on a target takes to turn to another one
+  // that does the same.
+  int64 failover = 12;
+  // The Component.id of what broke in the one target. Empty for no component.
+  // During lead it is about to fail, and after that it has failed. The target goes
+  // on as state says, unless it cannot run without the component.
+  string component = 13;
+  // The power feeds that are off, for the whole environment. A target of a "down"
+  // failure with feeds has no power at all. One of a "degraded" failure stops when
+  // fewer of its power supplies have power than its Hardware.supplies_needed.
+  repeated string feeds = 14;
 }
 
 // Relationship is a typed, directed relationship between two machines, or

@@ -28,9 +28,14 @@ const (
 	RequirementBackend       = "backend"        // the program behind a web server
 	RequirementStorage       = "storage"        // the array that holds the data
 	RequirementObjectStorage = "object_storage" // the store the program keeps files in
-	RequirementNetwork       = "network"        // the switch to the rest of the network
-	RequirementWAN           = "wan"            // the VPN gateway at the other end of the WAN
-	RequirementCluster       = "cluster"        // enough of the other nodes of the cluster
+	// What a machine needs of itself. No Relationship has these, only a Consequence.
+	RequirementPower      = "power"      // enough power supplies with power
+	RequirementComponents = "components" // a processor, memory module, disk and controller that works
+	RequirementPort       = "port"       // a network port that works
+
+	RequirementNetwork = "network" // the switch to the rest of the network
+	RequirementWAN     = "wan"     // the VPN gateway at the other end of the WAN
+	RequirementCluster = "cluster" // enough of the other nodes of the cluster
 
 	requirementPool = "pool/"
 )

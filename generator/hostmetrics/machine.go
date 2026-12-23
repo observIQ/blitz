@@ -607,13 +607,18 @@ const (
 // advance lets the time since the last scrape pass. Every scraper of the scrape
 // reads what it leaves.
 func (m *machine) advance(interval time.Duration) {
-	first, last, before := m.at.IsZero(), m.at, m.state
-	// The state first, so that nothing in it is later than the scrape.
-	m.follow()
-	m.at = m.now()
+	// One moment for all, so that nothing in the state is later than the scrape.
+	now := m.now()
+	m.catchUp(now, interval)
+	before := m.state
+	m.follow(func(h *condition.Hook) *condition.State {
+		h.Now() // logs an outage
+		return h.At(now)
+	})
+	first := m.at.IsZero()
+	m.at = now
 	if !first && m.state.StartedAt.Equal(before.StartedAt) {
-		// The time without scrapes counts too.
-		m.pass(interval * max(1, (m.at.Sub(last)+interval/2)/interval))
+		m.pass(interval)
 		m.applyStates(m.state != before)
 	} else {
 		m.takeStates()
@@ -625,6 +630,34 @@ func (m *machine) advance(interval time.Duration) {
 		if p.busy {
 			p.files += m.r.Int63n(3)
 		}
+	}
+}
+
+// maxCatchUp is the most steps that catchUp takes.
+const maxCatchUp = 1000
+
+// catchUp lets the time pass in which there were no scrapes, because of an outage
+// or because the generator had no work. It goes through what happened meanwhile,
+// which the counters show afterwards.
+func (m *machine) catchUp(now time.Time, interval time.Duration) {
+	if m.at.IsZero() {
+		return
+	}
+	missed := (now.Sub(m.at)+interval/2)/interval - 1
+	if missed <= 0 || !m.hook.At(now).StartedAt.Equal(m.state.StartedAt) {
+		return // after a reboot, nothing of it is left
+	}
+	step := (missed + maxCatchUp - 1) / maxCatchUp
+	for ; missed > 0; missed -= step {
+		m.at = m.at.Add(min(step, missed) * interval)
+		before := m.state
+		m.follow(func(h *condition.Hook) *condition.State { return h.At(m.at) })
+		// Up to the clock's time, since rounding may have left the uptime off it.
+		// Otherwise a program could start before its own restart.
+		if d := m.sinceBoot(m.at) - m.uptime; d > 0 {
+			m.pass(d)
+		}
+		m.applyStates(m.state != before)
 	}
 }
 
@@ -858,21 +891,21 @@ func (m *machine) watch() {
 	for _, a := range m.host.id.Applications {
 		add(a.Name)
 	}
-	m.follow()
+	m.follow((*condition.Hook).Now)
 	m.takeStates()
 }
 
-// follow reads the present state of the machine and its software, and passes on
-// what is new.
-func (m *machine) follow() {
+// follow reads the state of the machine and its software, and passes on what is
+// new.
+func (m *machine) follow(read func(*condition.Hook) *condition.State) {
 	if m.hook == nil {
 		return
 	}
-	m.state = m.hook.Now()
+	m.state = read(m.hook)
 	for _, w := range m.programs {
 		changed := false
 		for i, h := range w.hooks {
-			state := h.Now()
+			state := read(h)
 			changed = changed || state != w.last[i]
 			w.last[i] = state
 		}

@@ -35,6 +35,7 @@ var checks = []func(*datagen.Environment) error{
 	builds(datagen.NewRelationshipGraph),
 	datagen.ValidateChangeEvents,
 	datagen.ValidateHardware,
+	datagen.ValidateFailures,
 }
 
 // builds is the check that build succeeds.

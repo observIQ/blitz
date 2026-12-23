@@ -53,8 +53,8 @@ environment:
     users: 88888
     # groups, services, applications, networks, domains, storage_systems,
     # network_systems, machine_types, time, physical_locations, security,
-    # relationships, change_events, and hardware fall back to shared when omitted
-    # or set to -1; setting any of them to 0 or a positive int gives that type its
+    # relationships, change_events, hardware, and failures fall back to shared when
+    # omitted or set to -1; setting any of them to 0 or a positive int gives that type its
     # own deterministic seed.
 ```
 
@@ -694,7 +694,7 @@ registry.
 
 ## Change events
 
-With `EnvironmentOpts.Changes` set, the last stage of `GenerateEnvironment` fills
+With `EnvironmentOpts.Changes` set, a late stage of `GenerateEnvironment` fills
 `ChangeEvents`, in order of time. [environment.md](environment.md#change-events)
 describes what they are. The rest of the environment stays as it was before the
 first event, so a consumer that wants to know the present version of something has
@@ -720,3 +720,45 @@ for _, c := range env.ChangeEvents {
 - `ValidateChangeEvents` refuses an event that is out of order, that happens to a
   machine or software that is not there, or that has a value outside its range. A
   generated or decoded environment always passes.
+
+## Failures
+
+With `EnvironmentOpts.Failures` set, the last stage of `GenerateEnvironment` fills
+`Failures`, in order of time. [environment.md](environment.md#failures) describes
+them. The list holds only the root failures. `Consequences` derives what fails in
+turn from the relationships, so every instance that has the environment gets the
+same result:
+
+```go
+consequences, err := datagen.Consequences(env)
+if err != nil {
+    return err
+}
+for _, c := range consequences {
+    fmt.Println(c.From, c.Until, c.On.MachineID, c.On.Software, c.State, c.Causes) // "... system/thor-web-01 nginx failing [failure-2]"
+}
+```
+
+- `Failure.Begin` and `End` limit the time in which `State` holds. Before `Begin` the
+  targets are only degraded, for `Lead`.
+- `FailureState.Silent` tells whether telemetry comes from something in the state.
+- `Consequence.Causes` are the IDs of the failures behind it.
+- `Failure.Component` is what broke in the one target, and `Feeds` are the power feeds
+  that are off. Such a failure is `degraded`. `Consequences` asks `Hardware.Runs` and
+  `Powered` which machines stop, alone or with another failure (`Combined`), and says
+  in `Parts` what they lack (`failure_hardware.go`).
+- `internal/dispatch` turns both into the effects that generators follow (see
+  [Machine State](architecture.md#machine-state)). No generator has failure logic of
+  its own.
+- To add a kind, add a candidate to its class in `failures.go`, with a yearly rate and
+  a repair time. Name the source, or say that it is an assumption, there and in
+  environment.md. If it needs a new requirement, `symptomOf` in `failure_cascade.go`
+  decides what missing that one does.
+- `EnvironmentOpts.Bind` binds the generators just before the failures are planned, so
+  that one of those shows in what a generator describes (`failure_reach.go`). Without
+  it the plan depends on the seed alone. `FailuresOnGenerators` returns the ones that
+  show. It needs `GeneratorBinding.Program`, `ShowsComponents` and `ShowsErrors`, so a new generator whose
+  records can report errors goes into `ShowsErrors` in `internal/config/placement.go`.
+- `ValidateFailures` refuses a failure that is out of order, that happens to a machine
+  or software that is not there, or that has a value outside its range. A generated or
+  decoded environment always passes.

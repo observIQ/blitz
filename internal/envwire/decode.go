@@ -61,6 +61,7 @@ func (d *decoder) environment(pb *environmentv1.Environment) *datagen.Environmen
 
 		ChangeEvents: pointers(c, "change_events", pb.GetChangeEvents(), d.changeEvent),
 		UserPrograms: pointers(c, "user_programs", pb.GetUserPrograms(), decodeUserProgram),
+		Failures:     pointers(c, "failures", pb.GetFailures(), d.failure),
 	}
 }
 
@@ -698,6 +699,25 @@ func (d *decoder) changeEvent(pb *environmentv1.ChangeEvent) *datagen.ChangeEven
 		c.OS = &os
 	}
 	return c
+}
+
+func (d *decoder) failure(pb *environmentv1.Failure) *datagen.Failure {
+	return &datagen.Failure{
+		ID:         pb.GetId(),
+		Time:       d.time("failures.time", pb.GetTime()),
+		Kind:       datagen.FailureKind(pb.GetKind()),
+		Subject:    pb.GetSubject(),
+		Targets:    pointers(&d.converter, "targets", pb.GetTargets(), decodeEndpoint),
+		State:      datagen.FailureState(pb.GetState()),
+		Lead:       time.Duration(pb.GetLead()),
+		Lasts:      time.Duration(pb.GetLasts()),
+		ErrorShare: pb.GetErrorShare(),
+		Latency:    pb.GetLatency(),
+		Rate:       pb.GetRate(),
+		Failover:   time.Duration(pb.GetFailover()),
+		Component:  pb.GetComponent(),
+		Feeds:      texts(pb.GetFeeds()),
+	}
 }
 
 func decodeEndpoint(pb *environmentv1.RelationshipEndpoint) datagen.Endpoint {

@@ -34,12 +34,17 @@ func NewConditions(logger *zap.Logger, clock clockwork.Clock, env *datagen.Envir
 
 // EffectsOf returns what happens to the machines of env while Blitz runs. It is a
 // variable so that tests can make something happen.
-var EffectsOf = changeEffects
+var EffectsOf = func(env *datagen.Environment) []condition.Effect {
+	return append(changeEffects(env), failureEffects(env)...)
+}
 
 // ConditionsOf returns the conditions that EffectsOf causes in env, and logs its
-// change events. The CLI and embedded use both get theirs here.
+// change events and failures. The CLI and embedded use both get theirs here.
 func ConditionsOf(logger *zap.Logger, env *datagen.Environment) (*Conditions, error) {
 	logChanges(logger, env)
+	if err := logFailures(logger, env); err != nil {
+		return nil, err
+	}
 	return NewConditions(logger, clockwork.NewRealClock(), env, EffectsOf(env))
 }
 
@@ -54,11 +59,15 @@ func (c *Conditions) host(g config.Generator, ordinal int) *condition.Hook {
 	if h == nil {
 		return nil // safety net: BindGenerators has found a host for each
 	}
-	software := g.Application()
-	if software == "" && g.OwnProgram() {
-		software = h.Program()
+	return c.set.Hook(datagen.Endpoint{MachineID: c.graph.MachineID(h), Software: programOf(g, h)})
+}
+
+// programOf is the software on h whose state g follows, or "" for none.
+func programOf(g config.Generator, h *datagen.SystemIdentity) string {
+	if app := g.Application(); app != "" || !g.OwnProgram() {
+		return app
 	}
-	return c.set.Hook(datagen.Endpoint{MachineID: c.graph.MachineID(h), Software: software})
+	return h.Program()
 }
 
 // device is the hook for the network device that a generator describes.
@@ -86,14 +95,14 @@ func (c *Conditions) hardware(g config.Generator, ordinal int) condition.Source 
 // program, such as its database and the standby of that.
 func (c *Conditions) peers(g config.Generator, ordinal int, requirement string) condition.Peers {
 	if c == nil {
-		return nil
+		return condition.Peers{}
 	}
 	h := hostIdentity(c.env, g, ordinal)
 	if h == nil {
-		return nil // safety net: as in host
+		return condition.Peers{} // safety net: as in host
 	}
 	from := datagen.Endpoint{MachineID: c.graph.MachineID(h), Software: h.Program()}
-	var active, standby condition.Peers
+	var active, standby []*condition.Hook
 	for r := range c.graph.From(from.MachineID, datagen.DependsOn) {
 		switch {
 		case r.From != from || r.Requirement != requirement:
@@ -103,7 +112,7 @@ func (c *Conditions) peers(g config.Generator, ordinal int, requirement string) 
 			active = append(active, c.set.Hook(r.To))
 		}
 	}
-	return append(active, standby...)
+	return condition.Peers{Servers: append(active, standby...), Link: c.set.Hook(link(from, requirement))}
 }
 
 // CanGoOn returns a function that reports whether a generator can still send

@@ -88,6 +88,13 @@ a writer always sets it. A reader follows two rules:
   components of one `id`, a `parent` that is not there, a `feed` that is not in the
   machine's rack, or more `supplies_needed` than there are. It also refuses a system
   with more than 8192 `cpu_cores`, 268435456 `memory_mb` or 1073741824 `disk_gb`.
+- **`failures` holds only root failures.** What fails in turn follows from the
+  relationships and from each machine's `hardware`, and a reader derives it. In Go,
+  `datagen.Consequences` does. Blitz refuses failures that are not in order of time,
+  outside the years 1970 to 2200, that happen to a machine or software that is not
+  there, that have a `rate` or `latency` above 1000, or that name a `component` their
+  target does not have. A `kind` can be new to a reader, but `state` is one of the
+  four in the schema.
 - **Vocabularies are open.** Values such as `role`, `arch` and `vendor` are
   strings, not enums, so a new operating system or vendor is not a schema
   change. Expect values you do not know. Only the type of a hyperconverged cluster has

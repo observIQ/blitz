@@ -72,6 +72,11 @@ type Environment struct {
 	// Empty unless EnvironmentOpts.Changes is set.
 	UserPrograms []*UserProgram
 
+	// Failures are what breaks while Blitz runs, in order of time, without what
+	// breaks in turn (see Consequences). Empty unless EnvironmentOpts.Failures is
+	// set.
+	Failures []*Failure
+
 	// graph is what RelationshipGraph returns, built on its first call.
 	graph sharedGraph
 
@@ -224,7 +229,14 @@ type EnvironmentOpts struct {
 	Now               time.Time // wall-clock anchor for time-dependent fields (such as the validity windows of the certificates and the times of the credentials and the change events). Zero value = time.Now() at GenerateEnvironment call; see Environment docstring for determinism implications.
 	// Changes turns the change events on.
 	Changes ChangeOpts
-	Logger  *zap.Logger // logger for datagen diagnostics; nil disables logging (no global-logger fallback).
+	// Failures turns the failures on.
+	Failures FailureOpts
+	// Bind, when set, binds the generators to their machines (see
+	// Environment.Bind). It runs once everything but Failures is there, so that one
+	// of those can reach what a generator describes. An error from it fails
+	// GenerateEnvironment.
+	Bind   func(*Environment) error
+	Logger *zap.Logger // logger for datagen diagnostics; nil disables logging (no global-logger fallback).
 }
 
 // defaultOpts returns EnvironmentOpts with defaults applied.
@@ -308,12 +320,13 @@ var (
 // every machine sits, IdentitySecurity for accounts, credentials, certificates
 // and access rights, IdentityRelationships for which machines depend on,
 // talk to, replicate to and back up to which, IdentityChangeEvents for what
-// changes while Blitz runs, and IdentityHardware for what every machine is built
-// from. Each stage uses a fresh RNG seeded
+// changes while Blitz runs, IdentityHardware for what every machine is built
+// from, and IdentityFailures for what breaks. Each stage uses a fresh RNG seeded
 // from its own field, so changing one seed only re-randomizes that slice of the
 // output.
-// The security identities, the relationships and the change events also follow what the stages
-// before them made, since they name its users, machines and software.
+// The security identities, the relationships, the change events and the failures
+// also follow what the stages before them made, since they name its users,
+// machines and software.
 func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment, error) {
 	opts = defaultOpts(opts)
 
@@ -378,6 +391,14 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	assignRelationships(env, seeds.ResolveSeed(IdentityRelationships))
 	assignChangeEvents(env, seeds.ResolveSeed(IdentityChangeEvents), opts.Now, opts.Changes)
 	assignHardware(env, seeds.ResolveSeed(IdentityHardware))
+	if opts.Bind != nil {
+		if err := opts.Bind(env); err != nil {
+			return nil, err
+		}
+	}
+	if err := assignFailures(env, seeds.ResolveSeed(IdentityFailures), opts.Now, opts.Failures, opts.Logger); err != nil {
+		return nil, err
+	}
 	return env, nil
 }
 

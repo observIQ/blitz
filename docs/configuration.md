@@ -16,6 +16,7 @@
     - [Multiple Outputs (Fan-Out)](#multiple-outputs-fan-out)
   - [Environment Seed Configuration](#environment-seed-configuration)
   - [Environment Change Events](#environment-change-events)
+  - [Environment Failures](#environment-failures)
   - [Run Configuration](#run-configuration)
   - [Coordination Configuration](#coordination-configuration)
 - [Example Configurations](#example-configurations)
@@ -307,6 +308,7 @@ deterministic only within the same Blitz version, see the
 | `environment.seed_config.relationships` | `--environment-seed-config-relationships` | `BLITZ_ENVIRONMENT_SEED_CONFIG_RELATIONSHIPS` | unset | Seed for which machines depend on, talk to, replicate to and back up to which |
 | `environment.seed_config.change_events` | `--environment-seed-config-change-events` | `BLITZ_ENVIRONMENT_SEED_CONFIG_CHANGE_EVENTS` | unset | Seed for what changes during the run, and when |
 | `environment.seed_config.hardware` | `--environment-seed-config-hardware` | `BLITZ_ENVIRONMENT_SEED_CONFIG_HARDWARE` | unset | Seed for how many power supplies a machine has, where its model leaves a choice, and which power feed a single one is on |
+| `environment.seed_config.failures` | `--environment-seed-config-failures` | `BLITZ_ENVIRONMENT_SEED_CONFIG_FAILURES` | unset | Seed for what fails during the run, and when |
 
 ### Environment Change Events
 
@@ -318,6 +320,21 @@ Deploys, patches, incidents and other changes during the run. See
 | `environment.change_events.enabled` | `--environment-change-events-enabled` | `BLITZ_ENVIRONMENT_CHANGE_EVENTS_ENABLED` | `false` | Let the environment change during the run |
 | `environment.change_events.duration` | `--environment-change-events-duration` | `BLITZ_ENVIRONMENT_CHANGE_EVENTS_DURATION` | `10m` | Time in which all of them happen, from the start on. At least `1s` |
 | `environment.change_events.period` | `--environment-change-events-period` | `BLITZ_ENVIRONMENT_CHANGE_EVENTS_PERIOD` | `720h`, or `duration` when that is longer | Time that they would take in a real fleet. Not shorter than `duration` |
+
+### Environment Failures
+
+Failures of machines, programs, the network and the power during the run. See
+[Failures](environment.md#failures).
+
+| YAML Path | Flag Name | Environment Variable | Default | Description |
+|-----------|-----------|---------------------|---------|-------------|
+| `environment.failures.enabled` | `--environment-failures-enabled` | `BLITZ_ENVIRONMENT_FAILURES_ENABLED` | `false` | Let machines and programs fail during the run |
+| `environment.failures.count` | `--environment-failures-count` | `BLITZ_ENVIRONMENT_FAILURES_COUNT` | `4` | How many failures there are, without what fails in turn. At most `1000` |
+
+The failures happen within `environment.change_events.duration`, also when
+`environment.change_events.enabled` is `false`. Set `duration` and `period` there.
+While both are off, setting either of the two is an error, and so is `failures.count`
+without `failures.enabled`.
 
 ### Run Configuration
 

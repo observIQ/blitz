@@ -32,6 +32,7 @@ const (
 	IdentityRelationships     IdentityType = "relationships"
 	IdentityChangeEvents      IdentityType = "change_events"
 	IdentityHardware          IdentityType = "hardware"
+	IdentityFailures          IdentityType = "failures"
 )
 
 // SeedConfig controls deterministic generation across all identity types.
@@ -78,6 +79,9 @@ type SeedConfig struct {
 	// Hardware seeds what a machine of one model has and another has not, and which
 	// power feed it is on. <0 = fall back to Shared.
 	Hardware int64
+	// Failures seeds what breaks while Blitz runs, and when. <0 = fall back to
+	// Shared.
+	Failures int64
 }
 
 // NewSeedConfig returns a SeedConfig with every field set to -1 so that an
@@ -103,6 +107,7 @@ func NewSeedConfig() *SeedConfig {
 		Relationships:     -1,
 		ChangeEvents:      -1,
 		Hardware:          -1,
+		Failures:          -1,
 	}
 }
 
@@ -145,6 +150,8 @@ func (s *SeedConfig) ResolveSeed(identityType IdentityType) int64 {
 		override = s.ChangeEvents
 	case IdentityHardware:
 		override = s.Hardware
+	case IdentityFailures:
+		override = s.Failures
 	}
 	if override >= 0 {
 		return override
@@ -177,5 +184,6 @@ func (s *SeedConfig) Init(logger *zap.Logger) {
 		zap.Int64("relationships", s.ResolveSeed(IdentityRelationships)),
 		zap.Int64("change_events", s.ResolveSeed(IdentityChangeEvents)),
 		zap.Int64("hardware", s.ResolveSeed(IdentityHardware)),
+		zap.Int64("failures", s.ResolveSeed(IdentityFailures)),
 	)
 }

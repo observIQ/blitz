@@ -398,15 +398,8 @@ func BuildEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig, gens 
 	if err != nil {
 		return nil, err
 	}
-	env, err := envCfg.Build(logger, RequiredAppliances(gens), RequiredHosts(gens, placements), RequiredRouters(gens))
-	if err != nil {
-		return nil, err
-	}
-	if err := BindGenerators(env, gens); err != nil {
-		// Safety net: the environment was built with what these generators need.
-		return nil, err
-	}
-	return env, nil
+	return envCfg.BuildFor(logger, RequiredAppliances(gens), RequiredHosts(gens, placements), RequiredRouters(gens),
+		func(env *datagen.Environment) error { return BindGenerators(env, gens) })
 }
 
 // BindGenerators resolves every generator's machine in env and records the
@@ -457,6 +450,7 @@ func BindGenerators(env *datagen.Environment, gens []config.Generator) error {
 			if !ok {
 				return noHardware(g)
 			}
+			b.ShowsComponents = true
 			env.Bind(m, b)
 			continue
 		}
@@ -465,7 +459,7 @@ func BindGenerators(env *datagen.Environment, gens []config.Generator) error {
 			if h == nil {
 				return fmt.Errorf("the environment has no host that a %s generator can describe", g.Type)
 			}
-			b.Application = g.Application()
+			b.Application, b.Program, b.ShowsErrors = g.Application(), programOf(g, h), g.ShowsErrors()
 			env.Bind(datagen.Machine{Identity: h}, shared(g, b, f5catalog.HostNGINX))
 		}
 	}
