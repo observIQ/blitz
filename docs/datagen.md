@@ -428,8 +428,8 @@ the general-purpose `Systems`, each driven by its own seed
 (`SeedConfig.StorageSystems` / `SeedConfig.NetworkSystems`, both falling back to
 `Shared` when negative). Counts come from `EnvironmentOpts.StorageSystemCount`
 (default 2) and `NetworkSystemCount` (default 4). Each appliance's management
-interface is bound to the environment's management subnet. The machine types
-have counts too: `ObjectStoreCount` (default 1), `BackupApplianceCount` (1),
+interface is bound to the environment's management subnet, or to one added when
+that is full. The machine types have counts too: `ObjectStoreCount` (default 1), `BackupApplianceCount` (1),
 `HCINodeCount` (3), `MainframeCount` (1) and `EdgeGatewayCount` (2).
 
 ```go
@@ -460,12 +460,34 @@ for _, m := range env.Machines() {
 
 A new kind of machine needs a line in `Machines()`. It also needs a `Clock`, a
 `Location` and a `Hardware` field, a case in `Machine.clock()`,
-`Machine.location()` and `Machine.hardware()`, and a place in `placer.place`
-and `assignHardware`. A new model of an existing kind needs its height in
+`Machine.location()`, `Machine.hardware()` and `Machine.interfaces()`, and a place in
+`placer.place` and `assignHardware`. A new model of an existing kind needs its height in
 `modelMounts` (`rack_units.go`) and its parts in `modelHardware`
 (`hardware_models.go`). A test fails until it has them. Decide too what
 the kind [relates to](#machine-relationships). `network` connects it to a switch
 without further work.
+
+## Machine addresses
+
+The stages that build machines draw addresses without a look at what is taken. Then
+an `addressBook` (`addresses.go`) gives another one to each machine that drew one it
+cannot have, and adds subnets where they are needed. It is the only place that knows
+which addresses are taken. A stage that adds machines later has to pass them to
+`assign`. Copy an address only after that.
+
+- It draws from no RNG, so a repaired address shifts no other value of the
+  environment.
+- It keeps the lower 64 bits of a drawn IPv6 address, and takes the upper ones from
+  the machine's final subnet. A machine in a subnet without `IPv6CIDR` gets no IPv6
+  address.
+- A stage that draws a network has to draw it from `addressBook.planned`. An added
+  subnet in `Environment.Networks` would shift the draw.
+- [environment.md](environment.md#addresses) says who keeps a contested address and
+  which subnets are added.
+
+`ValidateAddresses(env)` reports an address that two machines have, or that does not
+fit its subnet. A generated or decoded environment always passes. Call it after
+changing one by hand.
 
 ## Machine clocks
 

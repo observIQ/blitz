@@ -31,6 +31,7 @@ var checks = []func(*datagen.Environment) error{
 	datagen.ValidateStart,
 	builds(datagen.NewTimeCoordinator),
 	builds(datagen.NewPhysicalLayout),
+	datagen.ValidateAddresses,
 	datagen.ValidateSecurity,
 	builds(datagen.NewRelationshipGraph),
 	datagen.ValidateChangeEvents,

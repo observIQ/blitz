@@ -58,9 +58,11 @@ a writer always sets it. A reader follows two rules:
   Blitz refuses to encode or decode an `admin_username` that names no user in the
   message, a clock whose `upstream` has no clock or whose `stratum` is not one
   more than its upstream's, a `location` in a place that is not in `sites`, that
-  does not fit in its rack or that another machine fills, an account,
-  credential, certificate, role or vault that refers to something missing, or a
-  relationship with a machine or software that is not there.
+  does not fit in its rack or that another machine fills, an IP or MAC address
+  that two machines have, a multicast address, an IP address that is reserved in the
+  subnet that its `subnet_id` names or not in it, an account, credential,
+  certificate, role or vault that refers to something missing, or a relationship
+  with a machine or software that is not there.
   It also refuses more than 100 top-of-rack switches in one rack, and a hyperconverged
   cluster that [its type](#types-of-hyperconverged-clusters) does not allow.
 - **`start` is when every machine booted**, unless a simulated reboot came later. It is

@@ -220,7 +220,7 @@ type CertInfo struct {
 	Thumbprint   string // SHA1 hex (40 chars)
 	ValidFrom    time.Time
 	ValidTo      time.Time
-	SANs         []string // [FQDN, hostname, IPv4]
+	SANs         []string // [FQDN, hostname], never an address
 }
 
 // GenerateSystemIdentity creates a system with the given OS, role, and domain context.

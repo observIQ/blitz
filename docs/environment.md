@@ -66,7 +66,7 @@ environment:
     systems: 20         # machines (default 20)
     users: 50           # default 50, at most 98990
     groups: 10          # default 10, and three groups of computers
-    networks: 4         # subnets (default 4, at most 57860)
+    networks: 4         # subnets (default 4, at most 57860); full ones get more, see Addresses
     storage_systems: 2  # storage arrays (default 2)
     network_systems: 4  # network devices (default 4)
     object_stores: 1    # object storage clusters (default 1)
@@ -242,6 +242,60 @@ the short name. A workgroup host writes its bare name and `WORKGROUP`. A set
 > Finer per-worker granularity — one distinct host per worker within a single
 > generator — is a planned opt-in. Today the granularity is one host per
 > generator component.
+
+## Addresses
+
+No two machines share an IPv4, IPv6 or MAC address, whatever their kind. An IPv4
+address is always in the subnet that the machine is in, and never the subnet's
+network, broadcast or gateway address. Every host also has an IPv6 address in the
+IPv6 range of the same subnet, never one that is
+[reserved](https://www.iana.org/assignments/ipv6-interface-ids).
+
+| Subnet | IPv4 range | IPv6 range | Machines in it |
+|--------|------------|------------|----------------|
+| `Server-VLAN` | `10.10.1.0/24` | `fd00:10:10:1::/64` | Servers and domain controllers |
+| `Workstation-LAN` | `10.10.10.0/24` | `fd00:10:10:10::/64` | Workstations, which include every macOS host |
+| `DMZ` | `10.10.20.0/24` | `fd00:10:10:20::/64` | None |
+| `Management` | `10.10.99.0/24` | `fd00:10:10:99::/64` | Software routers, and the management interfaces of all appliances |
+
+With `counts.networks` above 4, there are more subnets, from `10.30.0.0/24` on, but
+no machine is in them. With less than 4, machines whose subnet is missing are in
+the others.
+
+A subnet has room for 253 machines. When it is full, the environment adds another
+one of its kind, on top of `counts.networks`: `Server-VLAN-02` and so on, in the
+same zone and with a VLAN of its own. VLAN numbers are from 2 to 4094, and repeat
+when there are more subnets than numbers. Added subnets start at `10.11.0.0/24`
+and `fd00:10:11:0::/64`. A fleet of 5,000 systems has about 4,000 servers and domain
+controllers in 16 server subnets, 750 workstations in 3, and the rest in 2 management
+subnets.
+
+A machine draws its IPv4 address from the seed. When another machine already has it, the
+machine gets the next free one from a place that follows from its MAC address. The
+machines of the fleet choose first, and then the ones added for generators or for
+[partitions](coordination.md#partitions). So those never change the address of a
+machine that was there before. Blitz exits with an error when it runs out of
+subnets, which takes a fleet of more than a million machines.
+
+> **Changed output.** In earlier versions, machines could share an address. With
+> the same seed, the first of them keeps it. The others, and any that had the
+> gateway's, now have another, and so another `host.ip`. In a fleet of 20 systems
+> that is about one machine, and in one of 1,000 more than half. The same goes for
+> shared MAC addresses, which are mostly those of network device ports that no
+> record shows.
+>
+> The IPv6 address of every host changes once. It was random, and is now in the
+> range of the host's subnet. Its lower 64 bits stay. Nothing else about a machine
+> changes.
+
+Some things are simpler than in a real network. The lower half of an IPv6 address is
+random for every operating system, also for those that derive it from the MAC address
+by default. Appliances have no IPv6 address. The `ntp` servers have no address. The
+environment has no address that machines share on purpose, such as that of a
+cluster. Subnets do not follow from [physical locations](#physical-locations), so
+one can span sites. Generators make up the addresses of outside parties, such as
+the clients in a firewall log or a flow record. A private one can by chance be that
+of a machine.
 
 ## Clocks
 
