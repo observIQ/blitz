@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-.PHONY: tools test lint lint-global-logger security all man man-check release release-test generate-o11y generate-o11y-check test-embedded proto proto-check proto-breaking
+.PHONY: tools test lint lint-global-logger security all man man-check release release-test generate-o11y generate-o11y-check test-embedded test-examples proto proto-check proto-breaking
 
 WEAVER_IMAGE ?= otel/weaver:v0.19.0
 
@@ -54,6 +54,7 @@ build:
 
 tidy:
 	go mod tidy
+	@set -e; for dir in $(EXAMPLE_MODULES); do (cd $$dir && go mod tidy); done
 
 bench:
 	go test -bench=. ./...
@@ -63,6 +64,17 @@ bench:
 # //go:embed picks it up directly — no separate staging step needed.
 test-embedded:
 	go test -tags embed_library ./generator/filegen/embeddedlibrary/... ./generator/filegen/...
+
+# Examples that are modules of their own, so that Blitz does not get their
+# dependencies. The ./... of the other targets leaves them out. -mod=mod lets them
+# follow when an update raises a version in the go.mod of Blitz.
+EXAMPLE_MODULES := sdk/go/examples/medicaldevices
+
+test-examples:
+	@set -e; root=$$PWD; revive=$$(go tool -n revive); gosec=$$(go tool -n gosec); for dir in $(EXAMPLE_MODULES); do \
+		echo "Checking $$dir..."; \
+		(cd $$dir && go vet -mod=mod ./... && $$revive -config $$root/.revive.toml -formatter friendly ./... && GOFLAGS=-mod=mod $$gosec -quiet ./... && go test -race -mod=mod ./...); \
+	done
 
 man:
 	bash ./scripts/gen-man.sh

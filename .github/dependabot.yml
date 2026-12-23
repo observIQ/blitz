@@ -12,6 +12,10 @@ updates:
       x:
         patterns:
           - "golang.org/x/*"
+  - package-ecosystem: "gomod"
+    directory: "/sdk/go/examples/medicaldevices"
+    schedule:
+      interval: "weekly"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

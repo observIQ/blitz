@@ -143,6 +143,12 @@ jobs:
         run: |
           make test-embedded
 
+      - name: Check the examples that are modules of their own
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          make test-examples
+
   gosec:
     name: Gosec
     runs-on: ubuntu-latest

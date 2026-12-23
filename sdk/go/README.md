@@ -71,6 +71,9 @@ With `doors` set to `["pharmacy"]` in its configuration, it gives lines such as:
 2024-01-15T09:30:00Z badge accepted user=jsmith door=pharmacy
 ```
 
+A larger example is in [examples/medicaldevices](examples/medicaldevices/README.md): a
+fleet of devices that change over time, with metrics, logs and an MQTT connection.
+
 ## Install and run
 
 The SDK is a package of the Blitz module. In the directory of your `main.go`:
