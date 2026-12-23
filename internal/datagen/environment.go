@@ -22,6 +22,11 @@ import (
 // For fully reproducible tests/snapshots, set opts.Now to a fixed
 // timestamp; the rest of the Environment derives from the seeds.
 type Environment struct {
+	// Start is when the simulation started, and so when every machine booted: the
+	// launch of the Blitz that built the environment. Zero when it is not known. Set
+	// it with SetLaunched and read it with Launched.
+	Start time.Time
+
 	Domain         *DomainIdentity
 	Networks       []*NetworkIdentity
 	Users          []*UserIdentity
@@ -57,7 +62,10 @@ type Environment struct {
 	// NewRelationshipGraph, which adds the rest.
 	Relationships []*Relationship
 
-	// mu guards the fields below.
+	// graph is what RelationshipGraph returns, built on its first call.
+	graph sharedGraph
+
+	// mu guards the fields below, and Start.
 	mu sync.Mutex
 	// hostPicks and devicePicks record pick's selections per key, so same-key
 	// entries never share one. They are separate because one generator (F5)

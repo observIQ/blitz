@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // RelationshipGraph answers questions about how an environment's machines
@@ -22,7 +23,35 @@ type RelationshipGraph struct {
 	software     map[string][]Endpoint // the software in needs, by machine
 	// same maps a service to the application it belongs to.
 	same map[Endpoint]Endpoint
+
+	machines map[string]Machine
+	ids      map[any]string // by Machine.Identity
 }
+
+// sharedGraph holds a graph that is built once.
+type sharedGraph struct {
+	once  sync.Once
+	graph *RelationshipGraph
+	err   error
+}
+
+// RelationshipGraph returns the graph of the environment's machines. Every call
+// returns the same one, built on the first, so call it when the environment is
+// complete. It is safe for concurrent use.
+func (e *Environment) RelationshipGraph() (*RelationshipGraph, error) {
+	e.graph.once.Do(func() { e.graph.graph, e.graph.err = NewRelationshipGraph(e) })
+	return e.graph.graph, e.graph.err
+}
+
+// Machine returns the machine with an ID.
+func (g *RelationshipGraph) Machine(id string) (Machine, bool) {
+	m, ok := g.machines[id]
+	return m, ok
+}
+
+// MachineID returns the ID of the machine with an Identity, or "". That is one
+// of the environment's own pointers.
+func (g *RelationshipGraph) MachineID(identity any) string { return g.ids[identity] }
 
 type relationshipKey struct {
 	machineID string
@@ -409,6 +438,10 @@ func (b *graphBuilder) graph() (*RelationshipGraph, error) {
 	g := &RelationshipGraph{
 		relationships: b.out, from: map[relationshipKey][]int32{}, to: map[relationshipKey][]int32{},
 		needs: map[Endpoint][]int32{}, software: map[string][]Endpoint{}, same: b.same,
+		machines: make(map[string]Machine, len(b.machines)), ids: make(map[any]string, len(b.machines)),
+	}
+	for _, m := range b.machines {
+		g.machines[m.ID], g.ids[m.Identity] = m, m.ID
 	}
 	type group struct {
 		on   Endpoint

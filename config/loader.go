@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+	"time"
 
 	"github.com/observiq/blitz/coordination"
 	"github.com/observiq/blitz/embed"
@@ -211,6 +212,7 @@ func (o EmbedOpts) logger() *zap.Logger {
 // With coordination, a further call for the same node takes over from the one
 // before it once it succeeds. An error leaves the earlier one in place.
 func LoadModules(yamlBytes []byte, opts EmbedOpts) ([]embed.ProducerModule, error) {
+	launched := time.Now() // when the simulated machines boot
 	logger := opts.logger()
 	cfg, err := Load(yamlBytes, LoadOpts{EnvOverrides: opts.EnvOverrides})
 	if err != nil {
@@ -230,13 +232,14 @@ func LoadModules(yamlBytes []byte, opts EmbedOpts) ([]embed.ProducerModule, erro
 		return nil, errors.New("EmbedOpts.Coordination is set, but the config does not turn coordination on")
 	case on:
 		// startTimeout bounds this, and so does stopping the node.
-		env, err = dispatch.SharedEnvironment(context.Background(), logger, load, cfg)
+		env, err = dispatch.SharedEnvironment(context.Background(), logger, load, cfg, launched)
 	default:
 		env, err = dispatch.BuildEnvironment(logger, cfg.Environment, gens)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("build environment: %w", err)
 	}
+	env.SetLaunched(launched)
 
 	consumers := dispatch.EmbedConsumers{
 		LogConsumer:    opts.LogConsumer,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"slices"
 	"sync"
 	"time"
 
@@ -48,7 +49,15 @@ type Config struct {
 	// a minimal identity is synthesized from OS + Hostname, preserving the
 	// standalone-CLI behavior.
 	Identity *datagen.SystemIdentity
-	// ScraperNames restricts emission to a named subset. Empty = all.
+	// Environment, when non-nil, holds Identity (its own pointer, not a copy).
+	// The process scraper reads there which generators run on the machine and
+	// which machines talk to it, so bind every generator first.
+	Environment *datagen.Environment
+	// Launched is when Blitz was launched, which is when the host booted. Zero means
+	// now.
+	Launched time.Time
+	// ScraperNames restricts emission to a named subset. Empty selects every
+	// scraper except process, which has to be named.
 	ScraperNames []string
 	// Consumer receives every scraped batch. Required.
 	Consumer embed.MetricConsumer
@@ -84,6 +93,8 @@ type Generator struct {
 	wg       sync.WaitGroup
 	stopCh   chan struct{}
 	tracker  *count.Tracker
+	// machine is the state behind the process scraper, nil without it.
+	machine *machine
 }
 
 // Compile-time assertion that *Generator implements embed.ProducerModule.
@@ -125,17 +136,26 @@ func New(cfg Config) (*Generator, error) {
 		sys = syntheticIdentity(cfg)
 	}
 
+	static := resource.FromIdentity(sys, generatorType)
+	var m *machine
+	if slices.Contains(cfg.ScraperNames, processScraperName) {
+		if m, err = newMachine(sys, cfg.Identity, cfg.Environment, static.Record(), cfg.Launched, cfg.Seed); err != nil {
+			return nil, err
+		}
+	}
+
 	return &Generator{
 		logger:   cfg.Logger.Named("generator-hostmetrics"),
 		rate:     cfg.Rate,
 		osType:   sys.OSInfo.Type.SemconvOSType(),
 		hostname: sys.Hostname,
-		static:   resource.FromIdentity(sys, generatorType),
-		scrapers: buildScrapers(cfg.ScraperNames),
+		static:   static,
+		scrapers: buildScrapers(cfg.ScraperNames, m),
 		consumer: cfg.Consumer,
 		seed:     cfg.Seed,
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
+		machine:  m,
 	}, nil
 }
 
@@ -268,6 +288,9 @@ func (g *Generator) scrape(r *rand.Rand) {
 	// scrape. Scrapers only attach it to the MetricRecords they return — they
 	// never mutate it — so handing out the zero-allocation shared map is safe.
 	res := g.static.Record()
+	if g.machine != nil {
+		g.machine.advance(g.rate)
+	}
 
 	for _, scraper := range g.scrapers {
 		points := scraper.Scrape(r, g.hostname, res)
@@ -295,9 +318,10 @@ func (g *Generator) scrape(r *rand.Rand) {
 }
 
 // buildScrapers creates the scrapers based on the provided names.
-// If names is empty, all scrapers are enabled.
-func buildScrapers(names []string) []Scraper {
-	all := allScrapers()
+// If names is empty, all scrapers are enabled but process, which needs a
+// machine m. With one, the cpu, memory and processes scrapers report on it.
+func buildScrapers(names []string, m *machine) []Scraper {
+	all := allScrapers(m)
 
 	if len(names) == 0 {
 		return all
@@ -317,15 +341,19 @@ func buildScrapers(names []string) []Scraper {
 	return result
 }
 
-func allScrapers() []Scraper {
-	return []Scraper{
-		&cpuScraper{},
-		&memoryScraper{},
+func allScrapers(m *machine) []Scraper {
+	all := []Scraper{
+		&cpuScraper{machine: m},
+		&memoryScraper{machine: m},
 		&diskScraper{},
 		&networkScraper{},
 		&filesystemScraper{},
 		&loadScraper{},
 		&pagingScraper{},
-		&processesScraper{},
+		&processesScraper{machine: m},
 	}
+	if m != nil {
+		all = append(all, &processScraper{machine: m})
+	}
+	return all
 }

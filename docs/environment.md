@@ -427,7 +427,8 @@ The `relationships` seed decides who uses what where there is a choice. A machin
 added to the fleet changes only the choices that now fall on it. Instances that
 share an environment agree on all relationships.
 
-> Generators do not use the relationships yet.
+> Only the `process` scraper of the [hostmetrics](generator/hostmetrics.md#processes)
+> generator uses the relationships so far.
 
 In Go, a `datagen.RelationshipGraph` answers who relates to whom and what a
 failure affects. See [Machine relationships](datagen.md#machine-relationships).

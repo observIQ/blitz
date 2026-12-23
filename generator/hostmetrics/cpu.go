@@ -8,42 +8,46 @@ import (
 	"github.com/observiq/blitz/output"
 )
 
-type cpuScraper struct{}
+// cpuScraper reports on machine, or makes values up without one.
+type cpuScraper struct{ machine *machine }
 
 func (s *cpuScraper) Name() string { return "cpu" }
 
 func (s *cpuScraper) Scrape(r *rand.Rand, hostname string, resource map[string]any) []output.MetricRecord {
+	var times [][5]float64
+	var utilization float64
+	if m := s.machine; m != nil {
+		for _, t := range m.processorTimes() {
+			times = append(times, [5]float64{t.user, t.system, t.idle, t.iowait, 0})
+		}
+		utilization = m.busy
+	} else {
+		times = make([][5]float64, r.Intn(16)+1) // #nosec G404
+		for cpu := range times {
+			// Generate usage that sums roughly to 100
+			remaining := 100.0
+			for i := range len(cpuStates) - 1 {
+				times[cpu][i] = r.Float64() * remaining * 0.5 // #nosec G404
+				remaining -= times[cpu][i]
+			}
+			times[cpu][len(cpuStates)-1] = remaining
+		}
+		utilization = (20.0 + r.Float64()*60.0) / 100.0 // 20-80% #nosec G404
+	}
+
 	now := time.Now()
-	numCPUs := r.Intn(16) + 1 // #nosec G404
-
-	var records []output.MetricRecord
-	states := []string{"user", "system", "idle", "iowait", "steal"}
-
-	for cpu := range numCPUs {
-		// Generate usage that sums roughly to 100
-		remaining := 100.0
-		for i, state := range states {
-			var val float64
-			if i == len(states)-1 {
-				val = remaining
-			} else {
-				val = r.Float64() * remaining * 0.5 // #nosec G404
-				remaining -= val
-			}
-
-			attrs := map[string]string{
-				"cpu":   cpuID(cpu),
-				"state": state,
-			}
+	records := make([]output.MetricRecord, 0, len(times)*len(cpuStates)+1)
+	for cpu := range times {
+		for i, state := range cpuStates {
 			records = append(records, output.MetricRecord{
 				Name:        "system.cpu.time",
 				Description: "Seconds each CPU spent in each mode",
 				Unit:        "s",
 				Type:        output.MetricTypeSum,
-				DoubleValue: float64Ptr(val),
+				DoubleValue: float64Ptr(times[cpu][i]),
 				Metadata: output.MetricPointMetadata{
 					Timestamp:  now,
-					Attributes: attrs,
+					Attributes: map[string]string{"cpu": cpuID(cpu), "state": state},
 					Resource:   resource,
 				},
 			})
@@ -51,13 +55,12 @@ func (s *cpuScraper) Scrape(r *rand.Rand, hostname string, resource map[string]a
 	}
 
 	// system.cpu.utilization (aggregate)
-	utilization := 20.0 + r.Float64()*60.0 // 20-80% #nosec G404
 	records = append(records, output.MetricRecord{
 		Name:        "system.cpu.utilization",
 		Description: "CPU utilization as a fraction",
 		Unit:        "1",
 		Type:        output.MetricTypeGauge,
-		DoubleValue: float64Ptr(utilization / 100.0),
+		DoubleValue: float64Ptr(utilization),
 		Metadata: output.MetricPointMetadata{
 			Timestamp:  now,
 			Attributes: map[string]string{},
@@ -67,6 +70,8 @@ func (s *cpuScraper) Scrape(r *rand.Rand, hostname string, resource map[string]a
 
 	return records
 }
+
+var cpuStates = [5]string{"user", "system", "idle", "iowait", "steal"}
 
 func cpuID(n int) string {
 	return "cpu" + strconv.Itoa(n)

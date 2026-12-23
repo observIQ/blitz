@@ -106,7 +106,10 @@ type MetricPoint struct {
 // map[string]any used for logs and spans) to match the OpenTelemetry
 // metric-attribute typing convention.
 type MetricPointMetadata struct {
-	Timestamp  time.Time
+	Timestamp time.Time
+	// StartTime is when the counting of a sum or counter began. Zero means it
+	// is not known.
+	StartTime  time.Time `json:",omitzero"`
 	Attributes map[string]string
 	Resource   map[string]any
 }

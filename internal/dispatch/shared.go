@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"time"
 
 	"github.com/observiq/blitz/coordination"
 	"github.com/observiq/blitz/embed"
@@ -31,8 +32,10 @@ func NewCoordination(logger *zap.Logger, cfg config.Coordination, tel embed.Tele
 // SharedEnvironment returns the simulated environment that every instance of
 // the simulation of load's node uses. cfg's environment settings apply only on the
 // configured provider. It takes the place of BuildEnvironment when Blitz is
-// coordinated, and the node must be running.
-func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.Load, cfg *config.Config) (*datagen.Environment, error) {
+// coordinated, and the node must be running. launched is when this instance was launched.
+// The simulation starts then if this instance builds the environment, and the others
+// learn it from that.
+func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.Load, cfg *config.Config, launched time.Time) (*datagen.Environment, error) {
 	coord, gens := cfg.Coordination, cfg.EffectiveGenerators()
 	if coord.Instance != coord.EnvironmentProvider && cfg.Environment != (config.EnvironmentConfig{}) {
 		logger.Warn("this instance's environment settings are not used, those of the provider are",
@@ -43,7 +46,9 @@ func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.L
 		Provider: coord.EnvironmentProvider,
 		Timeout:  coord.StartTimeout,
 		Build: func() (*datagen.Environment, error) {
-			return buildSharedEnvironment(logger, cfg.Environment, gens)
+			built, err := buildSharedEnvironment(logger, cfg.Environment, gens)
+			built.SetLaunched(launched)
+			return built, err
 		},
 		Logger: logger,
 	})

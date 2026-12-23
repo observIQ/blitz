@@ -588,6 +588,7 @@ The last stage of `GenerateEnvironment` fills `Relationships`.
 [environment.md](environment.md#relationships) describes what they are. The list
 holds only the ones that were drawn. Do not read it directly:
 `NewRelationshipGraph` adds the ones that the environment tells in another way.
+`Environment.RelationshipGraph` builds that graph once and shares it.
 
 | Drawn, in `Environment.Relationships` | Derived by the graph, from |
 |---------------------------------------|----------------------------|
