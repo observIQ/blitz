@@ -66,7 +66,7 @@ func TestCommandCarriesATypeBlitzDoesNotKnow(t *testing.T) {
 	sink := receiving(t, "sink", plugintest.Sink{}, thingURL)
 	r := pluginRun{
 		plugin: producing(plugintest.Records{PerTick: 10, TypeURL: thingURL}), entry: "    rate: 1ms",
-		sink: &sink, output: "none", source: "generator: {count: 55}",
+		others: []*plugintest.Plugin{&sink}, output: "none", source: "generator: {count: 55}",
 	}
 	c := r.command(t)
 	require.NoError(t, c.wait(t), c.stderr.String())
@@ -83,7 +83,7 @@ func TestCommandWithEveryKindOfOutput(t *testing.T) {
 	sink := receiving(t, "sink", plugintest.Sink{}, thingURL, recordwire.LogsURL)
 	r := pluginRun{
 		plugin: producing(plugintest.Records{PerTick: 1, TypeURL: thingURL}), entry: "    rate: 5ms",
-		sink: &sink, source: "generator: {type: json, count: 90, json: {workers: 1, rate: 5ms}}",
+		others: []*plugintest.Plugin{&sink}, source: "generator: {type: json, count: 90, json: {workers: 1, rate: 5ms}}",
 	}
 	c := r.command(t)
 	require.NoError(t, c.wait(t), c.stderr.String())
@@ -107,7 +107,7 @@ func TestCommandWhenAnOutputPluginCrashes(t *testing.T) {
 	logs := producing(plugintest.Records{PerTick: 10})
 	t.Run("once", func(t *testing.T) {
 		sink := receiving(t, "sink", plugintest.Sink{CrashAfter: 33}, recordwire.LogsURL)
-		r := pluginRun{plugin: logs, entry: "    rate: 5ms", sink: &sink, output: "none", source: "generator: {count: 100}"}
+		r := pluginRun{plugin: logs, entry: "    rate: 5ms", others: []*plugintest.Plugin{&sink}, output: "none", source: "generator: {count: 100}"}
 		c := r.command(t)
 		require.NoError(t, c.wait(t), c.stderr.String())
 		lines := delivered(t, sink)
@@ -117,7 +117,7 @@ func TestCommandWhenAnOutputPluginCrashes(t *testing.T) {
 	for name, output := range map[string]string{"for good": "none", "for good, next to a file": ""} {
 		t.Run(name, func(t *testing.T) {
 			sink := receiving(t, "sink", plugintest.Sink{CrashAfter: 33, CrashAgain: true}, recordwire.LogsURL)
-			r := pluginRun{plugin: logs, entry: "    rate: 5ms", sink: &sink, output: output, source: "generator: {count: 100}"}
+			r := pluginRun{plugin: logs, entry: "    rate: 5ms", others: []*plugintest.Plugin{&sink}, output: output, source: "generator: {count: 100}"}
 			c := r.command(t)
 			require.Error(t, c.wait(t))
 			require.Contains(t, c.stderr.String(), `of 100 records delivered, plugin "sink" failed for good: gave up`)
@@ -162,7 +162,7 @@ func TestCommandFlushesOutputPluginsOnCtrlC(t *testing.T) {
 		t.Skip("Windows has no way to send Ctrl-C to one process")
 	}
 	sink := receiving(t, "sink", plugintest.Sink{}, recordwire.LogsURL)
-	r := pluginRun{plugin: producing(plugintest.Records{PerTick: 1000}), entry: "    rate: 1ms", sink: &sink, output: "none", source: "generator: {}"}
+	r := pluginRun{plugin: producing(plugintest.Records{PerTick: 1000}), entry: "    rate: 1ms", others: []*plugintest.Plugin{&sink}, output: "none", source: "generator: {}"}
 	c := r.command(t)
 	require.Eventually(t, func() bool { return len(delivered(t, sink)) > 2500 }, 30*time.Second, 5*time.Millisecond)
 	require.NoError(t, c.Process.Signal(os.Interrupt))

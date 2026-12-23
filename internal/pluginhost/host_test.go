@@ -767,6 +767,7 @@ func TestHealthCheckRestartsASickPlugin(t *testing.T) {
 	advanceWhenWaiting(t, clock, time.Millisecond)
 	eventuallyRunsAgain(t, p, 1)
 	assert.Contains(t, h.journal(), "1 stop", "a plugin that still answers is stopped in order")
+	assert.Less(t, slices.Index(h.journal(), "1 stop"), slices.Index(h.journal(), "2 start"))
 }
 
 func TestStopWhilePluginHangs(t *testing.T) {
@@ -809,6 +810,30 @@ func TestStopWhilePluginHangs(t *testing.T) {
 		require.ErrorIs(t, p.Stop(ctx), context.DeadlineExceeded)
 		assert.False(t, alive(pidsIn(h.dir)[0]))
 	})
+}
+
+// Host.Stop stops the others while one plugin does not answer.
+func TestSlowStopHoldsUpNobodyElse(t *testing.T) {
+	h := newTestHost(t, func(o *Options) { o.Timeouts.Stop = patience })
+	h.stopFails = true
+	slow := h.run("stop=hang")
+	other := &testHost{Host: h.Host, t: t, dir: t.TempDir(), logs: h.logs}
+	quick := other.run("")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stopped := make(chan error, 1)
+	go func() { stopped <- h.Stop(ctx) }()
+	h.eventuallyNoted("1 stop")
+	eventuallyIn(t, quick, StateStopped)
+	assert.Contains(t, other.journal(), "1 stop")
+	requireNoProcesses(t, other.dir)
+	assert.Equal(t, StateRunning, slow.Status().State, "the slow plugin was not waited for")
+	assert.Empty(t, stopped)
+
+	cancel()
+	require.ErrorContains(t, <-stopped, "stop")
+	assert.False(t, alive(pidsIn(h.dir)[0]))
 }
 
 func TestCrashWhileStopping(t *testing.T) {
@@ -1443,10 +1468,17 @@ func TestPluginEnvironment(t *testing.T) {
 	assert.Contains(t, lines, "BLITZ_PLUGIN_STDIN=held")
 }
 
-func TestMetrics(t *testing.T) {
+// newMeasuredHost returns a host and a function that reads the metrics of its plugin.
+func newMeasuredHost(t *testing.T, change func(*Options)) (h *testHost, read func() (states map[string]int64, restarts int64)) {
+	t.Helper()
 	reader := sdkmetric.NewManualReader()
-	h := newTestHost(t, func(o *Options) { o.MeterProvider = sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)) })
-	read := func() (states map[string]int64, restarts int64) {
+	h = newTestHost(t, func(o *Options) {
+		o.MeterProvider = sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+		if change != nil {
+			change(o)
+		}
+	})
+	return h, func() (states map[string]int64, restarts int64) {
 		var rm metricdata.ResourceMetrics
 		require.NoError(t, reader.Collect(context.Background(), &rm))
 		states = map[string]int64{}
@@ -1467,6 +1499,10 @@ func TestMetrics(t *testing.T) {
 		}
 		return states, restarts
 	}
+}
+
+func TestMetrics(t *testing.T) {
+	h, read := newMeasuredHost(t, nil)
 	p := h.launch("")
 	states, _ := read()
 	assert.Equal(t, map[string]int64{"starting": 1}, states)
@@ -1482,4 +1518,20 @@ func TestMetrics(t *testing.T) {
 	require.NoError(t, p.Stop(context.Background()))
 	states, _ = read()
 	assert.Equal(t, map[string]int64{"starting": 0, "running": 0, "restarting": 0, "stopped": 1}, states)
+}
+
+// A plugin that was given up on shows in the metrics and in the log, and stays there.
+func TestGivingUpIsVisible(t *testing.T) {
+	h, read := newMeasuredHost(t, func(o *Options) { o.Restart.MaxRestarts = 1 })
+	p := h.run("start=crash@2+")
+	assert.Equal(t, 1, h.logs.FilterMessage("plugin is running").Len())
+	_, err := p.Consume(context.Background(), batch("die"))
+	require.Error(t, err)
+	eventuallyIn(t, p, StateFailed)
+	require.NoError(t, p.Stop(context.Background()))
+	states, restarts := read()
+	assert.Equal(t, map[string]int64{"starting": 0, "running": 0, "restarting": 0, "failed": 1}, states)
+	assert.Equal(t, int64(1), restarts)
+	assert.Equal(t, 1, h.logs.FilterMessage("plugin failed for good").Len())
+	assert.Equal(t, 1, h.logs.FilterMessage("plugin is running").Len())
 }

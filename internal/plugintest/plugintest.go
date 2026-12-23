@@ -3,16 +3,20 @@
 package plugintest
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
 	"github.com/observiq/blitz/internal/pluginhost/handshake"
@@ -30,6 +34,8 @@ const (
 	// StrayMark ends the name of the file that a plugin leaves next to itself when
 	// it runs without the arguments of Args.
 	StrayMark = ".ran"
+	// Hello is a line that the server of Plugin.Listen sends back.
+	Hello = "hello"
 )
 
 // Plugin says how a test plugin behaves.
@@ -52,6 +58,11 @@ type Plugin struct {
 	Records Records
 	// Sink is what it does with the records it gets, if its Description has an Output.
 	Sink Sink
+	// Listen is a TCP address at which it runs a server from start to stop. The
+	// address that it gets, which has a port also if Listen has port 0, follows "start"
+	// in the Journal. The server writes "received" there for each line it gets. The
+	// line "crash" ends the process, and Hello gets the same line as an answer.
+	Listen string
 }
 
 type wire struct {
@@ -63,6 +74,7 @@ type wire struct {
 	Environment string
 	Records     Records
 	Sink        Sink
+	Listen      string
 }
 
 // Main runs the tests, or a plugin when Blitz has started the test binary as one.
@@ -90,7 +102,7 @@ func Args(t *testing.T, p Plugin) []string {
 		restarted, err = protojson.Marshal(p.Restarted)
 		require.NoError(t, err)
 	}
-	arg, err := json.Marshal(wire{description, restarted, p.Journal, p.Refuse, p.Hang, p.Environment, p.Records, p.Sink})
+	arg, err := json.Marshal(wire{description, restarted, p.Journal, p.Refuse, p.Hang, p.Environment, p.Records, p.Sink, p.Listen})
 	require.NoError(t, err)
 	return []string{marker, string(arg)}
 }
@@ -140,6 +152,9 @@ type server struct {
 	description *pluginv1.DescribeResponse
 	first       bool // whether this is the first process
 	delivered   int  // records that Consume has written
+
+	mu         sync.Mutex
+	stopServer func()
 }
 
 func serve(arg string) {
@@ -213,9 +228,58 @@ func (s *server) Initialize(_ context.Context, req *pluginv1.InitializeRequest) 
 }
 
 func (s *server) Start(context.Context, *pluginv1.StartRequest) (*pluginv1.StartResponse, error) {
-	return &pluginv1.StartResponse{}, s.step("start", "")
+	address := ""
+	if s.Listen != "" {
+		listener, err := net.Listen("tcp", s.Listen)
+		if err != nil {
+			return nil, status.Error(codes.Unavailable, err.Error())
+		}
+		address = listener.Addr().String()
+		s.mu.Lock()
+		s.stopServer = s.receive(listener.(*net.TCPListener))
+		s.mu.Unlock()
+	}
+	return &pluginv1.StartResponse{}, s.step("start", address)
 }
 
 func (s *server) Stop(context.Context, *pluginv1.StopRequest) (*pluginv1.StopResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopServer != nil {
+		s.stopServer()
+		s.stopServer = nil
+	}
 	return &pluginv1.StopResponse{}, s.step("stop", "")
+}
+
+// receive serves listener. The function it returns takes the connections that
+// already wait, reads all to their end, and closes the listener.
+func (s *server) receive(listener *net.TCPListener) (stop func()) {
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			wg.Go(func() {
+				defer func() { _ = conn.Close() }()
+				for lines := bufio.NewScanner(conn); lines.Scan(); {
+					switch lines.Text() {
+					case "crash":
+						os.Exit(3)
+					case Hello:
+						_, _ = fmt.Fprintln(conn, Hello)
+						continue
+					}
+					must(s.step("received", ""))
+				}
+			})
+		}
+	})
+	return func() {
+		must(listener.SetDeadline(time.Now().Add(100 * time.Millisecond)))
+		wg.Wait()
+		must(listener.Close())
+	}
 }

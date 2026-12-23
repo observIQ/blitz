@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -25,6 +26,11 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
+const (
+	patience = 30 * time.Second // how long a test waits for something that must happen
+	tick     = 5 * time.Millisecond
+)
+
 func TestMain(m *testing.M) {
 	if os.Getenv(runMainEnv) != "" {
 		pluginRestarts = pluginhost.RestartPolicy{MaxRestarts: 1, InitialDelay: time.Millisecond, MaxDelay: time.Millisecond}
@@ -38,18 +44,19 @@ func effector(name string) *pluginv1.DescribeResponse {
 	return &pluginv1.DescribeResponse{Name: name, InterfaceVersions: []uint32{1}, Effector: &pluginv1.EffectorCapability{}}
 }
 
-// pluginRun is a run of the blitz command with one plugin, or two.
+// pluginRun is a run of the blitz command with the plugin "acme" and maybe others.
 type pluginRun struct {
 	plugin  plugintest.Plugin
-	entry   string             // more lines for the plugin's entry
-	more    string             // more YAML
-	source  string             // the YAML of the generators, one with a count of 5 without it
-	output  string             // the YAML of the output, a file without it, the outputs: list, or none
-	sink    *plugintest.Plugin // a second plugin, "sink"
+	entry   string               // more lines for the plugin's entry
+	more    string               // more YAML
+	source  string               // the YAML of the generators, one with a count of 5 without it
+	output  string               // the YAML of the output, a file without it, the outputs: list, or none
+	others  []*plugintest.Plugin // each with the name in its Description
 	journal string
 	log     string
 	out     string // the file of the default output
 	config  string
+	metrics string // the URL of Blitz's own metrics
 }
 
 // start runs the blitz command and returns its error.
@@ -87,12 +94,14 @@ func (r *pluginRun) prepare(t *testing.T) {
 	} else if !strings.HasPrefix(output, "outputs:") {
 		output = "output: " + output
 	}
-	if r.sink != nil {
-		r.sink.Journal = filepath.Join(dir, "sink-journal")
-		plugintest.Install(t, filepath.Join(dir, "plugins"), "sink")
-		sinkArgs := plugintest.Args(t, *r.sink)
-		r.entry += fmt.Sprintf("\n  - name: sink\n    args: ['%s', '%s']", sinkArgs[0], strings.ReplaceAll(sinkArgs[1], "'", "''"))
+	for _, p := range r.others {
+		name := p.Description.GetName()
+		p.Journal = filepath.Join(dir, name+"-journal")
+		plugintest.Install(t, filepath.Join(dir, "plugins"), name)
+		a := plugintest.Args(t, *p)
+		r.entry += fmt.Sprintf("\n  - name: %s\n    args: ['%s', '%s']", name, a[0], strings.ReplaceAll(a[1], "'", "''"))
 	}
+	r.metrics = fmt.Sprintf("http://127.0.0.1:%d/metrics", port)
 	path := filepath.Join(dir, "blitz.yaml")
 	require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, `
 plugins:
@@ -108,6 +117,36 @@ logging: {type: file, level: debug, file: {path: '%s'}}
 	origFile := configFile
 	t.Cleanup(func() { configFile = origFile })
 	configFile, r.config = path, path
+}
+
+// begin runs the blitz command in the background until acme has got the call.
+func (r *pluginRun) begin(t *testing.T, call string) <-chan error {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("a Windows process cannot send itself the signal that ends the run")
+	}
+	r.prepare(t)
+	finished := make(chan error, 1)
+	go func() { finished <- run(nil, nil) }()
+	r.eventuallyGets(t, call)
+	return finished
+}
+
+// eventuallyGets waits until the last call that acme got is the given one.
+func (r *pluginRun) eventuallyGets(t *testing.T, call string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		calls := plugintest.Journal(t, r.journal)
+		return len(calls) > 0 && strings.HasPrefix(calls[len(calls)-1], call)
+	}, patience, tick)
+}
+
+// interrupt sends a signal to the blitz command, which runs in this process.
+func interrupt(t *testing.T, signal os.Signal) {
+	t.Helper()
+	self, err := os.FindProcess(os.Getpid())
+	require.NoError(t, err)
+	require.NoError(t, self.Signal(signal))
 }
 
 func (r *pluginRun) logged(t *testing.T) string {
@@ -258,24 +297,15 @@ func TestRunReportsAFailedPluginStop(t *testing.T) {
 // TestSignalDuringPluginStart pins that a request to stop is not an error while a
 // plugin starts, which can take long.
 func TestSignalDuringPluginStart(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a Windows process cannot send itself a signal")
-	}
-	for _, step := range []string{"describe", "initialize"} {
+	for _, step := range []string{"describe", "initialize", "start"} {
 		t.Run(step, func(t *testing.T) {
 			r := pluginRun{plugin: plugintest.Plugin{Hang: step}}
-			r.prepare(t)
-			finished := make(chan error, 1)
-			go func() { finished <- run(nil, nil) }()
-			require.Eventually(t, func() bool {
-				calls := plugintest.Journal(t, r.journal)
-				return len(calls) > 0 && strings.HasPrefix(calls[len(calls)-1], step)
-			}, 30*time.Second, 5*time.Millisecond)
-			self, err := os.FindProcess(os.Getpid())
-			require.NoError(t, err)
-			require.NoError(t, self.Signal(syscall.SIGTERM))
+			finished := r.begin(t, step)
+			interrupt(t, syscall.SIGTERM)
 			require.NoError(t, <-finished)
 			require.Contains(t, r.logged(t), "stopped while plugins were starting")
+			require.Equal(t, step == "start", slices.Contains(plugintest.Journal(t, r.journal), "stop"),
+				"a start that has begun is undone, and nothing else is")
 		})
 	}
 }
@@ -294,10 +324,7 @@ func TestLosingTheNameDuringPluginStart(t *testing.T) {
 			r.prepare(t)
 			finished := make(chan error, 1)
 			go func() { finished <- run(nil, nil) }()
-			require.Eventually(t, func() bool {
-				calls := plugintest.Journal(t, r.journal)
-				return len(calls) > 0 && strings.HasPrefix(calls[len(calls)-1], step)
-			}, coordinationWait, 5*time.Millisecond)
+			r.eventuallyGets(t, step)
 			claimName(t, srv, "a")
 			require.ErrorIs(t, <-finished, coordination.ErrDuplicateInstance)
 			require.NotContains(t, r.logged(t), "blitz was stopped")
