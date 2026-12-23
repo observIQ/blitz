@@ -15,7 +15,9 @@ A plugin that handles network flows also needs
 generated packages under `github.com/observiq/blitz/proto/blitz`. In this page,
 the *host* is Blitz.
 
-The interface is defined, but Blitz does not load plugins yet.
+[plugins.md](plugins.md) describes how a user configures a plugin. Blitz loads
+plugins and drives their lifecycle, but does not call `Generate`, `Consume` or
+`Contribute` yet.
 
 ## Capabilities
 
@@ -186,7 +188,8 @@ leaves for the reader to work out.
 on without looking inside, so the plugin validates it and answers
 `INVALID_ARGUMENT` with a message that tells the user what to fix. It is a
 `google.protobuf.Struct`, which has the types of JSON. Every number is a double,
-so an integer beyond 2^53 has to be written as text in the configuration.
+so an integer beyond 2^53 has to be written as text in the configuration. Blitz
+refuses one that is not. Keys arrive as the user wrote them, and dates as text.
 
 `Contribute` gets the same `config`, since it runs before `Initialize`.
 

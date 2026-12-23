@@ -37,6 +37,9 @@ const (
 // ErrNotRunning is matched by the error of a call to a plugin that is not in a
 // state for it. The error has the gRPC code UNAVAILABLE while the plugin is
 // restarting, so that a caller may try again, and FAILED_PRECONDITION otherwise.
+//
+// The plugin has not seen such a call, unless it was asked to stop. A plugin that goes
+// away in the middle of a call gives another error, with the code UNAVAILABLE.
 var ErrNotRunning = errors.New("the plugin is not running")
 
 type notRunningError struct {
@@ -174,7 +177,7 @@ func (p *Plugin) Contribute(ctx context.Context, req *pluginv1.ContributeRequest
 		resp, err = process.rpc.Contribute(ctx, req)
 		return err
 	})
-	if status.Code(err) == codes.Unavailable && process.child.awaitExit() {
+	if errors.Is(err, errRetired) || status.Code(err) == codes.Unavailable && process.child.awaitExit() {
 		<-p.done // A plugin that crashes before Run has failed. Wait to know why.
 		err = process.explain(err)
 	}
@@ -380,15 +383,21 @@ func (p *Plugin) callData(ctx context.Context, c capability, step string, call f
 	defer leave()
 
 	err = call(ctx, process)
+	retired := errors.Is(process.blameRetirement(ctx, err), errRetired)
 	var own *callerError
 	switch {
 	case err == nil:
 		return nil
 	case errors.As(err, &own):
 		return own.error
+	case retired && p.life.Err() != nil:
+		return p.notRunning()
 	case ctx.Err() == nil && process.child.hasExited():
 		// The code of the error depends on who noticed first, so settle it.
 		return p.failed(step, status.Errorf(codes.Unavailable, "the plugin exited during the call: %v", err))
+	case retired:
+		// Not ErrNotRunning: the plugin may have seen the call, and it may be the reason.
+		return p.failed(step, status.Error(codes.Unavailable, "the host gave up on the plugin during the call"))
 	}
 	return p.failed(step, err)
 }

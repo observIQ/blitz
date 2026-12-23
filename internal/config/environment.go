@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -200,6 +201,17 @@ func (c EnvironmentChangeEvents) validate(used bool) error {
 		return errors.New("environment change_events period is set but neither change_events nor failures are enabled")
 	}
 	return nil
+}
+
+// ResolveShared replaces a shared seed that is omitted or negative with a random
+// one, and returns the seed. Build does the same by itself. This is for what needs
+// the seed before the environment exists.
+func (s *EnvironmentSeedConfig) ResolveShared() int64 {
+	if s.Shared == nil || *s.Shared < 0 {
+		seed := rand.Int64() // #nosec G404 -- a seed for simulated data
+		s.Shared = &seed
+	}
+	return *s.Shared
 }
 
 // EnvironmentCounts mirrors the count fields of datagen.EnvironmentOpts. A zero

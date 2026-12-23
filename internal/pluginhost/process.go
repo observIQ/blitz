@@ -19,7 +19,9 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/sync/semaphore"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/status"
 )
 
 // exitGrace is how long a plugin may take to exit after it was told to.
@@ -244,7 +246,17 @@ func (p *process) callAlone(ctx context.Context, timeout time.Duration, call fun
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return settle(ctx, call(ctx))
+	return p.blameRetirement(ctx, settle(ctx, call(ctx)))
+}
+
+// blameRetirement returns errRetired for a call that failed because the host closed
+// the connection of a process it has given up on. gRPC reports that as CANCELED,
+// as if the caller had ended the call.
+func (p *process) blameRetirement(ctx context.Context, err error) error {
+	if status.Code(err) == codes.Canceled && ctx.Err() == nil && p.retired.Err() != nil {
+		return errRetired
+	}
+	return err
 }
 
 // awaitCalls waits until no call is in flight. Retire the process first, so that no new

@@ -79,6 +79,9 @@ type LoadOpts struct {
 // (1) blitz does not read os.Environ() directly; see LoadOpts.EnvOverrides
 // for the host-driven equivalent; (2) cobra/CLI flag bindings are not
 // applied, since embedded hosts have no flags to bind.
+//
+// A plugins: list is decoded and checked, but nothing in embedded mode runs it. A
+// host that builds its own modules has to refuse it, as LoadModules does.
 func Load(yamlBytes []byte, opts LoadOpts) (*Config, error) {
 	v := viper.New()
 	internalconfig.SetDefaults(v)
@@ -112,12 +115,24 @@ func Load(yamlBytes []byte, opts LoadOpts) (*Config, error) {
 	if err := internalconfig.ApplyListDefaults(v, cfg); err != nil {
 		return nil, fmt.Errorf("apply blitz list defaults: %w", err)
 	}
+	if err := internalconfig.ApplyPlugins(v, yamlBytes, cfg); err != nil {
+		return nil, fmt.Errorf("decode blitz plugins: %w", err)
+	}
 	cfg.ResolveExpandedSeeds()
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("validate blitz config: %w", err)
 	}
 	return cfg, nil
 }
+
+// ErrPluginsNotEmbeddable is returned by LoadModules for a config that lists
+// plugins. The programs would start here, before the environment is built, but the
+// modules that LoadModules returns give it no way to learn that the host has
+// dropped them, so the programs could outlive their use. They would also run with
+// the rights of the host, which may take its configuration from elsewhere and not
+// expect that to start programs.
+var ErrPluginsNotEmbeddable = errors.New("an embedded Blitz does not run plugins: " +
+	"remove plugins: from its configuration, or run the plugins with the blitz command")
 
 // EmbedOpts configures the modules built by LoadModules.
 type EmbedOpts struct {
@@ -216,6 +231,9 @@ func LoadModules(yamlBytes []byte, opts EmbedOpts) ([]embed.ProducerModule, erro
 	cfg, err := Load(yamlBytes, LoadOpts{EnvOverrides: opts.EnvOverrides})
 	if err != nil {
 		return nil, err
+	}
+	if len(cfg.Plugins) > 0 {
+		return nil, ErrPluginsNotEmbeddable
 	}
 	internalconfig.LogRemovedSettings(logger, cfg)
 	gens := cfg.EffectiveGenerators()

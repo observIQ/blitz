@@ -88,6 +88,7 @@ type Config struct {
     Environment  EnvironmentConfig `yaml:"environment,omitempty"`
     Telemetry    Telemetry         `yaml:"telemetry,omitempty"`
     Coordination Coordination      `yaml:"coordination,omitempty"`
+    Plugins      []Plugin          `yaml:"plugins,omitempty"`
     OnFinish     string            `yaml:"onFinish,omitempty"`
 }
 ```
@@ -106,6 +107,7 @@ type Config struct {
 - **Environment**: The simulated deployment's identities and seeds (see [environment.md](environment.md))
 - **Telemetry**: OTLP export of blitz's own spans and logs
 - **Coordination**: The link to other instances in one simulation (see [coordination.md](coordination.md))
+- **Plugins**: The programs that add to Blitz (see [plugins.md](plugins.md))
 - **OnFinish**: What a finite run does when its count is reached
 
 #### Features:
@@ -319,6 +321,16 @@ The workermanager package provides a robust worker management system for handlin
 3. **Backoff Calculation**: Exponential backoff delay calculated
 4. **Retry**: Worker restarted after delay
 5. **Shutdown**: Clean termination on context cancellation
+
+### 7. internal/plugins Package - Plugin Loading
+
+**Location:** `internal/plugins/`
+
+Loads the [plugins](plugins.md) that the configuration lists. It finds their programs,
+refuses those that another user could have put there, agrees on an interface version,
+and gives each plugin its seed and settings. `internal/pluginhost` runs the processes.
+`cmd/blitz` launches plugins before it builds the environment, starts them right
+before the generators, and stops them after the outputs.
 
 ## Data Flow
 

@@ -20,6 +20,7 @@
   - [Environment Change Events](#environment-change-events)
   - [Environment Failures](#environment-failures)
   - [Environment Traffic](#environment-traffic)
+  - [Plugins](#plugins)
   - [Run Configuration](#run-configuration)
   - [Coordination Configuration](#coordination-configuration)
 - [Example Configurations](#example-configurations)
@@ -387,6 +388,25 @@ Lets the generators show the same connections between the simulated machines. Se
 |-----------|-----------|---------------------|---------|-------------|
 | `environment.traffic.enabled` | `--environment-traffic-enabled` | `BLITZ_ENVIRONMENT_TRAFFIC_ENABLED` | `false` | Let the generators show the traffic between the simulated machines |
 
+### Plugins
+
+The `plugins:` list names the plugins to run, which are separate programs that add to
+Blitz. It has no flags or environment variables. Without `path`, Blitz looks for the
+program in `$BLITZ_PLUGIN_DIR`, `./plugins/` and `/usr/share/blitz/plugins/`, in that
+order. On Windows the last one is `plugins` next to `blitz.exe`.
+
+```yaml
+plugins:
+  - name: door-badges
+    path: /opt/acme/door-badges   # optional
+    seed: 42                      # optional
+    config:                       # passed to the plugin as it is
+      doors: [lobby, pharmacy]
+```
+
+A plugin runs with all the rights of Blitz. [Running Plugins](https://github.com/observiq/blitz/blob/main/docs/plugins.md)
+describes every key and what to look out for.
+
 ### Run Configuration
 
 These settings apply to the whole run rather than to one generator or output.
@@ -630,6 +650,8 @@ Duration values (like `generator.json.rate`, `generator.winevt.rate`, or `genera
 - `output.hec.ackPollInterval` - Must be > 0 when `output.hec.enableAck` is true
 - `output.hec.ackTimeout` - Must be > 0 when `output.hec.enableAck` is true
 - `output.prometheus-remote-write.batchTimeout` - Must be > 0 when `generator.count` or any `generators:` entry `count` is set
+- `plugins[].name` - Must consist of lowercase letters, digits and hyphens, and be there only once
+- `plugins[].path` - Must be an absolute path
 - `logging.level` - Must be one of: `debug`, `info`, `warn`, `error`
 - `logging.type` - Must be one of: `stdout`, `file`
 - `logging.file.path` - Required when `logging.type` is `file`

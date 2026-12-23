@@ -47,6 +47,12 @@ sudo systemctl disable blitz
 - Default config file: `/etc/blitz/config.yaml` (owned by `blitz`)
 - Adjust permissions/ownership carefully if you change the run user.
 
+## Plugins
+
+The service signals only Blitz when it stops (`KillMode=mixed`), and Blitz stops its
+plugins. See [Running Plugins](../plugins.md#with-systemd) for where plugins go and for
+plugins that need a just-in-time compiler.
+
 ## Uninstall
 
 - Removing the package reloads systemd but does not start/stop or enable/disable services.

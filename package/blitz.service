@@ -12,6 +12,8 @@ ExecStart=/usr/bin/blitz --config /etc/blitz/config.yaml
 EnvironmentFile=-/etc/blitz/blitz.env
 Restart=on-failure
 RestartSec=5s
+# On stop, signal only blitz. It stops its plugins itself, in order.
+KillMode=mixed
 AmbientCapabilities=
 CapabilityBoundingSet=
 NoNewPrivileges=yes

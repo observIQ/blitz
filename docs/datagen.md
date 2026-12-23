@@ -88,6 +88,9 @@ blitz --config blitz.yaml --environment-seed-config-shared 12345
 Embedded hosts have no flags and set the keys through `LoadOpts.EnvOverrides`
 (e.g. `environment.seed_config.shared`).
 
+A [plugin](plugins.md#seeds) without a seed of its own gets one that is derived from
+the shared seed and the plugin's name.
+
 On startup, `Init()` logs all effective seeds for reproducibility:
 
 ```

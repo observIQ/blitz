@@ -485,6 +485,20 @@ modules, err := blitzconfig.LoadModules(yamlBytes, blitzconfig.EmbedOpts{
 
 CLI cobra-flag bindings (`--generator-type`, `--output-otlp-grpc-host`, etc.) are **out of scope for embedded mode** and are NOT honored via this map. Embedded hosts have no flags to bind, since they're a library being called by another program. Hosts that want flag-like overrides translate them into YAML paths themselves.
 
+### Plugins
+
+[Plugins](plugins.md) run only with the `blitz` command. `LoadModules` returns
+`ErrPluginsNotEmbeddable` for a config with a `plugins:` list, for two reasons:
+
+- Plugins have to start before the environment is built, which is inside
+  `LoadModules`. A host that then drops the modules without starting and stopping
+  them would leave the programs running.
+- The programs would run with the rights of the host, which may receive its
+  configuration over a network.
+
+`Load` accepts the list, so a host that builds its own modules from the parsed
+`*Config` has to refuse it too.
+
 ### Distributing the `data_library/` files for embedding
 
 The `filegen` generator references files under `data_library/` for the `package:`-prefixed source syntax and bare-name library fallback. The canonical location is `generator/filegen/embeddedlibrary/data_library/`, and there is exactly one copy in the repo. Embedding hosts have two options for getting the files to the running process:

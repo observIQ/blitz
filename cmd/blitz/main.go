@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -28,7 +30,9 @@ import (
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/dispatch"
 	"github.com/observiq/blitz/internal/envshare"
+	"github.com/observiq/blitz/internal/envwire"
 	"github.com/observiq/blitz/internal/logging"
+	"github.com/observiq/blitz/internal/plugins"
 	"github.com/observiq/blitz/internal/runtime"
 	"github.com/observiq/blitz/internal/service"
 	"github.com/observiq/blitz/internal/telemetry/logs"
@@ -46,6 +50,7 @@ import (
 	syslogout "github.com/observiq/blitz/output/syslog"
 	"github.com/observiq/blitz/output/tcp"
 	"github.com/observiq/blitz/output/udp"
+	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -228,6 +233,23 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 			zap.String("endpoint", cfg.Telemetry.Traces.OTLPEndpoint))
 	}
 
+	// Plugins start before there is an environment, because one can contribute to
+	// it. They stop last, because outputs can still have records for them.
+	loaded, err := plugins.Launch(ctx, cfg.Plugins, plugins.Options{
+		Logger: logger, MeterProvider: tel.MeterProvider, SharedSeed: pluginSeed(cfg),
+	})
+	if err != nil {
+		return pluginError(ctx, logger, nil, err)
+	}
+	stopPlugins := sync.OnceFunc(func() {
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer stopCancel()
+		if stopErr := loaded.Stop(stopCtx); stopErr != nil {
+			logger.Warn("plugins did not stop in order", zap.Error(stopErr))
+		}
+	})
+	defer stopPlugins()
+
 	// Build outputs; fan out to all when more than one is configured.
 	outputInstance, outSignals, err := buildOutputs(logger, cfg.EffectiveOutputs(), tel)
 	if err != nil {
@@ -390,6 +412,10 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		return err
 	}
 
+	if err := runPlugins(ctx, loaded, env); err != nil {
+		return pluginError(ctx, logger, node, err)
+	}
+
 	if err := svc.Start(); err != nil {
 		logger.Error("Failed to start service", zap.Error(err))
 		return err
@@ -405,9 +431,11 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 
 	lost := waitForFinish(ctx, logger, clockwork.NewRealClock(), tracker, &sources, cfg.OnFinish, nil)
 
-	if err := svc.Stop(); err != nil {
-		logger.Error("Failed to stop service", zap.Error(err))
-		return errors.Join(lost, err)
+	stopErr := svc.Stop()
+	stopPlugins()
+	if stopErr != nil {
+		logger.Error("Failed to stop service", zap.Error(stopErr))
+		return errors.Join(lost, stopErr)
 	}
 
 	if tracker != nil {
@@ -438,6 +466,42 @@ func stopCoordination(logger *zap.Logger, node *coordination.Node) {
 	if err := node.Stop(ctx); err != nil {
 		logger.Warn("failed to leave the simulation cleanly", zap.Error(err))
 	}
+}
+
+// pluginSeed returns the seed that plugins derive their own from. It is the one of
+// the environment, unless another instance builds that.
+func pluginSeed(cfg *config.Config) int64 {
+	if c := cfg.Coordination; !c.Enabled() || c.Instance == c.EnvironmentProvider {
+		return cfg.Environment.SeedConfig.ResolveShared()
+	}
+	seeds := cfg.Environment.SeedConfig // A copy, since setting one there would look like a mistake.
+	return seeds.ResolveShared()
+}
+
+// runPlugins gives the plugins the finished environment and starts them.
+func runPlugins(ctx context.Context, loaded *plugins.Set, env *datagen.Environment) error {
+	if len(loaded.Plugins()) == 0 {
+		return nil
+	}
+	snapshot, err := envwire.ToProto(env)
+	if err != nil {
+		return err // Safety net: the wire carries every environment that Build returns.
+	}
+	return loaded.Run(ctx, &pluginv1.EnvironmentContext{Environment: snapshot, Revision: 1})
+}
+
+// pluginError reports why plugins did not start. A request to stop in the
+// meantime is no failure, or systemd would count one. A node that ended by itself
+// is one, although it cancels ctx too. Node is nil without coordination.
+func pluginError(ctx context.Context, logger *zap.Logger, node *coordination.Node, err error) error {
+	if node != nil && node.Err() != nil {
+		err = errors.Join(node.Err(), err)
+	} else if ctx.Err() != nil {
+		logger.Info("blitz was stopped while plugins were starting")
+		return nil
+	}
+	logger.Error("Failed to start plugins", zap.Error(err))
+	return fmt.Errorf("start plugins: %w", err)
 }
 
 func createGenerator(logger *zap.Logger, genCfg config.Generator, ordinal int, out output.Output, env *datagen.Environment, conds *dispatch.Conditions, tel embed.TelemetrySettings) (embed.ProducerModule, error) {
@@ -815,10 +879,15 @@ func loadConfig(v *viper.Viper, path string) (*config.Config, error) {
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
 
-	// Read configuration file if provided
+	// Read configuration file if provided. It is read once for both decoders, so
+	// that they cannot see different versions of it.
+	var raw []byte
 	if path != "" {
-		v.SetConfigFile(path)
-		if err := v.ReadInConfig(); err != nil {
+		var err error
+		if raw, err = os.ReadFile(path); err == nil { // #nosec G304 -- the user names the file
+			err = v.ReadConfig(bytes.NewReader(raw))
+		}
+		if err != nil {
 			return nil, fmt.Errorf("failed to read config file %s: %w", path, err)
 		}
 	}
@@ -840,6 +909,9 @@ func loadConfig(v *viper.Viper, path string) (*config.Config, error) {
 
 	if err := config.ApplyListDefaults(v, cfg); err != nil {
 		return nil, fmt.Errorf("failed to apply list defaults: %w", err)
+	}
+	if err := config.ApplyPlugins(v, raw, cfg); err != nil {
+		return nil, err
 	}
 	cfg.ResolveExpandedSeeds()
 	return cfg, nil

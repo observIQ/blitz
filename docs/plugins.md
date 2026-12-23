@@ -1,0 +1,138 @@
+# Running Plugins
+
+A plugin is a separate program that adds to Blitz. This page is for people who run
+plugins. [plugin-interface.md](plugin-interface.md) is for people who write them.
+
+Blitz runs a plugin when the `plugins:` list of its configuration file names it, and
+only then. A program that merely lies in a plugin directory is never started.
+
+```yaml
+plugins:
+  - name: door-badges
+    config:
+      doors: [lobby, pharmacy]
+```
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `name` | required | The name the plugin gives itself: lowercase letters, digits and hyphens. Each name can be there once. |
+| `path` | | Absolute path of the program. Without it, Blitz looks for a file called `name`, see [Where Blitz looks](#where-blitz-looks). |
+| `args` | | List of arguments for the program. Other users of the machine can see them, so keep credentials in `config`. |
+| `seed` | derived | Seed for the plugin's random choices, see [Seeds](#seeds). |
+| `priority` | the plugin's own | Rank from -2147483648 to 2147483647 for everything the plugin wants to override in the simulated environment. The highest wins. |
+| `datagen` | | List of surfaces of the simulated environment, such as `naming.hostname`, that this plugin overrides whatever the priorities say. |
+| `config` | | The plugin's own settings. Blitz passes them on without looking inside. |
+
+A key that is not in this table is an error. Since plugins are a list, there are no
+flags or environment variables for them.
+
+Blitz starts the listed plugins, waits until they are ready, and then starts its
+generators. If a plugin cannot start, Blitz does not start either. A plugin that
+crashes later is [started again](plugin-interface.md#order-of-calls). When Blitz
+stops, it stops the plugins last.
+
+**What works so far:** Blitz starts and stops plugins, which is all that plugins with
+the Effector capability need. It does not yet exchange telemetry with plugins, or let
+them change the simulated environment. For a plugin that has such a capability, Blitz
+logs a warning that this part of it does nothing. `priority` and `datagen` have no
+effect until then.
+
+A Blitz that is [embedded](embed.md) in another program does not run plugins. It
+refuses a configuration that lists any.
+
+## Where Blitz looks
+
+For a plugin without `path`, Blitz looks in these directories and takes the first
+file with the right name:
+
+1. the directory in the environment variable `BLITZ_PLUGIN_DIR`, an absolute path
+2. `plugins` in the working directory
+3. `/usr/share/blitz/plugins`, or on Windows `plugins` next to `blitz.exe`
+
+On Windows the file is called `name.exe`. Only `.exe` files run there, also with
+`path`.
+
+The first file with the right name decides. If it cannot be used, because it is not
+executable for example, Blitz stops with an error and does not go on to the next
+directory. It also stops when `BLITZ_PLUGIN_DIR` names a directory that does not
+exist. The log says which file was loaded.
+
+## Security
+
+A plugin runs with all the rights of Blitz. Blitz does not check signatures or limit
+what a plugin does.
+
+- **Who can change the configuration file can run programs** as the user that Blitz
+  runs as. The same goes for who can change a plugin or its directory.
+- **`./plugins` depends on where Blitz is started.** It comes before the installed
+  plugins, so in a directory with a `plugins` folder, a program from there takes the
+  place of an installed one with the same name. Where that matters, use `path` or set
+  `BLITZ_PLUGIN_DIR`. The packaged systemd service runs in `/`.
+- **Programs that others could replace are refused** on Linux, macOS and FreeBSD.
+  Blitz stops if every user can write to the program or to a directory on its path,
+  or if another user has put it into a shared directory such as `/tmp`. For
+  `./plugins`, everything on the path has to belong to root or to the user that
+  Blitz runs as. This covers links too: Blitz checks each step and runs the file that
+  the link points to.
+- **Two things are not checked:** groups that can write, and access control lists.
+  On Windows, permissions are access control lists, so there Blitz checks none. Keep
+  plugins in a directory that only administrators can write to.
+- **Settings in `config` are not logged** by Blitz. A plugin gets them over a private
+  connection and not as arguments or environment variables. What the plugin itself
+  prints does go to Blitz's log.
+
+## Settings
+
+`config` can hold anything that JSON can. Keys keep their upper and lower case. A date
+arrives as text, the way it is written.
+
+Numbers reach a plugin as doubles, which hold every integer up to 2^53
+(9007199254740992). Blitz refuses a larger one, since the plugin would get another
+number. Write it as text instead:
+
+```yaml
+config:
+  AccountID: "9007199254740993"
+```
+
+Put a version in quotes too. Without them, `8.10` arrives as the number 8.1.
+
+## Seeds
+
+A plugin makes its random choices from a seed. Without `seed`, or with a negative one,
+Blitz derives it from the shared seed of the environment
+(`environment.seed_config.shared`) and the name of the plugin. So each plugin gets a
+different seed, one shared seed repeats the whole run, and adding or moving plugins
+does not change the others.
+
+If the shared seed is random, so are the seeds of the plugins. The log shows the seed
+of each plugin. Set `seed` to that number to repeat what it did.
+
+## With systemd
+
+The packaged service asks Blitz to stop, and Blitz then stops its plugins
+(`KillMode=mixed`). Keep that setting in a unit of your own. The default,
+`control-group`, ends the plugins at the same time as Blitz, before they can finish.
+
+The service also forbids programs to create code while they run
+(`MemoryDenyWriteExecute=true`). Plugins that depend on a just-in-time compiler, such
+as those for Node.js or Java, do not start that way. Go and Python plugins do. To
+allow it for such a plugin, run `systemctl edit blitz` and add:
+
+```ini
+[Service]
+MemoryDenyWriteExecute=false
+```
+
+`BLITZ_PLUGIN_DIR` can be set in `/etc/blitz/blitz.env`.
+
+## In a container
+
+The Blitz image contains no shell, no interpreter and no `/tmp`. A plugin has to be a
+program that runs without other files, and Blitz needs a temporary directory for the
+connection to it. For example:
+
+```bash
+docker run --tmpfs /tmp -v "$PWD/plugins:/usr/share/blitz/plugins:ro" \
+  -v "$PWD/config.yaml:/config.yaml:ro" ghcr.io/observiq/blitz:latest --config /config.yaml
+```
