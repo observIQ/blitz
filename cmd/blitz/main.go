@@ -336,6 +336,9 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	if producers != nil {
 		pluginSignals = producers.Signals()
 	}
+	if outputs.translators != nil {
+		pluginSignals = append(pluginSignals, outputs.translators.Signals()...)
+	}
 
 	// Configure generators
 	effectiveGens := cfg.EffectiveGenerators()

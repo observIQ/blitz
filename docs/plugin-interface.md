@@ -16,8 +16,8 @@ generated packages under `github.com/observiq/blitz/proto/blitz`. In this page,
 the *host* is Blitz.
 
 [plugins.md](plugins.md) describes how a user configures a plugin. Blitz loads
-plugins, drives their lifecycle, calls `Generate` for ticks and `Consume` for delivery,
-but does not translate or call `Contribute` yet.
+plugins, drives their lifecycle and calls `Generate` and `Consume`, but not `Contribute`
+yet.
 
 ## Capabilities
 
@@ -246,8 +246,10 @@ that takes it. Changing the message incompatibly takes a new name, such as
 
 - A Producer emits only the types it declared, and an Output receives only the
   types it declared. Blitz drops a record of an undeclared type and reports it.
-- A type that a Producer declares and nothing takes is not an error. Blitz names it
-  in the log at startup and drops its records.
+- If nothing takes a type that a Producer declares, [a Translator](#translating) can
+  help. Without one, Blitz names the type in the log at startup and drops its records.
+  It does not start if the plugin makes nothing else that is taken and has no other
+  capability.
 - One record is one item, so that Blitz can count records without decoding them.
 - A record goes to every output that takes its type. One that is malformed is
   dropped by the outputs that have to decode it, which are the built-in ones.
@@ -354,6 +356,44 @@ the declared pairs. Then it calls `Generate` with the same `translation` and rea
 the results to the end before it sends the next batch. A record may give no
 result or several. The results of a batch are all returned at that point: a
 Translator holds nothing back for a later batch.
+
+## Translating
+
+A Translator makes a type useful to outputs that do not know it.
+
+**A new type reaches OTLP as logs.** Declare a translation from your type to
+`type.googleapis.com/opentelemetry.proto.logs.v1.ResourceLogs`. A log record with
+attributes can carry nearly any structured data, and every output for logs can deliver
+it. Put a readable line into `body`, the fields into attributes, and the time into
+`time_unix_nano`.
+
+**When Blitz translates**
+
+- Only records of a type that no output takes are translated. If an output takes the
+  type itself, it gets the records as they are, and nobody gets a translation as well.
+  Otherwise, an output that takes both types would get each record twice.
+- The type that comes out has to be one that an output takes. Blitz does not use the
+  results of one translation for another. Each step can deliver a batch again after a
+  failure, so the duplicates would add up. If you need two steps, do both in one plugin.
+- This holds for the native signals of the built-in generators too.
+- If a plugin offers several usable translations of a type, Blitz takes logs, metrics,
+  traces or flows, in this order, or else the type that comes first by name. Between
+  plugins, the [priority](plugins.md#translating-telemetry) decides.
+
+**Rules for the results**
+
+- They are of type `to_type_url`. Blitz drops others, and reports them.
+- Results can come in any number of messages, each below the [size
+  limit](#message-size), and Blitz passes them on as they arrive.
+- All translations of a plugin take turns: no other batch comes between `Consume` and
+  its `Generate`.
+- If either call fails with `UNAVAILABLE`, or the plugin crashes, Blitz begins the batch
+  again with `Consume`, twice at most. Results that had arrived before are not
+  taken back, so they come twice.
+- In a run with a count, the record that went in counts, and not the results. It counts
+  once all that came out of it is delivered, or at once if that is nothing. Blitz does
+  not know which result belongs to which record. If one is not delivered, the whole
+  batch is made again.
 
 ## Start and Stop
 

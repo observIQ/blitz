@@ -77,7 +77,11 @@ endpoint exposes it as the `otel_scope_output` label.
 An output [plugin](plugins.md#telemetry-to-plugins) has the `output_type` `plugin`, and its
 name as `output`. Its `telemetry_type` is that of a native signal, or the name of the
 message for other types, such as `acme.medical.v1.Alarm`. A request with records of
-several types has `mixed`.
+several types has `mixed`. A plugin that
+[translates](plugins.md#translating-telemetry) has these metrics as well, for the records
+that go in. The `output_type` is `translator`, and `output` has its name and the message,
+such as `pumps-to-logs acme.medical.v1.InfusionPump`. What comes out of it is in the
+[routing metrics](#routing-metrics), with the plugin as the `producer`.
 
 All output metrics include a required `output_type` attribute with values such as `tcp`, `udp`, `file`, `otlp-grpc`, `hec`, or `stdout`.
 

@@ -247,7 +247,6 @@ func notUsedYet(desc *pluginv1.DescribeResponse) []string {
 		name     string
 		declared bool
 	}{
-		{"Translator", desc.GetTranslator() != nil},
 		{"DatagenProvider", desc.GetDatagenProvider() != nil},
 	} {
 		if c.declared {

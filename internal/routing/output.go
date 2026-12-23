@@ -41,9 +41,10 @@ const (
 	// firstRetry is the wait before a batch is sent again. It doubles each time.
 	firstRetry = time.Second
 
-	// outputType is the output_type of every plugin in the metrics. The scope
-	// attribute "output" has its name.
-	outputType = "plugin"
+	// outputType and translatorType are the output_type of plugins in the metrics. The
+	// scope attribute "output" has the name.
+	outputType     = "plugin"
+	translatorType = "translator"
 	// mixedTypes is the telemetry_type of a request with records of several types.
 	mixedTypes = "mixed"
 )
@@ -69,9 +70,10 @@ type OutputOptions struct {
 // Outputs hands records to plugins with the Output capability. Stop it after
 // everything that makes records and before the plugins.
 type Outputs struct {
-	outputs []*pluginOutput
-	router  *Router
-	logger  *zap.Logger
+	outputs     []*pluginOutput
+	translators []*pluginOutput // from Connect. They are stopped by Translators.
+	router      *Router
+	logger      *zap.Logger
 }
 
 // NewOutputs starts to wait for records. The plugins can be run later.
@@ -109,11 +111,20 @@ func newOutputs(outputs []*pluginOutput, mp metric.MeterProvider, logger *zap.Lo
 	return m, nil
 }
 
-// Consumers returns the plugins, for the records of others.
+// Connect puts the translators next to the plugins that deliver. Call it before
+// everything else that asks who takes what.
+func (m *Outputs) Connect(t *Translators, mp metric.MeterProvider) error {
+	m.translators = t.outputs
+	var err error
+	m.router, err = NewRouter(mp, m.Consumers()...)
+	return err
+}
+
+// Consumers returns the plugins that take records, for the records of others.
 func (m *Outputs) Consumers() []Consumer {
-	consumers := make([]Consumer, len(m.outputs))
-	for i, o := range m.outputs {
-		consumers[i] = o
+	var consumers []Consumer
+	for _, o := range slices.Concat(m.outputs, m.translators) {
+		consumers = append(consumers, o)
 	}
 	return consumers
 }
@@ -144,6 +155,9 @@ func (m *Outputs) CheckUse(signals []telemetry.Type, producers *Producers) error
 			}
 		}
 	}
+	for _, o := range m.translators {
+		made[o.pair.GetToTypeUrl()] = true
+	}
 	var errs []error
 	for _, o := range m.outputs {
 		if slices.ContainsFunc(o.types, func(typeURL string) bool { return made[typeURL] }) {
@@ -161,16 +175,18 @@ func (m *Outputs) CheckUse(signals []telemetry.Type, producers *Producers) error
 
 // Stop takes no more records and hands over the ones that wait, for half of the time
 // that ctx has, or ten seconds. Then it gives up on the rest.
-func (m *Outputs) Stop(ctx context.Context) error {
+func (m *Outputs) Stop(ctx context.Context) error { return stopAll(ctx, m.outputs) }
+
+func stopAll(ctx context.Context, outputs []*pluginOutput) error {
 	patience := stopTimeout
 	if deadline, ok := ctx.Deadline(); ok {
 		patience = time.Until(deadline) / 2
 	}
 	ctx, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
-	errs := make([]error, len(m.outputs))
+	errs := make([]error, len(outputs))
 	var wg sync.WaitGroup
-	for i, o := range m.outputs {
+	for i, o := range outputs {
 		wg.Go(func() { errs[i] = o.stop(ctx) })
 	}
 	wg.Wait()
@@ -183,12 +199,18 @@ type outputPlugin interface {
 	Status() pluginhost.Status
 	Done() <-chan struct{}
 	Consume(context.Context, *pluginv1.ConsumeRequest) (*pluginv1.ConsumeResponse, error)
+	Generate(context.Context, *pluginv1.GenerateRequest, func([]*pluginv1.Record) error) error
 }
 
 // pluginOutput is a Consumer that delivers to one plugin. A plugin takes one Consume
 // at a time, so it has one goroutine behind its queue.
+//
+// With a pair it translates instead: it hands each batch to the plugin, reads what the
+// plugin made of it, and routes that onward.
 type pluginOutput struct {
 	plugin  outputPlugin
+	kind    string // the output_type in the metrics
+	limit   int    // for the records of a request, in bytes
 	types   []string
 	alone   bool
 	only    bool // the plugin has no other capability
@@ -197,6 +219,10 @@ type pluginOutput struct {
 	logger  *zap.Logger // samples each message
 	metrics *output.Metrics
 	waiting atomic.Int64 // records in the queue
+
+	pair   *pluginv1.Translation // nil for an output
+	onward *Source
+	turn   chan struct{} // has one place, for the translations of one plugin
 
 	queue chan []*parcelRecord
 	ctx   context.Context // ends when there is no time left to deliver
@@ -220,15 +246,20 @@ type parcelRecord struct {
 }
 
 // call settles the hold on a count permit once every record of a call to Consume is
-// settled. Only run uses it.
+// settled. Those of a translator are settled by the outputs behind it, hence the lock.
 type call struct {
+	counted bool // the call came with a permit
+	sent    func(error)
+
+	mu   sync.Mutex
 	left int
 	err  error
-	sent func(error)
 }
 
 func (r *parcelRecord) settle(err error) {
 	c := r.call
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.err = cmp.Or(c.err, err)
 	if c.left--; c.left == 0 {
 		c.sent(c.err)
@@ -236,23 +267,26 @@ func (r *parcelRecord) settle(err error) {
 }
 
 func newPluginOutput(p outputPlugin, types []string, alone bool, tel embed.TelemetrySettings, logger *zap.Logger, clock clockwork.Clock) (*pluginOutput, error) {
-	metrics, err := output.NewMetrics(output.WithOutputPosition(tel.MeterProvider, p.Name()))
+	return (&pluginOutput{plugin: p, kind: outputType, limit: maxRequest, types: slices.Clone(types), alone: alone, clock: clock, tel: tel}).start(p.Name(), logger)
+}
+
+// start fills in the rest and begins to wait for records. The name is for metrics.
+func (o *pluginOutput) start(name string, logger *zap.Logger) (*pluginOutput, error) {
+	metrics, err := output.NewMetrics(output.WithOutputPosition(o.tel.MeterProvider, name))
 	if err != nil {
 		return nil, fmt.Errorf("build output metrics: %w", err)
 	}
-	o := &pluginOutput{
-		plugin: p, types: slices.Clone(types), alone: alone, clock: clock, tel: tel, metrics: metrics,
-		queue: make(chan []*parcelRecord, outputQueue), ended: make(chan struct{}),
-		logger: logger.With(zap.String("plugin", p.Name())).WithOptions(zap.WrapCore(func(core zapcore.Core) zapcore.Core {
-			return zapcore.NewSamplerWithOptions(core, time.Second, 1, 100) // As for a fan-out.
-		})),
-	}
+	o.metrics = metrics
+	o.queue, o.ended = make(chan []*parcelRecord, outputQueue), make(chan struct{})
+	o.logger = logger.With(zap.String("plugin", o.plugin.Name())).WithOptions(zap.WrapCore(func(core zapcore.Core) zapcore.Core {
+		return zapcore.NewSamplerWithOptions(core, time.Second, 1, 100) // As for a fan-out.
+	}))
 	if err := metrics.InitObservable(o); err != nil { // Safety net, as above.
 		return nil, fmt.Errorf("init observable metrics: %w", err)
 	}
 	o.ctx, o.abort = context.WithCancel(context.Background())
 	o.closing, o.close = context.WithCancel(context.Background())
-	metrics.BlitzOutputActiveWorkersGauge.Record(o.ctx, 1, outputType)
+	metrics.BlitzOutputActiveWorkersGauge.Record(o.ctx, 1, o.kind)
 	go o.run()
 	return o, nil
 }
@@ -279,14 +313,14 @@ func (o *pluginOutput) failure() error {
 // Consume queues records for the plugin. All of them share the permit in ctx.
 func (o *pluginOutput) Consume(ctx context.Context, records []*pluginv1.Record) []Failure {
 	var failures []Failure
-	shared := &call{}
+	shared := &call{counted: count.Counted(ctx)}
 	var accepted []*parcelRecord
 	var indexes []int
 	for i, rec := range records {
 		size := proto.Size(rec)
 		size += protowire.SizeTag(1) + protowire.SizeVarint(uint64(size)) // #nosec G115 -- never negative
-		if size > maxRequest {
-			failures = append(failures, Failure{i, fmt.Errorf("%w: it takes %d bytes, and the limit for a plugin is %d", ErrUnusable, size, maxRequest)})
+		if size > o.limit {
+			failures = append(failures, Failure{i, fmt.Errorf("%w: it takes %d bytes, and the limit for a plugin is %d", ErrUnusable, size, o.limit)})
 			continue
 		}
 		accepted, indexes = append(accepted, &parcelRecord{rec, size, shared}), append(indexes, i)
@@ -322,7 +356,7 @@ func (o *pluginOutput) enqueue(ctx context.Context, records []*parcelRecord) err
 		return err
 	}
 	for _, r := range records {
-		o.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, signalName(r.record))
+		o.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, o.kind, signalName(r.record))
 	}
 	return nil
 }
@@ -353,7 +387,7 @@ func (o *pluginOutput) push(ctx context.Context, records []*parcelRecord) error 
 
 func (o *pluginOutput) countLost(add func(context.Context, int64, string, string, string, ...metric.AddOption), records []*parcelRecord) {
 	for _, r := range records {
-		add(context.Background(), 1, outputType, signalName(r.record), o.plugin.Name())
+		add(context.Background(), 1, o.kind, signalName(r.record), o.plugin.Name())
 	}
 }
 
@@ -371,7 +405,7 @@ func (o *pluginOutput) run() {
 		}
 		var batch []*parcelRecord
 		size := 0
-		for len(next) > 0 && size+next[0].size <= maxRequest {
+		for len(next) > 0 && size+next[0].size <= o.limit {
 			size += next[0].size
 			batch, next = append(batch, next[0]), next[1:]
 			if len(next) == 0 {
@@ -388,7 +422,7 @@ func (o *pluginOutput) run() {
 
 // deliver sends a batch until the plugin has it, and settles its records.
 func (o *pluginOutput) deliver(batch []*parcelRecord, size int) {
-	req := &pluginv1.ConsumeRequest{Records: make([]*pluginv1.Record, len(batch))}
+	req := &pluginv1.ConsumeRequest{Records: make([]*pluginv1.Record, len(batch)), Translation: o.pair}
 	kind := signalName(batch[0].record)
 	for i, r := range batch {
 		req.Records[i] = r.record
@@ -397,13 +431,14 @@ func (o *pluginOutput) deliver(batch []*parcelRecord, size int) {
 		}
 	}
 	ctx, span := output.StartSendSpan(o.ctx, o.tel, "blitz.output.plugin.send")
-	resp, err := o.send(ctx, req, kind, size)
-	var rejected map[int]string
-	if err == nil {
-		if rejected, err = rejections(resp, len(batch)); err != nil {
-			o.metrics.BlitzOutputSendErrorsCounter.Add(ctx, 1, outputType, kind)
+	// Records that were translated are settled when the results are.
+	var translated []*parcelRecord
+	results := newResults(slices.ContainsFunc(batch, func(r *parcelRecord) bool { return o.pair != nil && r.call.counted }), func(err error) {
+		for _, r := range translated {
+			r.settle(err)
 		}
-	}
+	})
+	rejected, err := o.send(ctx, req, kind, size, results)
 	if err != nil {
 		span.RecordError(err)
 	}
@@ -414,16 +449,21 @@ func (o *pluginOutput) deliver(batch []*parcelRecord, size int) {
 		why := err
 		if reason, ok := rejected[i]; ok {
 			why = fmt.Errorf("plugin %q rejected the record: %s", o.plugin.Name(), reason)
-			o.logger.Warn("the output plugin rejected a record", zap.String("telemetry_type", signalName(r.record)), zap.String("reason", reason))
-			o.metrics.BlitzOutputSendErrorsCounter.Add(ctx, 1, outputType, signalName(r.record))
+			o.logger.Warn("the plugin rejected a record", zap.String("telemetry_type", signalName(r.record)), zap.String("reason", reason))
+			o.metrics.BlitzOutputSendErrorsCounter.Add(ctx, 1, o.kind, signalName(r.record))
 		}
-		if why != nil {
-			lost = append(lost, r)
+		if why == nil {
+			o.metrics.BlitzOutputEntryRateCounter.Add(ctx, 1, o.kind, signalName(r.record))
+			if o.pair != nil {
+				translated = append(translated, r)
+				continue
+			}
 		} else {
-			o.metrics.BlitzOutputEntryRateCounter.Add(ctx, 1, outputType, signalName(r.record))
+			lost = append(lost, r)
 		}
 		r.settle(why)
 	}
+	results.settle()
 	switch {
 	case len(lost) == 0:
 		return
@@ -431,7 +471,7 @@ func (o *pluginOutput) deliver(batch []*parcelRecord, size int) {
 		o.lost += len(lost) // Stop reports them all at once.
 		return
 	case err != nil:
-		o.logger.Warn("the output plugin did not deliver a batch", zap.Int("records", len(batch)), zap.Error(err))
+		o.logger.Warn("the plugin did not take a batch", zap.Int("records", len(batch)), zap.Error(err))
 	}
 	if !o.alone {
 		o.countLost(o.metrics.BlitzOutputFanoutWriteErrorsCounter.Add, lost)
@@ -439,32 +479,44 @@ func (o *pluginOutput) deliver(batch []*parcelRecord, size int) {
 }
 
 // send calls the plugin. It waits while the plugin restarts, and repeats the call
-// only after UNAVAILABLE, which is also what a crash in the middle of it gives.
-func (o *pluginOutput) send(ctx context.Context, req *pluginv1.ConsumeRequest, kind string, size int) (*pluginv1.ConsumeResponse, error) {
+// only after UNAVAILABLE, which is also what a crash in the middle of it gives. It
+// returns the reasons of rejected records by their position.
+func (o *pluginOutput) send(ctx context.Context, req *pluginv1.ConsumeRequest, kind string, size int, results *results) (map[int]string, error) {
 	wait := firstRetry
 	for try := 1; ; {
 		if err := o.awaitPlugin(ctx); err != nil {
 			return nil, err
 		}
 		began := o.clock.Now()
-		resp, err := o.plugin.Consume(ctx, req)
+		rejected, err := o.call(ctx, req, results)
 		if errors.Is(err, pluginhost.ErrNotRunning) {
 			o.pause(ctx, restartPoll) // The plugin did not see it, so it was no try.
 			continue
 		}
-		o.metrics.BlitzOutputRequestSizeHistogram.Record(ctx, int64(size), outputType, kind)
-		o.metrics.BlitzOutputRequestLatencyHistogram.Record(ctx, output.DurationMillis(o.clock.Since(began)), outputType, kind)
+		o.metrics.BlitzOutputRequestSizeHistogram.Record(ctx, int64(size), o.kind, kind)
+		o.metrics.BlitzOutputRequestLatencyHistogram.Record(ctx, output.DurationMillis(o.clock.Since(began)), o.kind, kind)
 		if err == nil {
-			return resp, nil
+			return rejected, nil
 		}
-		o.metrics.BlitzOutputSendErrorsCounter.Add(ctx, 1, outputType, kind)
+		o.metrics.BlitzOutputSendErrorsCounter.Add(ctx, 1, o.kind, kind)
 		if status.Code(err) != codes.Unavailable || try == maxTries || ctx.Err() != nil {
 			return nil, err
 		}
-		o.logger.Warn("the output plugin is not available, and gets the batch again", zap.Int("try", try), zap.Error(err))
+		o.logger.Warn("the plugin is not available, and gets the batch again", zap.Int("try", try), zap.Error(err))
 		o.pause(ctx, wait)
 		try, wait = try+1, 2*wait
 	}
+}
+
+func (o *pluginOutput) call(ctx context.Context, req *pluginv1.ConsumeRequest, results *results) (map[int]string, error) {
+	if o.pair != nil {
+		return o.translate(ctx, req, results)
+	}
+	resp, err := o.plugin.Consume(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return rejections(resp, len(req.GetRecords()))
 }
 
 // awaitPlugin returns when the plugin takes calls, or with an error when it never
@@ -521,11 +573,11 @@ func (o *pluginOutput) stop(ctx context.Context) error {
 	}
 	o.abort()
 	<-o.ended // Consume of a plugin returns when its context ends.
-	o.metrics.BlitzOutputActiveWorkersGauge.Record(context.Background(), 0, outputType)
+	o.metrics.BlitzOutputActiveWorkersGauge.Record(context.Background(), 0, o.kind)
 	if o.lost == 0 {
 		return nil
 	}
-	o.logger.Warn("the output plugin was too slow to stop in order, records abandoned", zap.Int("records", o.lost))
+	o.logger.Warn("the plugin was too slow to stop in order, records abandoned", zap.Int("records", o.lost))
 	return fmt.Errorf("plugin %q did not take the last %d records in time", o.plugin.Name(), o.lost)
 }
 
@@ -538,5 +590,9 @@ func signalName(rec *pluginv1.Record) string {
 			return string(signal.telemetry)
 		}
 	}
+	return messageName(typeURL)
+}
+
+func messageName(typeURL string) string {
 	return shorten(typeURL[strings.LastIndex(typeURL, "/")+1:])
 }

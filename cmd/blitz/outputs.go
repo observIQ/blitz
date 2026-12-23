@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -20,9 +21,10 @@ import (
 
 // runOutputs is everything that takes the telemetry of a run.
 type runOutputs struct {
-	builtIn output.Output    // nil if plugins are the only outputs
-	plugins *routing.Outputs // nil without output plugins
-	signals []dispatch.OutputSignals
+	builtIn     output.Output        // nil if plugins are the only outputs
+	plugins     *routing.Outputs     // nil without plugins that take anything
+	translators *routing.Translators // nil without translations
+	signals     []dispatch.OutputSignals
 }
 
 // newRunOutputs builds the configured outputs, and connects the plugins that are
@@ -44,29 +46,75 @@ func newRunOutputs(logger *zap.Logger, cfg *config.Config, loaded *plugins.Set, 
 			return nil, err
 		}
 	}
-	if len(takers) == 0 {
-		return o, nil
-	}
-	// Safety net: only a broken meter provider gets here.
 	stop := func(err error) (*runOutputs, error) {
 		return nil, errors.Join(err, o.Stop(context.Background()))
 	}
-	if _, queued := o.builtIn.(*output.MultiOutput); o.builtIn != nil && !queued {
+	if _, queued := o.builtIn.(*output.MultiOutput); o.builtIn != nil && len(takers) > 0 && !queued {
 		// Next to others, an output needs a queue, or it could slow them down.
 		single, err := output.NewMultiOutput(logger, tel, output.FanOutChild{Type: string(cfg.EffectiveOutputs()[0].Type), Output: o.builtIn})
-		if err != nil {
+		if err != nil { // Safety net: a broken meter provider.
 			return stop(err)
 		}
 		o.builtIn = single
 	}
-	var err error
-	if o.plugins, err = routing.NewOutputs(routing.OutputOptions{
-		Plugins: takers, Alone: o.builtIn == nil && len(takers) == 1, Telemetry: tel, Clock: runClock,
-	}); err != nil {
+	if len(takers) > 0 {
+		var err error
+		if o.plugins, err = routing.NewOutputs(routing.OutputOptions{
+			Plugins: takers, Alone: o.builtIn == nil && len(takers) == 1, Telemetry: tel, Clock: runClock,
+		}); err != nil { // Safety net, as above.
+			return stop(err)
+		}
+	}
+	if err := o.translate(cfg, loaded, tel); err != nil {
+		logger.Error("Telemetry of this run would go nowhere", zap.Error(err))
 		return stop(err)
+	}
+	if o.plugins == nil {
+		return o, nil
 	}
 	o.signals = append(o.signals, dispatch.OutputSignals{Name: "plugins", Signals: o.plugins.Signals(), Plugin: true})
 	return o, nil
+}
+
+// translate connects the plugins that translate what the outputs do not take. Without
+// one that is needed, o stays as it is.
+func (o *runOutputs) translate(cfg *config.Config, loaded *plugins.Set, tel embed.TelemetrySettings) error {
+	if len(loaded.Plugins()) == 0 {
+		return nil
+	}
+	opts := routing.TranslatorOptions{Native: o.native(tel), Outputs: o.plugins, Telemetry: tel, Clock: runClock}
+	for _, g := range cfg.EffectiveGenerators() {
+		opts.Makers = append(opts.Makers, routing.Maker{
+			Name: fmt.Sprintf("generator %q", g.Type), TypeURLs: routing.SignalURLs(dispatch.SignalsFor(g.Type)), Generator: true,
+		})
+	}
+	for _, p := range loaded.Plugins() {
+		desc := p.Description()
+		if declared := desc.GetProducer(); declared != nil {
+			opts.Makers = append(opts.Makers, routing.Maker{
+				Name: fmt.Sprintf("plugin %q", p.Name()), TypeURLs: declared.GetTypeUrls(),
+				Only: desc.GetOutput() == nil && desc.GetTranslator() == nil && desc.GetEffector() == nil && desc.GetDatagenProvider() == nil,
+			})
+		}
+		if desc.GetTranslator() != nil {
+			translator := routing.PluginTranslator{Plugin: p.Plugin}
+			if p.Config.Priority != nil {
+				translator.Priority = *p.Config.Priority
+			}
+			opts.Plugins = append(opts.Plugins, translator)
+		}
+	}
+	translators, err := routing.NewTranslators(opts)
+	if err != nil || translators.Len() == 0 {
+		return err
+	}
+	o.translators = translators
+	if o.plugins == nil {
+		if o.plugins, err = routing.NewOutputs(routing.OutputOptions{Telemetry: tel}); err != nil {
+			return err // Safety net, as above.
+		}
+	}
+	return o.plugins.Connect(translators, tel.MeterProvider)
 }
 
 // consumers returns where the generator of this name sends its telemetry.
@@ -95,9 +143,12 @@ func (o *runOutputs) SetLaunched(t time.Time) {
 	}
 }
 
-// Stop stops all of them at the same time.
+// Stop stops all of them at the same time, after the translators in front of them.
 func (o *runOutputs) Stop(ctx context.Context) error {
-	var builtInErr, pluginErr error
+	var translatorErr, builtInErr, pluginErr error
+	if o.translators != nil {
+		translatorErr = o.translators.Stop(ctx)
+	}
 	var wg sync.WaitGroup
 	if o.builtIn != nil {
 		wg.Go(func() { builtInErr = o.builtIn.Stop(ctx) })
@@ -106,7 +157,7 @@ func (o *runOutputs) Stop(ctx context.Context) error {
 		wg.Go(func() { pluginErr = o.plugins.Stop(ctx) })
 	}
 	wg.Wait()
-	return errors.Join(builtInErr, pluginErr)
+	return errors.Join(translatorErr, builtInErr, pluginErr)
 }
 
 // SupportedTelemetry returns the signals that at least one of them takes.

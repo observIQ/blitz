@@ -354,9 +354,13 @@ turned into records as well.
 - **Outputs**: The plugins that deliver records. Each is a `Consumer` with a queue
   of 100 batches and one goroutine behind it. `With` puts them next to the native
   consumers of a generator
+- **Translators**: The plugins that translate. `plan` picks one for each type that is
+  made and not taken, before anything runs. Each has the queue of an output, and
+  routes its results to the outputs. `count.NewPermit` ties the results to the permits
+  of the records they were made from
 - **The end of a count**: `count.Sources` in `generator/count` decides when nothing can
   reach the count of a run anymore. A generator is a source while its machine can come
-  back and no output plugin of its signal has failed for good. `Producers.JoinCount`
+  back and no plugin that takes or translates its signal has failed for good. `Producers.JoinCount`
   adds the plugins
 
 ## Data Flow

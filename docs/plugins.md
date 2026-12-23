@@ -32,11 +32,11 @@ generators. If a plugin cannot start, Blitz does not start either. A plugin that
 crashes later is [started again](plugin-interface.md#order-of-calls). When Blitz
 stops, it stops the plugins last.
 
-**What works so far:** plugins that make telemetry (the Producer capability), those that
-deliver it (Output), and those that run something of their own (Effector). Blitz does
-not yet have plugins translate telemetry, or let them change the simulated environment.
-For a plugin that has such a capability, Blitz logs a warning that this part of it does
-nothing. `priority` and `datagen` are checked, but change nothing until then.
+**What works so far:** plugins that make telemetry (the Producer capability), deliver it
+(Output), translate it (Translator), or run something of their own (Effector). Blitz does
+not yet let plugins change the simulated environment. For a plugin that wants to, it
+logs a warning that this part of it does nothing. `datagen`, and `priority` for that
+purpose, are checked, but change nothing until then.
 
 A plugin that only acts outside of Blitz, such as one that runs a server, needs no
 generator and no output. The `plugins:` list alone is a complete configuration. Blitz
@@ -62,8 +62,10 @@ output:
 - **Rate:** Blitz asks the plugin for telemetry once in each interval, and the plugin
   decides how much it answers with. There are no workers.
 - **Outputs** get what they can take. If a plugin also makes something that no output
-  takes, Blitz logs a warning at startup and drops it. An output that would get nothing
-  from any generator or plugin is an error, as it is without plugins.
+  takes, and no plugin [translates](#translating-telemetry), Blitz logs a warning at
+  startup and drops it. If that is all the plugin does, Blitz does not start. An output
+  that would get nothing from any generator or plugin is an error, as it is without
+  plugins.
 - **`generator.count`** covers the generators and the plugins together, see
   [Finite Generation](finite-generation.md#per-telemetry-type-semantics). If a run has a
   count and no output takes anything it makes, Blitz stops with an error, since the run
@@ -105,6 +107,39 @@ generator:
   records are lost and returns an error.
 - **A plugin that would get nothing**, because nothing makes a type that it takes, is an
   error at startup. If it has other capabilities, it is only a warning.
+
+## Translating telemetry
+
+A plugin can turn one type of telemetry into another, so that an output gets something
+that it can deliver. List it next to the others, and Blitz uses it where it is needed:
+
+```yaml
+plugins:
+  - name: infusion-pumps    # makes a type of its own
+  - name: pumps-to-logs     # turns it into logs
+output:
+  type: otlp-grpc
+```
+
+- **Only what no output takes is translated.** As soon as one output takes the type
+  itself, there is no translation, so nothing arrives twice. The log says at startup
+  what is translated by which plugin, who makes it, and who gets the result. It has a
+  warning for a plugin whose translations are not needed.
+- **Generators** can be translated too, such as logs for an output plugin that takes
+  only its own type.
+- **One step.** The result has to be a type that an output takes. Blitz does not put
+  several translations in a row.
+- **If two plugins can translate the same type**, the one with the higher `priority` in its
+  entry does. Without one, the priority is 0. If two share the highest, Blitz does not
+  start.
+- **If a type cannot reach any output**, although a listed plugin translates it, Blitz does
+  not start. The error has the type, who makes it, and the available translations.
+- **Slow and failing plugins:** a translator has a queue of 100 batches. When it is full,
+  whoever makes the records waits. Otherwise the rules for
+  [output plugins](#telemetry-to-plugins) hold: up to three tries, and a wait while the
+  plugin restarts. If the plugin fails for good, what it would translate is lost.
+- **When Blitz stops**, translators finish after the generators and before the outputs.
+  They have up to half of the 30 seconds, and the outputs up to half of the rest.
 
 ## Where Blitz looks
 
@@ -183,10 +218,13 @@ plugins:
 
 Any number of plugins can add to a surface without replacing what is there.
 
+The `priority` also decides between plugins that can
+[translate](#translating-telemetry) the same type.
+
 Blitz does not start either if a surface is listed under `datagen` of two plugins, or
 of a plugin that does not offer to override it, or if an entry has a `priority` and its
-plugin overrides nothing. The error lists all such problems at once, with the plugins
-and surfaces they are about.
+plugin neither overrides nor translates anything. The error lists all such problems at
+once, with the plugins and surfaces they are about.
 
 ## Settings
 

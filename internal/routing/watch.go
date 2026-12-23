@@ -32,8 +32,8 @@ func (o *Outputs) Stuck(signal telemetry.Type) error {
 }
 
 // JoinCount adds the plugins that can use up the count of the run to its sources, one
-// for each type that something takes. It ends when the plugin or an output of the type
-// fails for good.
+// for each type that something takes. It ends when the plugin fails for good, or one
+// that takes or translates the type does.
 func (m *Producers) JoinCount(sources *count.Sources) {
 	for _, p := range m.producers {
 		if p.tracker == nil {
@@ -61,11 +61,15 @@ func firstFailure(way []mortal) error {
 	return nil
 }
 
-// mortals adds the consumers that can fail for good to way.
+// mortals adds the consumers that can fail for good to way, and those behind a
+// translator.
 func (r *Router) mortals(consumers []int, way []mortal) []mortal {
 	for _, c := range consumers {
 		if m, ok := r.consumers[c].(mortal); ok {
 			way = append(way, m)
+		}
+		if o, ok := r.consumers[c].(*pluginOutput); ok && o.pair != nil {
+			way = o.onward.router.mortals(o.onward.routes[o.pair.GetToTypeUrl()], way)
 		}
 	}
 	return way

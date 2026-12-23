@@ -92,8 +92,8 @@ func resolve(candidates []candidate) ([]Surface, error) {
 			}
 			on(surface).assigned = append(on(surface).assigned, i)
 		}
-		if c.config.Priority != nil && len(offers) == 0 {
-			problems = append(problems, "it has a priority, but the plugin does not offer to override anything")
+		if c.config.Priority != nil && len(offers) == 0 && c.desc.GetTranslator() == nil {
+			problems = append(problems, "it has a priority, but the plugin neither offers to override anything nor translates")
 		}
 		for _, problem := range problems {
 			errs = append(errs, fmt.Errorf("plugins[%d] %q: %s", i, c.config.Name, problem))

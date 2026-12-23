@@ -2,6 +2,7 @@ package count
 
 import (
 	"context"
+	"errors"
 	"sync"
 )
 
@@ -22,6 +23,7 @@ type Tracker struct {
 	wakeCh    chan struct{} // made on a refusal; closed when a permit returns or on Reset
 	draining  bool          // Drain ran this cycle
 	drainedCh chan struct{} // made by Drain while permits are out
+	settled   func(error)   // from NewPermit, or nil. Read-only.
 }
 
 // Permit is one reserved delivery. The generator settles it once with Commit
@@ -83,6 +85,19 @@ func (t *Tracker) Acquire() (p Permit, wait <-chan struct{}, ok bool) {
 	return Permit{t: t, st: &permitState{cycle: t.cycle}}, t.resumeCh, true
 }
 
+var errNotDelivered = errors.New("a record was not delivered")
+
+// NewPermit returns a permit that belongs to no count. Once it is settled with all of
+// its holds, it calls done, with an error if any part failed. So the delivery of the
+// records that others were turned into can settle the permits of those. done must
+// not use the permit itself.
+func NewPermit(done func(error)) Permit {
+	t := NewTracker(1)
+	t.settled = done
+	p, _, _ := t.Acquire()
+	return p
+}
+
 // Commit settles the generator's part as handed off.
 func (p Permit) Commit() { p.settle(false) }
 
@@ -114,6 +129,13 @@ func (p Permit) finalize() {
 	st.delivered = !st.failed
 	if st.doneCh != nil {
 		close(st.doneCh)
+	}
+	if p.t.settled != nil {
+		var err error
+		if st.failed {
+			err = errNotDelivered
+		}
+		p.t.settled(err)
 	}
 	p.t.mu.Lock()
 	defer p.t.mu.Unlock()
