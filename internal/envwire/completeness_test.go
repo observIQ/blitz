@@ -96,6 +96,18 @@ func filledEnvironment(t *testing.T, bit int) *datagen.Environment {
 		env.StorageSystems[i].AdminUserRef = env.Users[i]
 		env.NetworkSystems[i].AdminUserRef = env.Users[i]
 	}
+	// Clocks have to form a hierarchy. Their other values stay as filled.
+	first, second := env.TimeServers[0], env.TimeServers[1]
+	first.Clock.Upstream, first.Clock.Stratum = "", 1
+	second.Clock.Upstream, second.Clock.Stratum = first.Hostname, 2
+	for i := range env.Systems {
+		for _, m := range []*datagen.MachineClock{
+			env.Systems[i].Clock, env.StorageSystems[i].Clock, env.NetworkSystems[i].Clock, env.ObjectStores[i].Clock,
+			env.BackupAppliances[i].Clock, env.HCINodes[i].Clock, env.Mainframes[i].Clock, env.EdgeGateways[i].Clock,
+		} {
+			m.Upstream, m.Stratum = second.Hostname, 3
+		}
+	}
 	return env
 }
 
@@ -126,7 +138,7 @@ func fill(t *testing.T, v reflect.Value, n *int, bit int) {
 		fill(t, v.Index(1), n, bit)
 	case reflect.String:
 		v.SetString(fmt.Sprintf("value-%d", *n))
-	case reflect.Int:
+	case reflect.Int, reflect.Int64:
 		v.SetInt(int64(*n))
 	case reflect.Float64:
 		v.SetFloat(float64(*n) + 0.5)
@@ -199,7 +211,7 @@ func (c *comparison) value(field string, v reflect.Value, w protoreflect.Value) 
 		c.message(v, w.Message())
 	case reflect.String:
 		assert.Equal(c.t, v.String(), w.String(), "%s on the wire", field)
-	case reflect.Int:
+	case reflect.Int, reflect.Int64:
 		assert.Equal(c.t, v.Int(), w.Int(), "%s on the wire", field)
 	case reflect.Float64:
 		assert.Equal(c.t, v.Float(), w.Float(), "%s on the wire", field)

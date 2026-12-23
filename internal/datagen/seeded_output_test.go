@@ -1,6 +1,7 @@
 package datagen
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -30,9 +31,10 @@ func TestEarlierIdentitiesKeepTheirSeededValues(t *testing.T) {
 			// Computed floats, which TestCapacitiesAreTheSameEverywhere covers.
 			s.Capacity = StorageCapacity{}
 		}
+		dropClocks(env) // newer than the hash
 		b, err := json.Marshal([]any{env.Domain, env.Networks, env.Users, env.Groups, env.Systems, env.StorageSystems, env.NetworkSystems})
 		require.NoError(t, err)
-		_, _ = h.Write(b)
+		_, _ = h.Write(bytes.ReplaceAll(b, []byte(`,"Clock":null`), nil))
 	}
 	assert.Equal(t, "4748688111fd4d942b53a61f8456a260a0565d0ee49f38d3e3daeddebab6e993", hex.EncodeToString(h.Sum(nil)))
 }
