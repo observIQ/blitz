@@ -118,6 +118,10 @@ func TestGenerateServicesForSystem_Expanded(t *testing.T) {
 	if !contains(xen, "xapi") {
 		t.Errorf("Xen dom0 services missing xapi: %+v", xen)
 	}
+	// XCP-ng has no other time service than chrony.
+	if !contains(xen, "chronyd") || contains(xen, "ntpd") {
+		t.Errorf("Xen dom0 services should have chronyd and no ntpd: %+v", xen)
+	}
 	for _, os := range []OSType{OSNutanixAHV, OSOpenStackKVM} {
 		svcs := GenerateServicesForSystem(rand.New(rand.NewSource(1)), os, RoleServer, "h") // #nosec G404
 		if !contains(svcs, "libvirtd") {

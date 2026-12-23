@@ -1,9 +1,16 @@
 package datagen
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"math/rand"
 	"reflect"
+	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGenerateStorageSystem_AllHPEModels(t *testing.T) {
@@ -127,4 +134,71 @@ func TestRandomStorageSystemIdentity_Deterministic(t *testing.T) {
 	if err := a.Validate(); err != nil {
 		t.Errorf("RandomStorageSystemIdentity produced invalid system: %v", err)
 	}
+}
+
+// arrays returns what some seeds build for a model.
+func arrays(t *testing.T, model string) []*StorageSystemIdentity {
+	t.Helper()
+	i := slices.IndexFunc(hpeStorageModels, func(s storageModelSpec) bool { return s.model == model })
+	require.GreaterOrEqual(t, i, 0, "no model %q", model)
+	var out []*StorageSystemIdentity
+	for seed := range int64(200) {
+		s := generateStorageSystem(rand.New(rand.NewSource(seed)), hpeStorageModels[i]) // #nosec G404 -- test
+		require.NoError(t, s.Validate())
+		out = append(out, s)
+	}
+	return out
+}
+
+// HPE publishes a range for an Alletra 6000, and each size there is for a StoreOnce.
+func TestCapacitiesAreThePublishedOnes(t *testing.T) {
+	for model, want := range map[string][2]float64{"Alletra 6010": {23, 92}, "Alletra 6030": {23, 184}} {
+		smallest, largest := want[1], want[0]
+		for _, s := range arrays(t, model) {
+			smallest, largest = min(smallest, s.Capacity.RawCapacityTB), max(largest, s.Capacity.RawCapacityTB)
+		}
+		assert.GreaterOrEqual(t, smallest, want[0], model)
+		assert.LessOrEqual(t, largest, want[1], model)
+		assert.Less(t, smallest, want[0]*1.2, "%s should use its whole range", model)
+		assert.Greater(t, largest, want[1]*0.95, "%s should use its whole range", model)
+	}
+	for model, want := range map[string]map[float64]float64{ // usable by raw
+		"StoreOnce 3660": {80: 56, 176: 128, 272: 200},
+		"StoreOnce 5260": {192: 144, 384: 288, 576: 432, 768: 576},
+	} {
+		got := map[float64]float64{}
+		for _, s := range arrays(t, model) {
+			got[s.Capacity.RawCapacityTB] = s.Capacity.UsableCapacityTB
+		}
+		assert.Equal(t, want, got, model)
+	}
+}
+
+// The two Alletra MP run systems of their own, not that of the Alletra 6000.
+func TestAlletraMPRunsItsOwnSystem(t *testing.T) {
+	for model, want := range map[string][]string{
+		"Alletra 6010":      {"Array OS 6.0.0.900", "Array OS 6.1.2.400", "Array OS 6.1.2.502"},
+		"Alletra MP B10000": {"ArcusOS 10.4.8", "ArcusOS 10.5.0", "ArcusOS 10.6.0"},
+		"Alletra MP X10000": {"X10000 OS 1.2.0.0"},
+	} {
+		var got []string
+		for _, s := range arrays(t, model) {
+			got = append(got, s.OS.String())
+			for _, c := range s.Controllers {
+				require.Equal(t, s.OS.Version, c.FirmwareVersion)
+			}
+		}
+		slices.Sort(got)
+		assert.Equal(t, want, slices.Compact(got), model)
+	}
+}
+
+// A seed gives the same capacities on every processor. This fails where the compiler
+// fuses a multiplication and an addition, such as on arm64.
+func TestCapacitiesAreTheSameEverywhere(t *testing.T) {
+	r, h := rand.New(rand.NewSource(1)), sha256.New()
+	for range 300 {
+		_, _ = fmt.Fprintf(h, "%x\n", RandomStorageSystemIdentity(r).Capacity)
+	}
+	require.Equal(t, "18c3f65492118fb9d1ac0869a232ebabe4ac9c37ae3f0fea02025efe62aa7a47", hex.EncodeToString(h.Sum(nil)))
 }
