@@ -110,6 +110,12 @@ func filledEnvironment(t *testing.T, bit int) *datagen.Environment {
 			m.Upstream, m.Stratum = second.Hostname, 3
 		}
 	}
+	// A cluster is of a type that Blitz knows.
+	for i, family := range []datagen.ApplianceOSFamily{datagen.FamilyAOS, datagen.FamilyVSAN} {
+		h := env.HCINodes[i]
+		h.OS.Vendor, h.OS.Family = []datagen.ApplianceVendor{datagen.VendorNutanix, datagen.VendorVMware}[i], family
+		h.Hypervisor.Type = datagen.OSESXi
+	}
 	// Every location has to be a slot of its own in a rack that exists, and racks
 	// have at most 100 units.
 	height := 0
@@ -169,6 +175,11 @@ func filledEnvironment(t *testing.T, bit int) *datagen.Environment {
 		for j := range env.AccessPolicies[i].Grants {
 			env.AccessPolicies[i].Grants[j].Account = env.ServiceAccounts[0].Name
 		}
+	}
+	for i, r := range env.Relationships {
+		r.Type, r.Effect, r.Needed = datagen.DependsOn, datagen.EffectDown, 1
+		r.From = datagen.Endpoint{MachineID: env.Machines()[i].ID, Software: env.Systems[i].Services[i].Name}
+		r.To = datagen.Endpoint{MachineID: env.Machines()[1-i].ID, Software: env.Systems[1-i].Applications[i].Name}
 	}
 	env.ServiceAccounts[0].Kind = datagen.ServiceAccountObjectStore
 	env.ServiceAccounts[0].ObjectStore = env.ObjectStores[1].Hostname
