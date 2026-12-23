@@ -20,14 +20,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nats-io/nats-server/v2/server"
-	"github.com/nats-io/nats.go"
 	"github.com/observiq/blitz/coordination"
 	"github.com/observiq/blitz/internal/envwire"
-	coordinationv1 "github.com/observiq/blitz/proto/blitz/coordination/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/proto"
 )
 
 // process is one running blitz.
@@ -360,23 +356,8 @@ func TestProcessThatLosesItsNameStops(t *testing.T) {
 	a := startBlitz(t, coordinatedConfig(t, srv.ClientURL(), "a", "30s", jsonTwice, out))
 	require.Eventually(t, func() bool { return len(hostsIn(t, out)) == 2 }, coordinationWait, 20*time.Millisecond)
 
-	takeName(t, srv, "a")
+	claimName(t, srv, "a")
 	a.requireFailure(t, `another instance is using the same instance name: "a"`)
-}
-
-// takeName tells an instance that an older process has its name.
-func takeName(t *testing.T, srv *server.Server, instance string) {
-	t.Helper()
-	nc, err := nats.Connect(srv.ClientURL(), nats.Token(coordinationToken))
-	require.NoError(t, err)
-	defer nc.Close()
-	b, err := proto.Marshal(&coordinationv1.Envelope{
-		ProtocolVersion: 1, Instance: instance, Incarnation: 1,
-		Body: &coordinationv1.Envelope_Claimed{Claimed: &coordinationv1.Claimed{}},
-	})
-	require.NoError(t, err)
-	require.NoError(t, nc.Publish("blitz.sim.direct."+instance, b))
-	require.NoError(t, nc.Flush())
 }
 
 // The error of a run has everything that went wrong, and why the node ended only once.
@@ -387,7 +368,7 @@ func TestTheReasonOfTheNodeIsNotLost(t *testing.T) {
 	require.NoError(t, withReason(node, nil))
 	require.Equal(t, other, withReason(node, other), "the node still runs")
 
-	takeName(t, srv, "observer")
+	claimName(t, srv, "observer")
 	require.Eventually(t, func() bool { return node.Err() != nil }, coordinationWait, 5*time.Millisecond)
 	require.ErrorIs(t, withReason(node, nil), coordination.ErrDuplicateInstance)
 	both := withReason(node, other)

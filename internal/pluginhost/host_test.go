@@ -954,6 +954,80 @@ func TestWaitingCallsWhenThePluginDies(t *testing.T) {
 	eventuallyIn(t, p, StateRestarting) // The calls can notice the end before the supervisor does.
 }
 
+// TestCallsOnAClosingConnection covers a call that the plugin has begun when the host
+// gives up on the process. gRPC reports the closing connection as CANCELED, which
+// would look as if the caller had given up. ErrNotRunning would be as wrong, since it
+// says that the plugin did not see the call.
+func TestCallsOnAClosingConnection(t *testing.T) {
+	for name, tc := range map[string]struct {
+		call func(*Plugin) error
+		want codes.Code
+	}{
+		"environment": {func(p *Plugin) error { return p.UpdateEnvironment(context.Background(), environment(2, 0)) }, codes.OK},
+		"consume":     {func(p *Plugin) error { _, err := p.Consume(context.Background(), batch("")); return err }, codes.Unavailable},
+		"generate":    {func(p *Plugin) error { _, err := generate(p, 0); return err }, codes.Unavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHost(t, func(o *Options) { o.Clock = clockwork.NewFakeClock() })
+			p := h.run(name + "=wait")
+			result := make(chan error, 1)
+			go func() { result <- tc.call(p) }()
+			h.eventuallyNoted("1 " + name + " waits")
+			process, err := p.running()
+			require.NoError(t, err)
+			p.withdraw(errors.New("it is sick"))
+			process.retire()
+			require.NoError(t, process.conn.Close())
+			err = <-result
+			assert.Equal(t, tc.want, status.Code(err))
+			assert.NotErrorIs(t, err, ErrNotRunning)
+			process.child.kill()
+			<-p.done
+		})
+	}
+}
+
+// TestCallCutShortByStop pins that nobody is told to try again when the connection
+// closes because the plugin was asked to stop.
+func TestCallCutShortByStop(t *testing.T) {
+	h := newTestHost(t, nil)
+	h.stopFails = true // Its connection is gone.
+	p := h.run("consume=wait")
+	result := make(chan error, 1)
+	go func() { _, err := p.Consume(context.Background(), batch("")); result <- err }()
+	h.eventuallyNoted("1 consume waits")
+	process, err := p.running()
+	require.NoError(t, err)
+	p.endLife()
+	process.retire()
+	require.NoError(t, process.conn.Close())
+	err = <-result
+	require.ErrorIs(t, err, ErrNotRunning)
+	assert.Equal(t, codes.FailedPrecondition, status.Code(err))
+	<-p.done
+}
+
+// TestContributeOnAClosingConnection pins that the user is told why the plugin died,
+// also when the host noticed the end of the process before gRPC did.
+func TestContributeOnAClosingConnection(t *testing.T) {
+	h := newTestHost(t, nil)
+	p := h.launch("contribute=wait")
+	result := make(chan error, 1)
+	go func() {
+		_, err := p.Contribute(context.Background(), &pluginv1.ContributeRequest{})
+		result <- err
+	}()
+	h.eventuallyNoted("1 contribute waits")
+	running := p.process
+	running.retire()
+	require.NoError(t, running.conn.Close())
+	self, err := os.FindProcess(p.Status().PID)
+	require.NoError(t, err)
+	require.NoError(t, self.Kill())
+	require.ErrorContains(t, <-result, "the plugin exited: ")
+	<-p.done
+}
+
 func TestEnvironmentChangeWhileStopping(t *testing.T) {
 	h := newTestHost(t, nil)
 	p := h.run("environment=hang")

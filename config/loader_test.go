@@ -915,3 +915,24 @@ environment:
 	_, err = config.LoadModules([]byte(base+"  os_mix: [{os: esxi}]\n"), config.EmbedOpts{LogConsumer: &mockConsumer{}})
 	require.ErrorContains(t, err, "environment.os_mix lists no system for a server that runs applications, which a generator needs")
 }
+
+const pluginYAML = "generator:\n  type: json\nplugins:\n  - name: acme\n    config: {SiteName: North}\n"
+
+func TestLoad_KeepsPlugins(t *testing.T) {
+	cfg, err := config.Load([]byte(pluginYAML), config.LoadOpts{})
+	require.NoError(t, err)
+	require.Len(t, cfg.Plugins, 1)
+	require.Equal(t, "North", cfg.Plugins[0].Settings.Struct().GetFields()["SiteName"].GetStringValue())
+
+	_, err = config.Load([]byte("plugins: acme\n"), config.LoadOpts{})
+	require.ErrorContains(t, err, "plugins must be a list")
+	_, err = config.Load([]byte("plugins: [{name: ../acme}]\n"), config.LoadOpts{})
+	require.ErrorContains(t, err, `name "../acme"`)
+}
+
+// TestLoadModules_RefusesPlugins pins that a host is told, rather than left
+// without the plugins its config lists.
+func TestLoadModules_RefusesPlugins(t *testing.T) {
+	_, err := config.LoadModules([]byte(pluginYAML), config.EmbedOpts{LogConsumer: &mockConsumer{}})
+	require.ErrorIs(t, err, config.ErrPluginsNotEmbeddable)
+}

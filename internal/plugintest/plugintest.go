@@ -1,0 +1,213 @@
+// Package plugintest turns a test binary into a plugin, so that tests can load a
+// real one. Call Main from TestMain, and Install to put a plugin into a directory.
+package plugintest
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	goplugin "github.com/hashicorp/go-plugin"
+	"github.com/observiq/blitz/internal/pluginhost/handshake"
+	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	marker = "blitz-test-plugin"
+	// StrayMark ends the name of the file that a plugin leaves next to itself when
+	// it runs without the arguments of Args.
+	StrayMark = ".ran"
+)
+
+// Plugin says how a test plugin behaves.
+type Plugin struct {
+	// Description is its answer to Describe.
+	Description *pluginv1.DescribeResponse
+	// Restarted, if set, is its answer in every process but the first. It needs a
+	// Journal.
+	Restarted *pluginv1.DescribeResponse
+	// Journal is a file to which it adds a line for each call.
+	Journal string
+	// Refuse maps a step ("describe", "initialize", "start", "stop") to the message
+	// of the error it answers with.
+	Refuse map[string]string
+	// Hang names a step at which it never answers.
+	Hang string
+	// Environment is a file to which it writes the environment that it gets.
+	Environment string
+}
+
+type wire struct {
+	Description json.RawMessage
+	Restarted   json.RawMessage
+	Journal     string
+	Refuse      map[string]string
+	Hang        string
+	Environment string
+}
+
+// Main runs the tests, or a plugin when Blitz has started the test binary as one.
+func Main(m *testing.M) {
+	if len(os.Args) == 3 && os.Args[1] == marker {
+		serve(os.Args[2])
+		return
+	}
+	if cookie := handshake.Config(); os.Getenv(cookie.MagicCookieKey) == cookie.MagicCookieValue {
+		self, err := os.Executable()
+		must(err)
+		must(os.WriteFile(self+StrayMark, nil, 0o600))
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
+
+// Args returns the arguments that make an installed test binary behave like p.
+func Args(t *testing.T, p Plugin) []string {
+	t.Helper()
+	description, err := protojson.Marshal(p.Description)
+	require.NoError(t, err)
+	restarted := description
+	if p.Restarted != nil {
+		restarted, err = protojson.Marshal(p.Restarted)
+		require.NoError(t, err)
+	}
+	arg, err := json.Marshal(wire{description, restarted, p.Journal, p.Refuse, p.Hang, p.Environment})
+	require.NoError(t, err)
+	return []string{marker, string(arg)}
+}
+
+// Install puts the test binary into dir as the plugin name, and returns its path.
+func Install(t *testing.T, dir, name string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	self, err := os.Executable()
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	path := filepath.Join(dir, name)
+	if os.Link(self, path) == nil {
+		return path
+	}
+	binary, err := os.ReadFile(self) // #nosec G304 -- the test binary itself
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, binary, 0o700)) // #nosec G306 G703 -- a program, in a directory of the test
+	return path
+}
+
+// Journal returns the lines that a plugin has written.
+func Journal(t *testing.T, path string) []string {
+	t.Helper()
+	data, err := os.ReadFile(path) // #nosec G304 -- a file of the test
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	require.NoError(t, err)
+	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+}
+
+func must(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "test plugin:", err)
+		os.Exit(9)
+	}
+}
+
+type server struct {
+	pluginv1.UnimplementedPluginServiceServer
+	goplugin.NetRPCUnsupportedPlugin
+
+	wire
+	description *pluginv1.DescribeResponse
+}
+
+func serve(arg string) {
+	s := &server{description: &pluginv1.DescribeResponse{}}
+	must(json.Unmarshal([]byte(arg), &s.wire))
+	description := s.Description
+	if _, err := os.Stat(s.Journal); err == nil {
+		description = s.Restarted
+	}
+	must(protojson.Unmarshal(description, s.description))
+	go func() {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
+	}()
+	goplugin.Serve(&goplugin.ServeConfig{
+		HandshakeConfig: handshake.Config(),
+		Plugins:         goplugin.PluginSet{"blitz": s},
+		GRPCServer: func(opts []grpc.ServerOption) *grpc.Server {
+			return grpc.NewServer(append(opts, grpc.MaxRecvMsgSize(handshake.MaxMessageSize))...)
+		},
+	})
+}
+
+func (s *server) GRPCServer(_ *goplugin.GRPCBroker, g *grpc.Server) error {
+	pluginv1.RegisterPluginServiceServer(g, s)
+	return nil
+}
+
+func (s *server) GRPCClient(context.Context, *goplugin.GRPCBroker, *grpc.ClientConn) (any, error) {
+	return nil, errors.New("not used")
+}
+
+// step writes a line to the journal and does what the test asked for.
+func (s *server) step(name, details string) error {
+	if s.Journal != "" {
+		f, err := os.OpenFile(s.Journal, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		must(err)
+		_, err = fmt.Fprintln(f, strings.TrimSpace(name+" "+details))
+		must(err)
+		must(f.Close())
+	}
+	if s.Hang == name {
+		select {}
+	}
+	if message, ok := s.Refuse[name]; ok {
+		return status.Error(codes.InvalidArgument, message)
+	}
+	return nil
+}
+
+func (s *server) Describe(context.Context, *pluginv1.DescribeRequest) (*pluginv1.DescribeResponse, error) {
+	return s.description, s.step("describe", "")
+}
+
+func (s *server) Initialize(_ context.Context, req *pluginv1.InitializeRequest) (*pluginv1.InitializeResponse, error) {
+	config := "none"
+	if req.GetConfig() != nil {
+		// Go's own encoder has a fixed format, unlike protojson.
+		plain, err := json.Marshal(req.GetConfig().AsMap())
+		must(err)
+		config = string(plain)
+	}
+	env := req.GetEnvironmentContext()
+	if s.Environment != "" {
+		data, err := proto.Marshal(env.GetEnvironment())
+		must(err)
+		must(os.WriteFile(s.Environment, data, 0o600))
+	}
+	return &pluginv1.InitializeResponse{}, s.step("initialize", fmt.Sprintf("seed=%d revision=%d systems=%d config=%s",
+		req.GetSeed(), env.GetRevision(), len(env.GetEnvironment().GetSystems()), config))
+}
+
+func (s *server) Start(context.Context, *pluginv1.StartRequest) (*pluginv1.StartResponse, error) {
+	return &pluginv1.StartResponse{}, s.step("start", "")
+}
+
+func (s *server) Stop(context.Context, *pluginv1.StopRequest) (*pluginv1.StopResponse, error) {
+	return &pluginv1.StopResponse{}, s.step("stop", "")
+}

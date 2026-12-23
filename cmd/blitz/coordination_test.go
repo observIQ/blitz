@@ -12,22 +12,17 @@ import (
 	"time"
 
 	"github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
 	"github.com/observiq/blitz/coordination"
 	"github.com/observiq/blitz/internal/envwire"
+	coordinationv1 "github.com/observiq/blitz/proto/blitz/coordination/v1"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 )
 
 // runMainEnv makes the test binary behave as blitz itself, so a test can start
 // real instances: each needs a process of its own.
 const runMainEnv = "TEST_RUN_BLITZ_MAIN"
-
-func TestMain(m *testing.M) {
-	if os.Getenv(runMainEnv) != "" {
-		main()
-		return
-	}
-	os.Exit(m.Run())
-}
 
 const (
 	coordinationToken = "do-not-log-this-token"
@@ -60,6 +55,22 @@ func startObserver(t *testing.T, srv *server.Server) *coordination.Node {
 	require.NoError(t, n.Start(context.Background()))
 	t.Cleanup(func() { require.NoError(t, n.Stop(context.Background())) })
 	return n
+}
+
+// claimName plays an earlier process with the name of a running instance, which then
+// has to give way.
+func claimName(t *testing.T, srv *server.Server, instance string) {
+	t.Helper()
+	nc, err := nats.Connect(srv.ClientURL(), nats.Token(coordinationToken))
+	require.NoError(t, err)
+	defer nc.Close()
+	b, err := proto.Marshal(&coordinationv1.Envelope{
+		ProtocolVersion: 1, Instance: instance, Incarnation: 1,
+		Body: &coordinationv1.Envelope_Claimed{Claimed: &coordinationv1.Claimed{}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, nc.Publish("blitz.sim.direct."+instance, b))
+	require.NoError(t, nc.Flush())
 }
 
 // coordinatedConfig writes the config file of one instance and returns its
