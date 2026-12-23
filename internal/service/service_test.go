@@ -48,7 +48,7 @@ func TestNew(t *testing.T) {
 	logger := zaptest.NewLogger(t)
 
 	t.Run("nil logger", func(t *testing.T) {
-		_, err := New(nil, []any{&stubLogGen{}}, &stubOutput{}, embed.NopTelemetry())
+		_, err := New(nil, []embed.ProducerModule{&stubLogGen{}}, &stubOutput{}, embed.NopTelemetry())
 		require.Error(t, err)
 	})
 
@@ -58,23 +58,23 @@ func TestNew(t *testing.T) {
 	})
 
 	t.Run("empty generators", func(t *testing.T) {
-		_, err := New(logger, []any{}, &stubOutput{}, embed.NopTelemetry())
+		_, err := New(logger, []embed.ProducerModule{}, &stubOutput{}, embed.NopTelemetry())
 		require.Error(t, err)
 	})
 
 	t.Run("nil output", func(t *testing.T) {
-		_, err := New(logger, []any{&stubLogGen{}}, nil, embed.NopTelemetry())
+		_, err := New(logger, []embed.ProducerModule{&stubLogGen{}}, nil, embed.NopTelemetry())
 		require.Error(t, err)
 	})
 
 	t.Run("valid single log generator", func(t *testing.T) {
-		svc, err := New(logger, []any{&stubLogGen{}}, &stubOutput{}, embed.NopTelemetry())
+		svc, err := New(logger, []embed.ProducerModule{&stubLogGen{}}, &stubOutput{}, embed.NopTelemetry())
 		require.NoError(t, err)
 		assert.NotNil(t, svc)
 	})
 
 	t.Run("valid multi generator", func(t *testing.T) {
-		gens := []any{&stubLogGen{}, &stubLogGen{}}
+		gens := []embed.ProducerModule{&stubLogGen{}, &stubLogGen{}}
 		svc, err := New(logger, gens, &stubOutput{}, embed.NopTelemetry())
 		require.NoError(t, err)
 		assert.NotNil(t, svc)
@@ -87,7 +87,7 @@ func TestStartStop(t *testing.T) {
 	logGen := &stubLogGen{}
 	logGen2 := &stubLogGen{}
 
-	svc, err := New(logger, []any{logGen, logGen2}, &stubOutput{}, embed.NopTelemetry())
+	svc, err := New(logger, []embed.ProducerModule{logGen, logGen2}, &stubOutput{}, embed.NopTelemetry())
 	require.NoError(t, err)
 
 	require.NoError(t, svc.Start())

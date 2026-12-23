@@ -814,7 +814,7 @@ func TestProcessesAgreeWithTheMachine(t *testing.T) {
 						require.Positive(t, sumOf(points, "system.memory.usage", state), state)
 					}
 					require.Equal(t, float64(size.memoryMB)*miB, sumOf(points, "system.memory.usage", ""), "the states add up to the machine's memory")
-					require.InDelta(t, used/float64(size.memoryMB*miB), sumOf(points, "system.memory.utilization", ""), 1e-9)
+					require.InDelta(t, used/(float64(size.memoryMB)*miB), sumOf(points, "system.memory.utilization", ""), 1e-9)
 
 					cpu := total(ps, reading.cpu)
 					busy := sumOf(points, "system.cpu.time", "user") + sumOf(points, "system.cpu.time", "system")

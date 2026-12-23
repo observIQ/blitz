@@ -33,7 +33,7 @@ func TestPaloAltoDescribesAnEnvironmentFirewall(t *testing.T) {
 			require.NotNil(t, want)
 
 			cons := &capturingLogConsumer{}
-			mod, err := ForEmbedAt(zap.NewNop(), cfg, 0, EmbedConsumers{LogConsumer: cons}, nil, env, embed.NopTelemetry())
+			mod, err := ForEmbedAt(zap.NewNop(), cfg, 0, EmbedConsumers{LogConsumer: cons}, nil, env, nil, embed.NopTelemetry())
 			require.NoError(t, err)
 			require.NoError(t, mod.Start(context.Background()))
 			require.Eventually(t, func() bool { return len(cons.snapshot()) > 0 }, 5*time.Second, 10*time.Millisecond)
@@ -172,7 +172,7 @@ func TestF5DescribesAnEnvironmentLoadBalancer(t *testing.T) {
 		c := cfg
 		c.F5.EnabledProducts = []string{product}
 		cons := &capturingLogConsumer{}
-		mod, err := ForEmbedAt(zap.NewNop(), c, 0, EmbedConsumers{LogConsumer: cons}, nil, env, embed.NopTelemetry())
+		mod, err := ForEmbedAt(zap.NewNop(), c, 0, EmbedConsumers{LogConsumer: cons}, nil, env, nil, embed.NopTelemetry())
 		require.NoError(t, err)
 		require.NoError(t, mod.Start(context.Background()))
 		require.Eventually(t, func() bool { return len(cons.snapshot()) > 0 }, 5*time.Second, 5*time.Millisecond)

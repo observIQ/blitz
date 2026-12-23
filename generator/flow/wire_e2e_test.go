@@ -7,23 +7,32 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jonboulle/clockwork"
 	nf "github.com/netsampler/goflow2/v2/decoders/netflow"
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/flow/netflow"
-	"github.com/observiq/blitz/flow/wire"
+	"github.com/observiq/blitz/generator"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
-// TestGeneratedFlowsPostDateExporterBoot runs generateFlow through the v9
-// encoder with the exporter boot the flow output uses, and checks every flow's
-// switched times sit after boot and before the packet's sysUptime.
+// TestGeneratedFlowsPostDateExporterBoot runs the generator's flows through
+// the v9 encoder of an exporter that booted a moment ago, and checks that their
+// switched times lie between its boot and the packet's sysUptime.
 func TestGeneratedFlowsPostDateExporterBoot(t *testing.T) {
 	now := time.Unix(1700000000, 0)
-	enc := netflow.NewV9Encoder(wire.Boot(now), 0)
+	booted := now.Add(-20 * time.Second) // less than the active timeout
+	g, err := New(zap.NewNop(), 1, time.Second, ScenarioDefault, 1, &captureConsumer{}, embed.NopTelemetry(), generator.WithLaunched(booted))
+	require.NoError(t, err)
+	g.clock, g.victim = clockwork.NewFakeClockAt(now), testVictim
+	enc := netflow.NewV9Encoder(booted, 0)
 	r := rand.New(rand.NewSource(3))
 	ts := nf.CreateTemplateSystem()
+	clamped := false
 	for i := 0; i < 200; i++ {
-		f := generateFlow(r, ScenarioDefault, now, testVictim)
+		f := g.next(r)
+		require.False(t, f.StartTime.Before(booted))
+		clamped = clamped || f.StartTime.Equal(booted)
 		pkt := enc.Encode(now, []embed.FlowRecord{f})[0]
 		var v9 nf.NFv9Packet
 		var ipfix nf.IPFIXPacket
@@ -44,11 +53,11 @@ func TestGeneratedFlowsPostDateExporterBoot(t *testing.T) {
 						last = binary.BigEndian.Uint32(b)
 					}
 				}
-				require.Positive(t, first, "FIRST_SWITCHED after boot")
 				require.LessOrEqual(t, first, last)
 				require.LessOrEqual(t, last, v9.SystemUptime)
-				require.GreaterOrEqual(t, first, v9.SystemUptime-uint32(activeTimeout.Milliseconds()), "start within the active timeout")
+				require.EqualValues(t, 20_000, v9.SystemUptime)
 			}
 		}
 	}
+	require.True(t, clamped, "some flows would have begun before the boot")
 }

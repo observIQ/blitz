@@ -9,11 +9,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/embed"
+	"github.com/observiq/blitz/generator"
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/counttest"
+	"github.com/observiq/blitz/internal/datagen"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest"
 )
 
@@ -362,4 +367,32 @@ func TestGenerator_RefusedWorkerStops(t *testing.T) {
 	gen.SetCountTracker(tracker)
 	require.NoError(t, gen.Start(context.Background()))
 	counttest.StopsWhileRefused(t, tracker, func() int { return len(writer.getWrites()) }, gen.Stop)
+}
+
+// TestNoSessionIsLongerThanTheServerRuns pins that the duration of a made-up session
+// is not more than the time since the server started.
+func TestNoSessionIsLongerThanTheServerRuns(t *testing.T) {
+	clock := clockwork.NewFakeClock()
+	on := datagen.Endpoint{MachineID: "system/db", Software: datagen.AppPostgreSQL}
+	restarted := clock.Now().Add(-61500 * time.Millisecond)
+	set := condition.NewSet(zap.NewNop(), clock, []condition.Effect{{Target: on, From: restarted.Add(-time.Minute), Until: restarted, Absent: true}})
+	for want, opts := range map[string][]generator.Option{
+		"0:05:23.123": {generator.WithLaunched(clock.Now().Add(-time.Hour)), generator.WithHook(set.Hook(datagen.Endpoint{MachineID: "system/other"}))},
+		"0:01:01.500": {generator.WithLaunched(clock.Now().Add(-time.Hour)), generator.WithHook(set.Hook(on))},
+		"0:00:02.000": {generator.WithLaunched(clock.Now().Add(-2 * time.Second)), generator.WithHook(set.Hook(datagen.Endpoint{MachineID: "system/other"}))},
+		"0:00:00.000": {generator.WithLaunched(clock.Now().Add(time.Second)), generator.WithHook(set.Hook(datagen.Endpoint{MachineID: "system/other"}))}, // a clock that is behind
+	} {
+		g, err := New(zap.NewNop(), 1, time.Second, newMockWriter(), embed.NopTelemetry(), opts...)
+		require.NoError(t, err)
+		found := false
+		for range 5000 {
+			d, err := g.generatePostgresLogData()
+			require.NoError(t, err)
+			if after, ok := strings.CutPrefix(d.message, "disconnection: session time: "); ok {
+				require.Equal(t, want, after)
+				found = true
+			}
+		}
+		require.True(t, found)
+	}
 }

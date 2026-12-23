@@ -59,7 +59,7 @@ func TestBuildShapesAndOnlyRealCodes(t *testing.T) {
 		}
 		require.True(t, matched, line)
 		if strings.Contains(line, " mcpd[") {
-			require.Contains(t, line, " mcpd["+strconv.Itoa(dev.PID("mcpd"))+"]:", "mcpd PID stable per device")
+			require.Contains(t, line, " mcpd["+strconv.Itoa((&catalog.Ctx{Device: dev}).PID("mcpd"))+"]:", "mcpd PID stable per device")
 		}
 	}
 	require.Equal(t, []bool{true, true, true}, hit)
@@ -89,4 +89,27 @@ func TestRestLoginsHaveNoClientHost(t *testing.T) {
 func TestRegistered(t *testing.T) {
 	_, ok := catalog.Get("audit")
 	require.True(t, ok)
+}
+
+// TestNobodyLoggedInBeforeTheBoot pins that a login is not older than the unit's
+// uptime, and that the boot takes no draw.
+func TestNobodyLoggedInBeforeTheBoot(t *testing.T) {
+	now := time.Date(2026, 9, 24, 15, 4, 5, 0, time.UTC)
+	dev := catalog.NewDevice(rand.New(rand.NewSource(2)))
+	login := regexp.MustCompile(`start="([^"]+)"`)
+	clamped := 0
+	for seed := int64(0); seed < 100; seed++ {
+		long := build(rand.New(rand.NewSource(seed)), &catalog.Ctx{Now: now, Hostname: "bigip1", Device: dev, Booted: now.Add(-24 * time.Hour)})
+		short := build(rand.New(rand.NewSource(seed)), &catalog.Ctx{Now: now, Hostname: "bigip1", Device: dev, Booted: now.Add(-time.Minute)})
+		require.Equal(t, login.ReplaceAllString(long, ""), login.ReplaceAllString(short, ""))
+		if m := login.FindStringSubmatch(short); m != nil {
+			at, err := time.Parse(time.ANSIC, m[1])
+			require.NoError(t, err)
+			require.False(t, at.Before(now.Add(-time.Minute)), m[1])
+			if at.Equal(now.Add(-time.Minute)) {
+				clamped++
+			}
+		}
+	}
+	require.NotZero(t, clamped)
 }

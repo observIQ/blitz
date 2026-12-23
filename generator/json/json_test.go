@@ -4,16 +4,22 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math/rand"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/embed"
+	"github.com/observiq/blitz/generator"
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/counttest"
+	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/generator/logtypes"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest"
 )
 
@@ -270,42 +276,27 @@ func TestJSONGenerator_LogMessageVariety(t *testing.T) {
 	err = generator.Start(context.Background())
 	require.NoError(t, err)
 
-	// Poll until many logs have been generated, then stop.
-	require.Eventually(t, func() bool {
-		return len(writer.getWrites()) > 10
-	}, 5*time.Second, 10*time.Millisecond)
+	// Some fields have only two values, so any fixed number of logs can have the same
+	// one in all of them. Poll until each field has varied.
+	assert.Eventually(t, func() bool {
+		levels, environments := map[string]bool{}, map[string]bool{}
+		locations, messages := map[string]bool{}, map[string]bool{}
+		for _, write := range writer.getWrites() {
+			var log jsonLog
+			if !assert.NoError(t, json.Unmarshal(write, &log)) {
+				return false
+			}
+			levels[log.Level], environments[log.Environment] = true, true
+			locations[log.Location], messages[log.Message] = true, true
+		}
+		return min(len(levels), len(environments), len(locations), len(messages)) > 1
+	}, 5*time.Second, 10*time.Millisecond, "Expected variety in levels, environments, locations and messages")
 
 	// Stop the generator
 	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 	defer cancel()
 	err = generator.Stop(ctx)
 	assert.NoError(t, err)
-
-	// Verify variety in generated logs
-	writes := writer.getWrites()
-	assert.Greater(t, len(writes), 10, "Expected many logs")
-
-	levels := make(map[string]int)
-	environments := make(map[string]int)
-	locations := make(map[string]int)
-	messages := make(map[string]int)
-
-	for _, write := range writes {
-		var log jsonLog
-		err := json.Unmarshal(write, &log)
-		require.NoError(t, err)
-
-		levels[log.Level]++
-		environments[log.Environment]++
-		locations[log.Location]++
-		messages[log.Message]++
-	}
-
-	// Verify we get variety in the random fields
-	assert.Greater(t, len(levels), 1, "Expected variety in log levels")
-	assert.Greater(t, len(environments), 1, "Expected variety in environments")
-	assert.Greater(t, len(locations), 1, "Expected variety in locations")
-	assert.Greater(t, len(messages), 1, "Expected variety in messages")
 }
 
 func TestJSONGenerator_LogMessageSize(t *testing.T) {
@@ -460,6 +451,44 @@ type discardWriter struct{}
 func (d *discardWriter) ConsumeLogs(_ context.Context, _ []embed.LogRecord) error {
 	// Discard the data - do nothing
 	return nil
+}
+
+// failing returns a generator on a machine where half of what it does fails, slowly.
+func failing(tb testing.TB) *JSONLogGenerator {
+	tb.Helper()
+	on := datagen.Endpoint{MachineID: "system/web-01"}
+	hook := condition.NewSet(zap.NewNop(), clockwork.NewRealClock(), []condition.Effect{{Target: on, ErrorShare: 0.5, Latency: 2}}).Hook(on)
+	g, err := New(zap.NewNop(), 1, time.Second, "", &discardWriter{}, embed.NopTelemetry(), generator.WithHook(hook))
+	require.NoError(tb, err)
+	return g
+}
+
+// What a machine's state adds to a record is not worth a source of random numbers for
+// each, which is 5 KB.
+func TestStateCostsNoMemory(t *testing.T) {
+	g := failing(t)
+	r := rand.New(rand.NewSource(1)) // #nosec G404
+	failed, d := 0, &logtypes.DefaultLogData{}
+	require.Zero(t, testing.AllocsPerRun(1000, func() {
+		d.LevelVal, d.DurationMsVal = "INFO", 10
+		g.applyState(d, r)
+		if d.LevelVal == "ERROR" {
+			failed++
+		}
+	}))
+	assert.InDelta(t, 500, failed, 100)
+	assert.Equal(t, 20, d.DurationMsVal)
+}
+
+func BenchmarkApplyState(b *testing.B) {
+	g := failing(b)
+	r := rand.New(rand.NewSource(1)) // #nosec G404
+	d := &logtypes.DefaultLogData{}
+	b.ReportAllocs()
+	for b.Loop() {
+		d.DurationMsVal = 10
+		g.applyState(d, r)
+	}
 }
 
 func BenchmarkGenerateDefaultLog(b *testing.B) {

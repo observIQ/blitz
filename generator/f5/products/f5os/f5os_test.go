@@ -58,7 +58,7 @@ func TestSessionsAreCoherent(t *testing.T) {
 		require.NotNil(t, m, line)
 		require.Equal(t, map[string]string{"85": "Notice", "86": "Info"}[m[1]], m[3])
 		require.Equal(t, map[string]string{"Notice": "2", "Info": "1"}[m[3]], m[4])
-		require.Equal(t, strconv.Itoa(dev.PID("audit-service")), m[2])
+		require.Equal(t, strconv.Itoa((&catalog.Ctx{Device: dev}).PID("audit-service")), m[2])
 		cmds[m[5]] = append(cmds[m[5]], m[6])
 	}
 	finished := 0

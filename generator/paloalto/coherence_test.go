@@ -137,12 +137,14 @@ func TestFieldValuesMatchTheirSpec(t *testing.T) {
 // number space", and Rule UUID "permanently identifies the rule".
 func TestDeviceCountersAndRules(t *testing.T) {
 	dev := fallbackDevice()
-	prev := map[string]int{}
+	prev := map[string]int64{}
 	uuids := map[string]string{}
 	for i := 0; i < 50; i++ {
 		for _, lt := range []string{"TRAFFIC", "THREAT", "SYSTEM"} {
 			f := buildLogFields(lt, dev)
-			seq := atoi(t, field(lt, f, "Sequence Number"))
+			// 64 bits, also where an int has 32.
+			seq, err := strconv.ParseInt(field(lt, f, "Sequence Number"), 10, 64)
+			require.NoError(t, err)
 			if p, ok := prev[lt]; ok {
 				require.Equal(t, p+1, seq, "%s sequence", lt)
 			}
@@ -504,4 +506,47 @@ func TestRecordTimesFollowTheCapture(t *testing.T) {
 		lags[gen.Sub(recv)] = true
 	}
 	require.Equal(t, map[time.Duration]bool{0: true, time.Second: true}, lags)
+}
+
+// TestNoSessionIsOlderThanTheDevice pins that no record names a time before the
+// firewall booted, and that a session is not longer than its uptime.
+func TestNoSessionIsOlderThanTheDevice(t *testing.T) {
+	orig := clock
+	t.Cleanup(func() { clock = orig })
+	booted := time.Date(2026, 9, 30, 16, 25, 12, 0, time.Local)
+	for _, up := range []time.Duration{0, 2 * time.Second, time.Minute} {
+		clock = func() time.Time { return booted.Add(up) }
+		dev := fallbackDevice()
+		dev.launched = booted
+		oldest := false
+		for logType := range logFieldNames {
+			for range 300 {
+				line := formatLogLine(logType, dev)
+				rec, err := csv.NewReader(strings.NewReader(line[strings.Index(line, " 1,")+1:])).Read()
+				require.NoError(t, err)
+				for i, name := range logFieldNames[logType] {
+					switch name {
+					case "Start Time":
+						at, err := time.ParseInLocation("2006/01/02 15:04:05", rec[i], time.Local)
+						require.NoError(t, err)
+						require.False(t, at.Before(booted), "%s: %s", logType, at)
+						oldest = oldest || at.Equal(booted)
+					case "Elapsed Time":
+						require.LessOrEqual(t, atoi(t, rec[i]), int(up.Seconds()), logType)
+					}
+				}
+			}
+		}
+		require.True(t, oldest)
+	}
+}
+
+// The clock can be behind the launch that another instance tells of.
+func TestADeviceIsNeverUpForLessThanNothing(t *testing.T) {
+	now := time.Date(2026, 9, 30, 16, 25, 12, 0, time.UTC)
+	c := &recordCtx{now: now, dev: fallbackDevice()}
+	c.dev.launched = now.Add(10 * time.Second)
+	require.Zero(t, c.uptime())
+	c.now = now.Add(15 * time.Second)
+	require.Equal(t, 5, c.uptime())
 }

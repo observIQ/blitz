@@ -8,7 +8,10 @@ import (
 
 	"github.com/observiq/blitz/config"
 	"github.com/observiq/blitz/embed"
+	"github.com/observiq/blitz/internal/condition"
 	internalconfig "github.com/observiq/blitz/internal/config"
+	"github.com/observiq/blitz/internal/datagen"
+	"github.com/observiq/blitz/internal/dispatch"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -566,4 +569,32 @@ func (c *pointsConsumer) ConsumeMetrics(_ context.Context, points []embed.Metric
 	default:
 	}
 	return nil
+}
+
+// TestLoadModules_FollowsConditions pins that an embedding host gets the same
+// hooks as the CLI.
+func TestLoadModules_FollowsConditions(t *testing.T) {
+	before := dispatch.EffectsOf
+	t.Cleanup(func() { dispatch.EffectsOf = before })
+	dispatch.EffectsOf = func(env *datagen.Environment) []condition.Effect {
+		var out []condition.Effect
+		for _, m := range env.Machines() {
+			out = append(out, condition.Effect{Target: datagen.Endpoint{MachineID: m.ID}, Attributes: map[string]string{"os.version": "patched"}})
+		}
+		return out
+	}
+	consumer := &recordingConsumer{}
+	modules, err := config.LoadModules([]byte("generator: {type: json, json: {workers: 1, rate: 1ms}}\noutput: {type: nop}\nmetrics: {port: 19000}\n"), config.EmbedOpts{Logger: zap.NewNop(), LogConsumer: consumer})
+	require.NoError(t, err)
+	require.Len(t, modules, 1)
+	require.NoError(t, modules[0].Start(context.Background()))
+	t.Cleanup(func() { require.NoError(t, modules[0].Stop(context.Background())) })
+	require.Eventually(t, func() bool {
+		consumer.mu.Lock()
+		defer consumer.mu.Unlock()
+		return len(consumer.recs) > 0
+	}, 5*time.Second, 5*time.Millisecond)
+	consumer.mu.Lock()
+	defer consumer.mu.Unlock()
+	require.Equal(t, "patched", consumer.recs[0].Metadata.Resource["os.version"])
 }

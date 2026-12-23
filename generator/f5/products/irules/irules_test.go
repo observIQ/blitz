@@ -23,7 +23,7 @@ func TestTCLErrorMatchesGolden(t *testing.T) {
 func TestBuildShapes(t *testing.T) {
 	dev := catalog.NewDevice(rand.New(rand.NewSource(7)))
 	c := &catalog.Ctx{Now: time.Date(2026, 9, 24, 15, 4, 5, 0, time.UTC), Hostname: "bigip1", Device: dev}
-	pid := strconv.Itoa(dev.PID("tmm"))
+	pid := strconv.Itoa((&catalog.Ctx{Device: dev}).PID("tmm"))
 	logRe := regexp.MustCompile(`^<134>Sep 24 15:04:05 bigip1 info tmm\d?\[` + pid + `\]: Rule /Common/\w+ <[A-Z_]+>: .+$`)
 	errRe := regexp.MustCompile(`^<131>Sep 24 15:04:05 bigip1 err tmm\d?\[` + pid + `\]: 01220001:3: TCL error: /Common/\w+ <[A-Z_]+> - ERR_NOT_SUPPORTED \(line \d+\)     invoked from within "[A-Z]+::\w+"$`)
 	errs := 0

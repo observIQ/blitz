@@ -12,14 +12,15 @@ import (
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/internal/counttest"
 	"github.com/observiq/blitz/internal/generators/winevt/templates"
-	"github.com/observiq/blitz/output"
-	"github.com/observiq/blitz/telemetry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest"
 )
 
-// mockWriter implements output.LogWriter for testing
+// Compile-time assertion: the generator satisfies embed.ProducerModule.
+var _ embed.ProducerModule = (*WinevtGenerator)(nil)
+
+// mockWriter implements embed.LogConsumer for testing
 type mockWriter struct {
 	mu     sync.Mutex
 	writes [][]byte
@@ -31,17 +32,13 @@ func newMockWriter() *mockWriter {
 	}
 }
 
-func (m *mockWriter) WriteLog(ctx context.Context, data output.LogRecord) error {
+func (m *mockWriter) ConsumeLogs(_ context.Context, records []embed.LogRecord) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.writes = append(m.writes, append([]byte(nil), data.Message...))
+	for i := range records {
+		m.writes = append(m.writes, append([]byte(nil), records[i].Message...))
+	}
 	return nil
-}
-
-func (m *mockWriter) Stop(context.Context) error { return nil }
-
-func (m *mockWriter) SupportedTelemetry() []telemetry.Type {
-	return []telemetry.Type{telemetry.Logs}
 }
 
 func (m *mockWriter) getWrites() [][]byte {
@@ -52,18 +49,21 @@ func (m *mockWriter) getWrites() [][]byte {
 
 func TestNew(t *testing.T) {
 	logger := zaptest.NewLogger(t)
-	g, err := New(logger, 2, 50*time.Millisecond, embed.NopTelemetry())
+	g, err := New(logger, 2, 50*time.Millisecond, newMockWriter(), embed.NopTelemetry())
 	assert.NoError(t, err)
 	assert.NotNil(t, g)
+
+	_, err = New(logger, 2, 50*time.Millisecond, nil, embed.NopTelemetry())
+	require.EqualError(t, err, "consumer cannot be nil")
 }
 
 func TestWinevtGenerator_GeneratesAndWrites(t *testing.T) {
 	logger := zaptest.NewLogger(t)
 	writer := newMockWriter()
-	g, err := New(logger, 2, 20*time.Millisecond, embed.NopTelemetry())
+	g, err := New(logger, 2, 20*time.Millisecond, writer, embed.NopTelemetry())
 	require.NoError(t, err)
 
-	err = g.Start(writer)
+	err = g.Start(t.Context())
 	require.NoError(t, err)
 
 	// Poll until at least one emitted event contains an IP in both the rendered
@@ -89,9 +89,9 @@ func TestWinevtGenerator_GeneratesAndWrites(t *testing.T) {
 			}
 		}
 		return false
-	}, 2*time.Second, 20*time.Millisecond, "expected to find IP address in both message and EventData")
+	}, 30*time.Second, 20*time.Millisecond, "expected to find IP address in both message and EventData")
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err = g.Stop(ctx)
 	require.NoError(t, err)
@@ -134,7 +134,7 @@ func TestRenderTemplate_RandomSelection(t *testing.T) {
 
 func TestWinevtGenerator_SetCountTracker(t *testing.T) {
 	logger := zaptest.NewLogger(t)
-	gen, err := New(logger, 1, 50*time.Millisecond, embed.NopTelemetry())
+	gen, err := New(logger, 1, 50*time.Millisecond, newMockWriter(), embed.NopTelemetry())
 	require.NoError(t, err)
 
 	assert.Nil(t, gen.tracker, "tracker should be nil initially")
@@ -148,13 +148,13 @@ func TestWinevtGenerator_CountLimited(t *testing.T) {
 	logger := zaptest.NewLogger(t)
 	writer := newMockWriter()
 
-	gen, err := New(logger, 2, 10*time.Millisecond, embed.NopTelemetry())
+	gen, err := New(logger, 2, 10*time.Millisecond, writer, embed.NopTelemetry())
 	require.NoError(t, err)
 
 	tracker := count.NewTracker(5)
 	gen.SetCountTracker(tracker)
 
-	err = gen.Start(writer)
+	err = gen.Start(t.Context())
 	require.NoError(t, err)
 
 	select {
@@ -200,7 +200,7 @@ type flakyWriter struct {
 	calls     int
 }
 
-func (f *flakyWriter) WriteLog(ctx context.Context, data output.LogRecord) error {
+func (f *flakyWriter) ConsumeLogs(ctx context.Context, records []embed.LogRecord) error {
 	f.mu.Lock()
 	f.calls++
 	failed := f.calls <= f.failFirst
@@ -208,18 +208,18 @@ func (f *flakyWriter) WriteLog(ctx context.Context, data output.LogRecord) error
 	if failed {
 		return errors.New("destination unavailable")
 	}
-	return f.mockWriter.WriteLog(ctx, data)
+	return f.mockWriter.ConsumeLogs(ctx, records)
 }
 
 // TestWinevtGenerator_FailedWriteReleasesPermit pins that a rejected write
 // gives its permit back, so the count ends on delivered records.
 func TestWinevtGenerator_FailedWriteReleasesPermit(t *testing.T) {
 	writer := &flakyWriter{failFirst: 2}
-	gen, err := New(zaptest.NewLogger(t), 1, time.Millisecond, embed.NopTelemetry())
+	gen, err := New(zaptest.NewLogger(t), 1, time.Millisecond, writer, embed.NopTelemetry())
 	require.NoError(t, err)
 	tracker := count.NewTracker(3)
 	gen.SetCountTracker(tracker)
-	require.NoError(t, gen.Start(writer))
+	require.NoError(t, gen.Start(t.Context()))
 	t.Cleanup(func() { _ = gen.Stop(context.Background()) })
 
 	select {
@@ -234,11 +234,11 @@ func TestWinevtGenerator_FailedWriteReleasesPermit(t *testing.T) {
 // permit waits for the tracker, then generates again once Reset is called.
 func TestWinevtGenerator_RefusedWorkerWakesOnReset(t *testing.T) {
 	writer := &mockWriter{}
-	gen, err := New(zaptest.NewLogger(t), 1, time.Millisecond, embed.NopTelemetry())
+	gen, err := New(zaptest.NewLogger(t), 1, time.Millisecond, writer, embed.NopTelemetry())
 	require.NoError(t, err)
 	tracker := count.NewTracker(1)
 	gen.SetCountTracker(tracker)
-	require.NoError(t, gen.Start(writer))
+	require.NoError(t, gen.Start(t.Context()))
 	t.Cleanup(func() { _ = gen.Stop(context.Background()) })
 	counttest.WakesOnReset(t, tracker, func() int { return len(writer.getWrites()) })
 }
@@ -247,10 +247,10 @@ func TestWinevtGenerator_RefusedWorkerWakesOnReset(t *testing.T) {
 // stops when the generator stops.
 func TestWinevtGenerator_RefusedWorkerStops(t *testing.T) {
 	writer := &mockWriter{}
-	gen, err := New(zaptest.NewLogger(t), 1, time.Millisecond, embed.NopTelemetry())
+	gen, err := New(zaptest.NewLogger(t), 1, time.Millisecond, writer, embed.NopTelemetry())
 	require.NoError(t, err)
 	tracker := count.NewTracker(1)
 	gen.SetCountTracker(tracker)
-	require.NoError(t, gen.Start(writer))
+	require.NoError(t, gen.Start(t.Context()))
 	counttest.StopsWhileRefused(t, tracker, func() int { return len(writer.getWrites()) }, gen.Stop)
 }

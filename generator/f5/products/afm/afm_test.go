@@ -41,7 +41,7 @@ func TestBuildIsCoherent(t *testing.T) {
 	actions := map[string]bool{}
 	for seed := int64(0); seed < 300; seed++ {
 		line := build(rand.New(rand.NewSource(seed)), c)
-		prefix := "<134>Sep 24 15:04:05 bigip1 tmm[" + strconv.Itoa(dev.PID("tmm")) + "]: "
+		prefix := "<134>Sep 24 15:04:05 bigip1 tmm[" + strconv.Itoa((&catalog.Ctx{Device: dev}).PID("tmm")) + "]: "
 		require.True(t, strings.HasPrefix(line, prefix), line)
 		rec, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(line, prefix))).Read()
 		require.NoError(t, err)

@@ -1,0 +1,264 @@
+package dispatch
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jonboulle/clockwork"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+
+	"github.com/observiq/blitz/embed"
+	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/condition"
+	"github.com/observiq/blitz/internal/config"
+	"github.com/observiq/blitz/internal/datagen"
+)
+
+// degraded runs g until it has sent n records under e, which holds for its
+// machine from the start.
+func degraded(t *testing.T, g config.Generator, n int64, e condition.Effect) *sink {
+	t.Helper()
+	tracker := count.NewTracker(n)
+	out := running(t, g, clockwork.NewRealClock(), tracker, func(on datagen.Endpoint) []condition.Effect {
+		e.Target = on
+		return []condition.Effect{e}
+	})
+	select {
+	case <-tracker.Done():
+	case <-time.After(20 * time.Second):
+		t.Fatalf("only %d of %d records", tracker.Emitted(), n)
+	}
+	return out
+}
+
+// Every record of a generator that has failures of its own is one when all fail.
+func TestADegradedMachineLogsErrors(t *testing.T) {
+	for _, name := range []string{"json", "nginx", "apache-common", "apache-combined", "apache-error", "postgres", "kubernetes"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			out := degraded(t, hookedGenerators(t)[name], 60, condition.Effect{ErrorShare: 1})
+			for _, r := range out.logs {
+				switch name {
+				case "json":
+					require.Contains(t, r.Message, `"level":"ERROR"`)
+				case "nginx", "apache-common", "apache-combined":
+					require.Regexp(t, `" 50[0234] `, r.Message)
+					require.Equal(t, "ERROR", r.Metadata.Severity)
+				case "apache-error":
+					require.Contains(t, r.Message, "[error]")
+				case "postgres":
+					require.Regexp(t, `ERROR|FATAL`, r.Message)
+				case "kubernetes":
+					require.Regexp(t, `"level":"error"|\[error\]`, r.Message)
+				}
+			}
+		})
+	}
+}
+
+func TestADegradedMachineLogsErrorsInPIILogs(t *testing.T) {
+	g := hookedGenerators(t)["json"]
+	g.JSON.Type = "pii"
+	for _, r := range degraded(t, g, 20, condition.Effect{ErrorShare: 1}).logs {
+		require.Contains(t, r.Message, `"level":"ERROR"`)
+	}
+}
+
+// A version that changes shows in the log text too, where it has a version.
+func TestAnUpgradedProgramLogsItsVersion(t *testing.T) {
+	out := degraded(t, hookedGenerators(t)["json"], 20, condition.Effect{Latency: 100, Attributes: map[string]string{"service.version": "9.9.9"}})
+	slow := 0
+	for _, r := range out.logs {
+		var rec struct {
+			Version  string `json:"version"`
+			Duration int    `json:"duration_ms"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(r.Message), &rec))
+		require.Equal(t, "9.9.9", rec.Version)
+		require.Zero(t, rec.Duration%100, "every duration is 100 times as long")
+		if rec.Duration > 10000 {
+			slow++
+		}
+	}
+	require.Positive(t, slow)
+}
+
+func TestADegradedHostIsUnderLoad(t *testing.T) {
+	g := hookedGenerators(t)["hostmetrics"]
+	g.HostMetrics.Scrapers = []string{"load", "cpu"}
+	out := degraded(t, g, 100, condition.Effect{Latency: 1000})
+	seen := map[string]bool{}
+	for _, p := range out.points {
+		switch p.Name {
+		case "system.cpu.load_average.1m":
+			require.Greater(t, *p.DoubleValue, 8.0)
+		case "system.cpu.utilization":
+			require.LessOrEqual(t, *p.DoubleValue, 1.0)
+		default:
+			continue
+		}
+		seen[p.Name] = true
+	}
+	require.Len(t, seen, 2)
+}
+
+// tracesWithDatabase runs a traces generator while e holds for every database that
+// its program uses, until the returned function stops it. change puts another effect
+// in the place of e.
+func tracesWithDatabase(t *testing.T, e condition.Effect, tracker *count.Tracker) (out *sink, change func(condition.Effect), stop func()) {
+	t.Helper()
+	gens := []config.Generator{
+		{Type: config.GeneratorTypeTraces, Traces: config.TracesGeneratorConfig{Workers: 1, Rate: 5 * fast}},
+		{Type: config.GeneratorTypePostgres, Postgres: config.PostgresGeneratorConfig{Workers: 1, Rate: time.Hour}},
+	}
+	env := hookEnv(t, gens...)
+	graph, err := datagen.NewRelationshipGraph(env)
+	require.NoError(t, err)
+	effects := func(e condition.Effect) (all []condition.Effect) {
+		from := endpointOf(t, env, gens[0]).MachineID
+		for r := range graph.From(from, datagen.DependsOn) {
+			if r.Requirement == datagen.RequirementDatabase {
+				e.Target = r.To
+				all = append(all, e)
+			}
+		}
+		return all
+	}
+	require.NotEmpty(t, effects(e), "the program has a database")
+	conds, err := NewConditions(zap.NewNop(), clockwork.NewRealClock(), env, effects(e))
+	require.NoError(t, err)
+	out = &sink{}
+	mod, err := ForEmbedAt(zap.NewNop(), gens[0], 0, out.consumers(), nil, env, conds, embed.NopTelemetry())
+	require.NoError(t, err)
+	if tracker != nil {
+		mod.(interface{ SetCountTracker(*count.Tracker) }).SetCountTracker(tracker)
+	}
+	require.NoError(t, mod.Start(t.Context()))
+	stop = sync.OnceFunc(func() { assert.NoError(t, mod.Stop(context.Background())) })
+	t.Cleanup(stop)
+	return out, func(e condition.Effect) { conds.set.Replace(effects(e)) }, stop
+}
+
+func databaseCalls(out *sink) (calls []embed.Span, roots map[string]embed.Span) {
+	out.mu.Lock()
+	defer out.mu.Unlock()
+	roots = map[string]embed.Span{}
+	for _, s := range out.spans {
+		if s.ParentSpanID == "" {
+			roots[s.TraceID] = s
+		} else if s.Metadata.Attributes["db.system"] == "postgresql" {
+			calls = append(calls, s)
+		}
+	}
+	return calls, roots
+}
+
+// notYet is when something begins that is not to happen during a test.
+const notYet = 24 * time.Hour
+
+// eventually waits as long as a slow machine may need.
+func eventually(t *testing.T, cond func() bool) {
+	t.Helper()
+	require.Eventually(t, cond, time.Minute, 5*time.Millisecond)
+}
+
+// A trace never shows a healthy call to a database that is down.
+func TestATraceFailsWithItsDatabase(t *testing.T) {
+	out, change, stop := tracesWithDatabase(t, condition.Effect{From: time.Now().Add(notYet), Absent: true}, nil)
+	failing := func() (n int) {
+		calls, _ := databaseCalls(out)
+		for _, c := range calls {
+			n += c.StatusCode / 2
+		}
+		return n
+	}
+	eventually(t, func() bool { calls, _ := databaseCalls(out); return len(calls) > 5 })
+	require.Zero(t, failing())
+	down := time.Now().Add(100 * time.Millisecond)
+	change(condition.Effect{From: down, Absent: true})
+	changed := time.Now()
+	eventually(t, func() bool { return failing() > 20 })
+	stop()
+
+	calls, roots := databaseCalls(out)
+	for _, c := range calls {
+		switch request := roots[c.TraceID]; {
+		case c.EndTime.Before(down):
+			require.Zero(t, c.StatusCode)
+		case request.StartTime.After(changed): // the failure was not there for the ones before
+			require.Equal(t, 2, c.StatusCode)
+			require.Equal(t, "connection failed", c.StatusMessage)
+			require.Equal(t, 2, request.StatusCode)
+			require.Equal(t, "500", fmt.Sprint(request.Metadata.Attributes["http.status_code"]))
+		}
+	}
+}
+
+func TestATraceIsSlowWithItsDatabase(t *testing.T) {
+	tracker := count.NewTracker(40)
+	out, _, _ := tracesWithDatabase(t, condition.Effect{Latency: 10, ErrorShare: 1}, tracker)
+	eventually(t, func() bool { return tracker.Emitted() == 40 })
+	calls, roots := databaseCalls(out)
+	require.NotEmpty(t, calls)
+	for _, c := range calls {
+		require.Zero(t, c.EndTime.Sub(c.StartTime)%(10*time.Millisecond))
+		require.Equal(t, "server error", c.StatusMessage)
+		require.False(t, c.EndTime.After(roots[c.TraceID].EndTime), "the request waits for its call")
+	}
+}
+
+func TestADegradedProgramFailsAndSlowsItsRequests(t *testing.T) {
+	out := degraded(t, hookedGenerators(t)["traces"], 40, condition.Effect{ErrorShare: 1, Latency: 3})
+	ends := map[time.Time]bool{} // of the calls, for which a request may wait
+	for _, s := range out.spans {
+		if s.ParentSpanID != "" {
+			ends[s.EndTime] = true
+		}
+	}
+	_, roots := databaseCalls(out)
+	for _, r := range roots {
+		require.Equal(t, 2, r.StatusCode)
+		require.True(t, ends[r.EndTime] || r.EndTime.Sub(r.StartTime)%(3*time.Millisecond) == 0, "every duration is 3 times as long")
+	}
+}
+
+// Spans that would have ended while their own program was down are lost.
+func TestSpansAreLostWithTheirProgram(t *testing.T) {
+	g := hookedGenerators(t)["traces"]
+	env := hookEnv(t, g)
+	outage := condition.Effect{Target: endpointOf(t, env, g), From: time.Now().Add(notYet), Absent: true}
+	conds, err := NewConditions(zap.NewNop(), clockwork.NewRealClock(), env, []condition.Effect{outage})
+	require.NoError(t, err)
+	out := &sink{}
+	mod, err := ForEmbedAt(zap.NewNop(), g, 0, out.consumers(), nil, env, conds, embed.NopTelemetry())
+	require.NoError(t, err)
+	require.NoError(t, mod.Start(t.Context()))
+	stop := sync.OnceFunc(func() { assert.NoError(t, mod.Stop(context.Background())) })
+	t.Cleanup(stop)
+	// Many spans are under way by then.
+	eventually(t, func() bool { return out.len() > 50 })
+	from := time.Now().Add(100 * time.Millisecond)
+	until := from.Add(600 * time.Millisecond)
+	outage.From, outage.Until = from, until
+	conds.set.Replace([]condition.Effect{outage})
+	changed := time.Now()
+	eventually(t, func() bool {
+		out.mu.Lock()
+		defer out.mu.Unlock()
+		return slices.ContainsFunc(out.spans, func(s embed.Span) bool { return s.StartTime.After(until) })
+	})
+	stop()
+	for _, s := range out.spans {
+		if s.EndTime.Before(changed) {
+			continue // the outage was not there yet
+		}
+		require.False(t, s.StartTime.Before(until) && !s.EndTime.Before(from), "%s to %s", s.StartTime.Sub(from), s.EndTime.Sub(from))
+	}
+}

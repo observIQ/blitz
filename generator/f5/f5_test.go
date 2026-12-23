@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/metric"
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
@@ -20,8 +21,11 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/observiq/blitz/embed"
+	"github.com/observiq/blitz/generator"
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/generator/f5/catalog"
+	"github.com/observiq/blitz/internal/condition"
+	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/telemetry"
 )
 
@@ -159,7 +163,7 @@ func TestPickProductFallsThroughToLast(t *testing.T) {
 	g.total = 10 // beyond the real cumulative total of 2
 	r := rngFor(1)
 	for i := 0; i < 100; i++ {
-		if p := g.pickProduct(r); p.Name != g.products[0].Name {
+		if p, _ := g.pickProduct(r); p.Name != g.products[0].Name {
 			require.Equal(t, g.products[len(g.products)-1].Name, p.Name)
 		}
 	}
@@ -339,7 +343,7 @@ func TestWeightsMustSumFinite(t *testing.T) {
 
 // buildLine is build without the resource.
 func (g *Generator) buildLine(r *rand.Rand, c *catalog.Ctx) string {
-	line, _ := g.build(r, c)
+	line, _, _ := g.build(r, c)
 	return line
 }
 
@@ -415,4 +419,34 @@ func TestEntryCountedBeforeSend(t *testing.T) {
 		}
 	}
 	require.Equal(t, int64(1), entries, "the entry in flight is already counted")
+}
+
+// TestEveryHostHasItsBoot pins that a line knows when the host it comes from has
+// booted: at the launch, or at a reboot after that.
+func TestEveryHostHasItsBoot(t *testing.T) {
+	clock := clockwork.NewFakeClock()
+	launched, rebooted := clock.Now().Add(-time.Hour), clock.Now().Add(-time.Minute)
+	on := datagen.Endpoint{MachineID: "network/f5"}
+	set := condition.NewSet(zap.NewNop(), clock, []condition.Effect{{Target: on, From: rebooted.Add(-time.Minute), Until: rebooted, Absent: true}})
+	g, err := New(zap.NewNop(), Config{Workers: 1, Rate: time.Second, Seed: 1}, &captureConsumer{}, embed.NopTelemetry(),
+		generator.WithApplianceHook(set.Hook(on)), generator.WithLaunched(launched))
+	require.NoError(t, err)
+	r := rand.New(rand.NewSource(1))
+	seen := map[catalog.Host]bool{}
+	for range 1000 {
+		c := &catalog.Ctx{Device: g.device, Now: clock.Now()}
+		_, static, ok := g.build(r, c)
+		require.True(t, ok)
+		for h := range g.hosts {
+			if g.hosts[h].static == static {
+				seen[h] = true
+				want := launched
+				if h == catalog.HostBIGIP {
+					want = rebooted
+				}
+				require.Equal(t, want, c.Booted, h)
+			}
+		}
+	}
+	require.Len(t, seen, 3)
 }

@@ -68,7 +68,7 @@ func TestSessionsPairCreateAndDelete(t *testing.T) {
 		if strings.HasPrefix(m[1], "tmm") {
 			daemon = "tmm"
 		}
-		require.Equal(t, strconv.Itoa(dev.PID(daemon)), m[2], "stable %s PID", daemon)
+		require.Equal(t, strconv.Itoa((&catalog.Ctx{Device: dev}).PID(daemon)), m[2], "stable %s PID", daemon)
 		seen[m[4]] = append(seen[m[4]], m[3])
 	}
 	closed := 0

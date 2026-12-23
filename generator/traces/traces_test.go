@@ -4,17 +4,21 @@ import (
 	"context"
 	"errors"
 	"maps"
+	mathrand "math/rand"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/telemetry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest"
 )
 
@@ -374,7 +378,7 @@ func TestScheduleEmission_PastEndSendsAtOnce(t *testing.T) {
 	require.True(t, ok)
 	ctx := count.WithPermit(context.Background(), permit)
 
-	g.scheduleEmission(ctx, embed.Span{Name: "late", EndTime: time.Now().Add(-time.Second)})
+	g.scheduleEmission(ctx, embed.Span{Name: "late", EndTime: time.Now().Add(-time.Second)}, time.Time{})
 	permit.Commit()
 	g.wg.Wait()
 	assert.Len(t, consumer.Arrivals(), 1)
@@ -412,8 +416,8 @@ func TestScheduleEmission_FailedSpanReleasesTrace(t *testing.T) {
 	ctx := count.WithPermit(context.Background(), permit)
 
 	past := time.Now().Add(-time.Second)
-	g.scheduleEmission(ctx, embed.Span{Name: "kept", EndTime: past})
-	g.scheduleEmission(ctx, embed.Span{Name: "lost", EndTime: past})
+	g.scheduleEmission(ctx, embed.Span{Name: "kept", EndTime: past}, time.Time{})
+	g.scheduleEmission(ctx, embed.Span{Name: "lost", EndTime: past}, time.Time{})
 	permit.Commit()
 	g.wg.Wait()
 	assert.Len(t, consumer.Arrivals(), 1, "the other span still arrived")
@@ -423,4 +427,31 @@ func TestScheduleEmission_FailedSpanReleasesTrace(t *testing.T) {
 		t.Fatal("the trace's permit never settled")
 	}
 	assert.False(t, permit.Delivered(), "a trace with a lost span is not counted")
+}
+
+// Something that happens to one machine leaves the traces of the others as they are.
+func TestEffectsElsewhereChangeNoTrace(t *testing.T) {
+	roots := func(hook *condition.Hook) []time.Duration {
+		cons := &mockTraceConsumer{}
+		cfg := baseCfg(t, cons)
+		cfg.Hook = hook
+		g, err := New(cfg)
+		require.NoError(t, err)
+		r := mathrand.New(mathrand.NewSource(1)) // #nosec G404
+		for range 50 {
+			g.startTrace(r)
+		}
+		g.wg.Wait()
+		spans := cons.Snapshot()
+		slices.SortFunc(spans, func(a, b embed.Span) int { return a.StartTime.Compare(b.StartTime) })
+		var out []time.Duration
+		for _, sp := range spans {
+			if sp.ParentSpanID == "" {
+				out = append(out, sp.EndTime.Sub(sp.StartTime))
+			}
+		}
+		return out
+	}
+	elsewhere := condition.NewSet(zap.NewNop(), clockwork.NewRealClock(), []condition.Effect{{Target: datagen.Endpoint{MachineID: "system/other"}, Absent: true}})
+	require.Equal(t, roots(nil), roots(elsewhere.Hook(datagen.Endpoint{MachineID: "system/h"})))
 }
