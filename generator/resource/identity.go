@@ -85,15 +85,19 @@ func FromAppliance(n *datagen.NetworkSystemIdentity, source string) *StaticResou
 	if n == nil {
 		return NewStaticResources(WithHost(Hostname(), source))
 	}
+	return fromAppliance(source, n.Hostname, string(n.Vendor), n.Model, n.OS, n.ManagementInterface)
+}
+
+func fromAppliance(source, hostname, vendor, model string, os *datagen.ApplianceOS, management *datagen.NetworkInterface) *StaticResources {
 	attrs := map[string]any{"telemetry.source": source}
-	putNonEmpty(attrs, "host.name", n.Hostname)
-	putNonEmpty(attrs, "device.manufacturer", string(n.Vendor))
-	putNonEmpty(attrs, "device.model.name", n.Model)
-	if n.OS != nil {
-		putNonEmpty(attrs, "os.name", string(n.OS.Family))
-		putNonEmpty(attrs, "os.version", n.OS.Version)
+	putNonEmpty(attrs, "host.name", hostname)
+	putNonEmpty(attrs, "device.manufacturer", vendor)
+	putNonEmpty(attrs, "device.model.name", model)
+	if os != nil {
+		putNonEmpty(attrs, "os.name", string(os.Family))
+		putNonEmpty(attrs, "os.version", os.Version)
 	}
-	if m := n.ManagementInterface; m != nil {
+	if m := management; m != nil {
 		if m.IPv4 != "" {
 			attrs["host.ip"] = []string{m.IPv4}
 		}
@@ -102,4 +106,37 @@ func FromAppliance(n *datagen.NetworkSystemIdentity, source string) *StaticResou
 		}
 	}
 	return NewStaticResources(attrs)
+}
+
+// FromMachine builds a StaticResources from a simulated machine of any kind: what
+// FromIdentity or FromAppliance has for it, and always the vendor and model of its
+// hardware when they are known. A storage array has no hostname, so its host.name
+// is its serial number.
+func FromMachine(m datagen.Machine, source string) *StaticResources {
+	switch id := m.Identity.(type) {
+	case *datagen.SystemIdentity:
+		if id.Hardware == nil {
+			return FromIdentity(id, source)
+		}
+		attrs := projectIdentity(id)
+		attrs["telemetry.source"] = source
+		putNonEmpty(attrs, "device.manufacturer", id.Hardware.Vendor)
+		putNonEmpty(attrs, "device.model.name", id.Hardware.Model)
+		return NewStaticResources(attrs)
+	case *datagen.NetworkSystemIdentity:
+		return FromAppliance(id, source)
+	case *datagen.StorageSystemIdentity:
+		return fromAppliance(source, id.Serial, string(id.Vendor), id.Model, id.OS, id.ManagementInterface)
+	case *datagen.ObjectStoreIdentity:
+		return fromAppliance(source, id.Hostname, string(id.Vendor), id.Model, id.OS, id.ManagementInterface)
+	case *datagen.BackupApplianceIdentity:
+		return fromAppliance(source, id.Hostname, string(id.Vendor), id.Model, id.OS, id.ManagementInterface)
+	case *datagen.HCINodeIdentity:
+		return fromAppliance(source, id.Hostname, string(id.Vendor), id.Model, id.OS, id.ManagementInterface)
+	case *datagen.MainframeIdentity:
+		return fromAppliance(source, id.Hostname, string(id.Vendor), id.Model, nil, id.ManagementInterface)
+	case *datagen.EdgeGatewayIdentity:
+		return fromAppliance(source, id.Hostname, string(id.Vendor), id.Model, id.OS, id.ManagementInterface)
+	}
+	return NewStaticResources(WithHost(Hostname(), source))
 }

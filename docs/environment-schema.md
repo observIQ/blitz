@@ -192,7 +192,7 @@ Everything reachable from `datagen.Environment` is on the wire, except:
 |-------|--------|
 | `Environment.mu` | A lock, meaningless in another process. |
 | `Environment.behind` | When a process joined by its own clock, if that was before `start`. The reader finds its own. |
-| `Environment.hostPicks`, `Environment.devicePicks` | The machine each configured generator describes. The reader redoes it for its own generators. |
+| `Environment.hostPicks`, `Environment.devicePicks`, `Environment.machinePicks` | The machine each configured generator describes. The reader redoes it for its own generators. |
 | `Environment.graph` | A cache of what the rest tells. The reader builds its own. |
 | `Environment.bindings` | The generators each machine runs in the sending process. The reader records its own. |
 

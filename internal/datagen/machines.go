@@ -22,6 +22,11 @@ const (
 	KindEdgeGateway     MachineKind = "edge_gateway"
 )
 
+// MachineKinds lists every kind.
+func MachineKinds() []MachineKind {
+	return []MachineKind{KindSystem, KindStorageSystem, KindNetworkSystem, KindObjectStore, KindBackupAppliance, KindHCINode, KindMainframe, KindEdgeGateway}
+}
+
 // Machine is one machine of the environment, of any kind.
 type Machine struct {
 	// ID is unique in the environment and the same on every run with the same
@@ -79,6 +84,17 @@ func (e *Environment) Machines() []Machine {
 		add(KindEdgeGateway, g.Hostname, g)
 	}
 	return out
+}
+
+// MachineOf returns the machine that identity, one of the environment's own
+// pointers, is the Machine.Identity of. It reports false when there is none.
+func (e *Environment) MachineOf(identity any) (Machine, bool) {
+	for _, m := range e.Machines() {
+		if m.Identity == identity {
+			return m, true
+		}
+	}
+	return Machine{}, false
 }
 
 // machineBuilder is what the machine types share while one kind is built.

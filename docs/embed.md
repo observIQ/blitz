@@ -62,7 +62,7 @@ Generator names are the `generator.type` values the config accepts.
 | Signal  | Generators                                                                                                                                  | Consumer interface | Host field     |
 |---------|---------------------------------------------------------------------------------------------------------------------------------------------|--------------------|----------------|
 | Logs    | `apache-common`, `apache-combined`, `apache-error`, `f5`, `filegen`, `fix`, `json`, `kubernetes`, `nginx`, `okta`, `palo-alto`, `postgres`, `wel` | `LogConsumer`      | `Host.Logs`    |
-| Metrics | `hostmetrics`                                                                                                                               | `MetricConsumer`   | `Host.Metrics` |
+| Metrics | `hardware`, `hostmetrics`                                                                                                                   | `MetricConsumer`   | `Host.Metrics` |
 | Traces  | `traces`                                                                                                                                    | `TraceConsumer`    | `Host.Traces`  |
 | Flows   | `flow`                                                                                                                                      | `FlowConsumer`     | `Host.Flows`   |
 
@@ -148,7 +148,8 @@ as `generator.WithIdentity(id)` on the positional log generators, or as the
 A network-appliance generator (`palo-alto`) describes a device, not a host, so
 it takes `generator.WithAppliance(n)` instead and ignores `WithIdentity`.
 `f5` takes both: `WithAppliance` names its BIG-IP unit and `WithIdentity` its
-NGINX hosts.
+NGINX hosts. `hardware` takes the whole machine, as the `Machine` field of its
+`Config`, and needs a simulated environment.
 The former `SetHostIdentity` setter was removed. Omit the identity to describe
 the running process's host.
 
@@ -449,6 +450,7 @@ Flows follow the same pattern through `FlowConsumer`. For hosts that want flows 
 | palo-alto                                    | Producer | Palo Alto syslog                                                                                                 |
 | postgres                                     | Producer | PostgreSQL log format                                                                                            |
 | hostmetrics                                  | Producer | Host metric scrapers (CPU, disk, memory, etc.)                                                                   |
+| hardware                                     | Producer | Hardware health of a machine (power supplies, fans, temperatures, disks, etc.)                                   |
 | traces                                       | Producer | Synthetic distributed traces                                                                                     |
 | wel                                          | Producer | Windows Event Log XML across many channels, driven by a machine role                                             |
 | winevt                                       | Producer | Windows Event XML. Deprecated and not available via embed (use `wel`); `LoadModules` rejects it.                 |

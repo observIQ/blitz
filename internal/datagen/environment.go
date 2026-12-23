@@ -84,6 +84,8 @@ type Environment struct {
 	// describes both a host and a device.
 	hostPicks   picks[*SystemIdentity]
 	devicePicks picks[*NetworkSystemIdentity]
+	// machinePicks are those of MachineFor, which finds machines of any kind.
+	machinePicks picks[Machine]
 	// bindings lists the generators bound to each machine, by Machine.Identity.
 	bindings map[any][]GeneratorBinding
 }
@@ -847,4 +849,14 @@ func (e *Environment) ApplianceFor(key string, ordinal int, vendor ApplianceVend
 	return pick(e, &e.devicePicks, key, ordinal, e.NetworkSystems, func(n *NetworkSystemIdentity) bool {
 		return n.Vendor == vendor
 	})
+}
+
+// MachineFor deterministically selects, by key and ordinal, one of the
+// environment's machines of a kind, for a generator that describes its hardware.
+// It reports false when no machine of the kind has any.
+func (e *Environment) MachineFor(key string, ordinal int, kind MachineKind) (Machine, bool) {
+	m := pick(e, &e.machinePicks, key, ordinal, e.Machines(), func(m Machine) bool {
+		return m.Kind == kind && len(m.Hardware()) > 0
+	})
+	return m, m.Identity != nil
 }

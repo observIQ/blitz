@@ -28,6 +28,8 @@ A Docker Compose setup that runs all Blitz generators (logs, metrics, and traces
 ├─────────────────┤  │
 │blitz-hostmetrics│──┤  (linux + windows)
 ├─────────────────┤  │
+│ blitz-hardware  │──┤  (server + storage array)
+├─────────────────┤  │
 │  blitz-traces   │──┘
 └─────────────────┘
 ```
@@ -112,6 +114,8 @@ docker compose -f docker/docker-compose.telemetry-generator.yml up -d
 | `blitz-hostmetrics-windows` | Host Metrics | Synthetic host metrics (CPU, memory, disk, etc.) for Windows |
 | `blitz-hostmetrics-promrw` | Host Metrics | Synthetic host metrics sent via the Prometheus remote-write output (needs a receiver at `PROM_RW_ENDPOINT`; starts only with `--profile prometheus-remote-write`) |
 | `blitz-hostmetrics-promscrape` | Host Metrics | Synthetic host metrics served on a Prometheus scrape (pull) endpoint at host port `PROM_SCRAPE_PORT`; starts only with `--profile prometheus-scrape` |
+| `blitz-hardware-system` | Hardware | Hardware health of a simulated server (power supplies, fans, temperatures, disks) |
+| `blitz-hardware-storage` | Hardware | Hardware health of a simulated storage array |
 | `blitz-traces` | Traces | Synthetic distributed traces (HTTP root span plus 1 to 4 child spans) |
 | `blitz-fix` | FIX | FIX protocol messages (4.2 / 4.4 / 5.0 SP2) across 10 asset categories — NewOrderSingle, ExecutionReport, cancel/replace/status |
 | `blitz-flow` | Network Flow | Synthetic NetFlow/IPFIX/sFlow records exported over UDP |

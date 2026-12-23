@@ -23,7 +23,7 @@ them.
 ## Concrete kinds
 
 - **Generator**: the common Producer. It creates telemetry in a specific format and yields records.
-  Examples are `json`, `paloalto`, `f5`, `flow`, `hostmetrics`, and `winevt`.
+  Examples are `json`, `paloalto`, `f5`, `flow`, `hostmetrics`, `hardware`, and `winevt`.
 - **Output**: the push side. It sends generated telemetry to a destination and implements the
   consumer interfaces. Examples are `stdout`, `tcp`, `udp`, `syslog`, `otlp-grpc`, `file`, `hec`,
   `prometheus-remote-write`, and `prometheus-scrape`.

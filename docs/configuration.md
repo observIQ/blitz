@@ -188,7 +188,7 @@ has no flag or environment variable. See
 
 | YAML Path | Flag Name | Environment Variable | Default | Description |
 |-----------|-----------|---------------------|---------|-------------|
-| `generator.type` | `--generator-type` | `BLITZ_GENERATOR_TYPE` | `nop` | Generator type. Valid values: `nop`, `json`, `winevt`, `wel`, `palo-alto`, `apache-common`, `apache-combined`, `apache-error`, `nginx`, `postgres`, `kubernetes`, `filegen`, `okta`, `hostmetrics`, `traces`, `fix`, `flow`, `f5` |
+| `generator.type` | `--generator-type` | `BLITZ_GENERATOR_TYPE` | `nop` | Generator type. Valid values: `nop`, `json`, `winevt`, `wel`, `palo-alto`, `apache-common`, `apache-combined`, `apache-error`, `nginx`, `postgres`, `kubernetes`, `filegen`, `okta`, `hostmetrics`, `hardware`, `traces`, `fix`, `flow`, `f5` |
 
 For detailed configuration options for each generator, see the individual generator documentation:
 
@@ -205,6 +205,7 @@ For detailed configuration options for each generator, see the individual genera
 - [File Generator (filegen)](https://github.com/observiq/blitz/blob/main/docs/generator/filegen.md)
 - [Okta System Log Generator](https://github.com/observiq/blitz/blob/main/docs/generator/okta.md)
 - [Host Metrics Generator](https://github.com/observiq/blitz/blob/main/docs/generator/hostmetrics.md)
+- [Hardware Generator](https://github.com/observiq/blitz/blob/main/docs/generator/hardware.md)
 - [Traces Generator](https://github.com/observiq/blitz/blob/main/docs/generator/traces.md)
 - [Windows Event Log (wel) Generator](https://github.com/observiq/blitz/blob/main/docs/generator/wel.md)
 - [FIX Generator](https://github.com/observiq/blitz/blob/main/docs/generator/fix.md)
@@ -537,8 +538,9 @@ Duration values (like `generator.json.rate`, `generator.winevt.rate`, or `genera
 - `output.file.path` - Required when using File output
 
 ### Validation Constraints
-- `generator.<type>.workers` - Must be ≥ 1 for every generator except `nop`, which has no settings, and `hostmetrics`, which runs one worker per simulated host
+- `generator.<type>.workers` - Must be ≥ 1 for every generator except `nop`, which has no settings, and `hostmetrics` and `hardware`, which run one worker per simulated machine
 - `generator.<type>.rate` - Must be > 0 for every generator except `nop`
+- `generator.hardware.kind` - Must be one of: `system`, `storage_system`, `network_system`, `object_store`, `backup_appliance`, `hci_node`, `mainframe`, `edge_gateway`
 - `generator.filegen.mode` - Must be one of: `random`, `replay` (the old source-type values `file`, `directory` and `package` still load and run `random`; see the [filegen docs](generator/filegen.md))
 - `generator.filegen.workers` - Must be exactly 1 when `generator.filegen.mode` is `replay`
 - A `filegen` generator in `replay` mode must be the only generator
@@ -560,7 +562,7 @@ Duration values (like `generator.json.rate`, `generator.winevt.rate`, or `genera
 - `logging.level` - Must be one of: `debug`, `info`, `warn`, `error`
 - `logging.type` - Must be one of: `stdout`, `file`
 - `logging.file.path` - Required when `logging.type` is `file`
-- `generator.type` - Must be one of: `nop`, `json`, `winevt`, `wel`, `palo-alto`, `apache-common`, `apache-combined`, `apache-error`, `nginx`, `postgres`, `kubernetes`, `filegen`, `okta`, `hostmetrics`, `traces`, `fix`, `flow`, `f5`
+- `generator.type` - Must be one of: `nop`, `json`, `winevt`, `wel`, `palo-alto`, `apache-common`, `apache-combined`, `apache-error`, `nginx`, `postgres`, `kubernetes`, `filegen`, `okta`, `hostmetrics`, `hardware`, `traces`, `fix`, `flow`, `f5`
 - `generators[].machine` - Entries sharing a label must be able to run on one host (see [environment.md](environment.md#placing-generators-on-one-machine))
 - `output.type` - Must be one of: `nop`, `stdout`, `tcp`, `udp`, `syslog`, `otlp-grpc`, `file`, `hec`, `flow`, `prometheus-remote-write`, `prometheus-scrape`
 

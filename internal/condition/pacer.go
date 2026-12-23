@@ -23,12 +23,26 @@ type Source struct {
 	// Steady means that a changed rate does not matter, only an outage does. A
 	// scrape interval is like that.
 	Steady bool
+	// OutOfBand means that the records come from the machine's management
+	// controller. It goes on while the machine is stopped, as long as it has power
+	// and a way to the network.
+	OutOfBand bool
+}
+
+// DownForGood reports whether nothing ever comes from the source again.
+func (s Source) DownForGood() bool { return s.Hook.silentForGood(s.silent) }
+
+func (s Source) silent(state *State) bool {
+	if s.OutOfBand {
+		return state.unreachable()
+	}
+	return state.Absent
 }
 
 // speed is how fast the source gets through an interval in a state.
 func (s Source) speed(state *State) float64 {
 	switch {
-	case state.Absent:
+	case s.silent(state):
 		return 0
 	case s.Steady:
 		return s.Share
