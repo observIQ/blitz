@@ -185,7 +185,7 @@ func TestDPIEngineMatchesModel(t *testing.T) {
 }
 
 // Adding facets must not move anything a seed already produced: this is the
-// hash of 50 seeded fleets, without the later facets. It changed once since, when
+// hash of 50 seeded fleets, without the later fields. It changed once since, when
 // the ports and the largest number of access points became those of the products.
 func TestEarlierDeviceFieldsKeepTheirSeededValues(t *testing.T) {
 	t.Parallel()
@@ -204,8 +204,8 @@ func TestEarlierDeviceFieldsKeepTheirSeededValues(t *testing.T) {
 		var devices []map[string]any
 		require.NoError(t, json.Unmarshal(b, &devices))
 		for _, d := range devices {
-			for _, facet := range []string{"VPNTermination", "WANOptimization", "Proxy", "DPI"} {
-				delete(d, facet)
+			for _, later := range []string{"VPNTermination", "WANOptimization", "Proxy", "DPI", "Clock"} {
+				delete(d, later)
 			}
 		}
 		b, err = json.Marshal(devices)

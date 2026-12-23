@@ -138,6 +138,26 @@ func TestDecodedEnvironmentSelectsTheSameHosts(t *testing.T) {
 	assert.Equal(t, w, g)
 }
 
+// Processes that share an environment read the same clocks.
+func TestDecodedEnvironmentKeepsTheSameTime(t *testing.T) {
+	want := generated(t)
+	got := fromBytes(t, toBytes(t, want))
+	sender, err := datagen.NewTimeCoordinator(want)
+	require.NoError(t, err)
+	reader, err := datagen.NewTimeCoordinator(got)
+	require.NoError(t, err)
+	for i := range 500 {
+		at := fixedNow.Add(time.Duration(i) * 67 * time.Second)
+		for j := range want.Systems {
+			w := sender.Now(want.Systems[j].Clock, at)
+			require.NotEqual(t, at, w)
+			require.Equal(t, w, reader.Now(got.Systems[j].Clock, at))
+		}
+		require.Equal(t, sender.Now(want.StorageSystems[0].Clock, at), reader.Now(got.StorageSystems[0].Clock, at))
+		require.Equal(t, sender.Now(want.NetworkSystems[0].Clock, at), reader.Now(got.NetworkSystems[0].Clock, at))
+	}
+}
+
 // Generators look hosts up while a snapshot is taken. Run with -race.
 func TestToProtoWhileHostsAreSelected(t *testing.T) {
 	env := generated(t)
@@ -244,6 +264,8 @@ func TestToProtoRejects(t *testing.T) {
 		"admin not a user":     {storage(nil, alice), `"alice"`},
 		"admin is a copy":      {storage([]*datagen.UserIdentity{alice}, &datagen.UserIdentity{Username: "alice"}), `"alice"`},
 		"admin has no name":    {storage([]*datagen.UserIdentity{unnamed}, unnamed), `""`},
+		"nil time server":      {&datagen.Environment{TimeServers: []*datagen.TimeServer{nil}}, "time_servers[0] is nil"},
+		"impossible clock":     {&datagen.Environment{Systems: []*datagen.SystemIdentity{{Hostname: "web-01", Clock: &datagen.MachineClock{Upstream: "nobody"}}}}, `"nobody"`},
 		"network device admin": {&datagen.Environment{NetworkSystems: []*datagen.NetworkSystemIdentity{{AdminUserRef: alice}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -263,6 +285,7 @@ func TestFromProtoRejects(t *testing.T) {
 		"nil system":        {&environmentv1.Environment{Systems: []*environmentv1.System{nil}}, "systems[0] is nil"},
 		"nil interface":     {&environmentv1.Environment{Systems: []*environmentv1.System{{Interfaces: []*environmentv1.NetworkInterface{nil}}}}, "interfaces[0] is nil"},
 		"time out of range": {&environmentv1.Environment{Systems: []*environmentv1.System{{Cert: &environmentv1.Certificate{ValidFrom: &timestamppb.Timestamp{Nanos: -1}}}}}, "cert.valid_from"},
+		"impossible clock":  {&environmentv1.Environment{NetworkSystems: []*environmentv1.NetworkSystem{{Hostname: "sw-01", Clock: &environmentv1.MachineClock{Upstream: "nobody"}}}}, `"nobody"`},
 		"unknown admin":     {&environmentv1.Environment{NetworkSystems: []*environmentv1.NetworkSystem{{AdminUsername: "alice"}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {

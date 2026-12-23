@@ -68,6 +68,10 @@ func TestSeedConfigResolveSeed(t *testing.T) {
 		if got := sc.ResolveSeed(IdentityNetworkSystems); got != 100 {
 			t.Errorf("ResolveSeed(IdentityNetworkSystems) fallback = %d, want 100", got)
 		}
+		sc.Time = 8
+		if got := sc.ResolveSeed(IdentityTime); got != 8 {
+			t.Errorf("ResolveSeed(IdentityTime) = %d, want 8", got)
+		}
 	})
 
 	t.Run("unknown type returns shared", func(t *testing.T) {
@@ -134,7 +138,8 @@ func TestNewSeedConfig(t *testing.T) {
 		t.Errorf("NewSeedConfig().Shared = %d, want -1", sc.Shared)
 	}
 	if sc.Systems != -1 || sc.Users != -1 || sc.Groups != -1 ||
-		sc.Services != -1 || sc.Applications != -1 || sc.Networks != -1 || sc.MachineTypes != -1 {
+		sc.Services != -1 || sc.Applications != -1 || sc.Networks != -1 || sc.MachineTypes != -1 ||
+		sc.Time != -1 {
 		t.Errorf("NewSeedConfig() did not initialize all per-type fields to -1: %+v", sc)
 	}
 }
