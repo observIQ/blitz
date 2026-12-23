@@ -394,6 +394,35 @@ func TestClocksSurviveAGrowingFleet(t *testing.T) {
 	}
 }
 
+// A host added to run an application comes with a clock, and leaves every
+// other machine and its clock as they were.
+func TestApplicationHostsGetClocks(t *testing.T) {
+	added := 0
+	for seed := range int64(20) {
+		plain := clockEnvironment(t, sharedSeed(seed), EnvironmentOpts{SystemCount: 3})
+		env := clockEnvironment(t, sharedSeed(seed), EnvironmentOpts{SystemCount: 3, RequiredHosts: []HostRequirement{
+			{Roles: []SystemRole{RoleServer}, Applications: []string{AppNginx}},
+			{Roles: []SystemRole{RoleServer}, Applications: []string{AppPostgreSQL, AppApacheHTTPServer}},
+		}})
+		before, after := machineClocks(plain), machineClocks(env)
+		for name, m := range before {
+			require.NotNil(t, m, name)
+			require.Equal(t, m, after[name], "seed %d: %s", seed, name)
+		}
+		require.Equal(t, plain.TimeServers, env.TimeServers)
+		for _, s := range env.Systems {
+			if s.BuiltForApps {
+				added++
+				require.NotNil(t, s.Clock)
+				require.NotContains(t, before, "system/"+s.Hostname)
+			}
+		}
+		_, err := NewTimeCoordinator(env)
+		require.NoError(t, err)
+	}
+	require.Positive(t, added)
+}
+
 func TestClockFollowsARenamedHost(t *testing.T) {
 	env := clockEnvironment(t, sharedSeed(42), EnvironmentOpts{})
 	require.NotNil(t, env.Systems[0].Clock)

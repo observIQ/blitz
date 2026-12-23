@@ -18,8 +18,10 @@ import (
 // with the reason. Every other field reachable from datagen.Environment must
 // be on the wire. docs/environment-schema.md repeats this list.
 var excluded = map[string]string{
-	"Environment.picksMu": "lock, meaningless in another process",
-	"Environment.picks":   "cache of host selections, rebuilt by the reader's own lookups",
+	"Environment.mu":          "lock, meaningless in another process",
+	"Environment.hostPicks":   "which host each configured generator describes, redone by the reader for its own config",
+	"Environment.devicePicks": "which device each configured generator describes, redone by the reader for its own config",
+	"Environment.bindings":    "the generators the sending process runs, recorded by the reader for its own config",
 }
 
 // references lists the fields that point at a user of the same environment,

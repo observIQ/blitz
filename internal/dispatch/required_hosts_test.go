@@ -21,7 +21,7 @@ func TestRequiredHostsMeetEveryGenerator(t *testing.T) {
 		{Type: config.GeneratorTypeKubernetes},
 		{Type: config.GeneratorTypePaloAlto},
 	}
-	hosts := RequiredHosts(gens)
+	hosts := RequiredHosts(gens, nil)
 	require.Len(t, hosts, 3, "a generator that accepts any system needs no host")
 	for seed := int64(0); seed < 100; seed++ {
 		seeds := datagen.NewSeedConfig()
@@ -66,7 +66,7 @@ func TestServerSoftwareNeedsApplicationHosts(t *testing.T) {
 		config.GeneratorTypeNginx, config.GeneratorTypePostgres, config.GeneratorTypeJSON,
 		config.GeneratorTypeFIX, config.GeneratorTypeTraces, config.GeneratorTypeF5,
 	} {
-		require.True(t, hostRequirement(config.Generator{Type: typ}).Apps, "%s", typ)
+		require.True(t, config.Generator{Type: typ}.HostRequirement().Apps, "%s", typ)
 	}
 }
 
@@ -116,7 +116,7 @@ func TestRequiredHostsCoverExtendedOSes(t *testing.T) {
 		for seed := int64(0); seed < 50; seed++ {
 			seeds := datagen.NewSeedConfig()
 			seeds.Shared = seed
-			env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{SystemCount: 5, RequiredHosts: RequiredHosts(gens)})
+			env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{SystemCount: 5, RequiredHosts: RequiredHosts(gens, nil)})
 			require.NoError(t, err)
 			host := hostIdentity(env, gens[0], 0)
 			require.NotNil(t, host, "%s seed %d", name, seed)

@@ -1,16 +1,19 @@
 package datagen
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"regexp"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// laterFields matches the empty fields that are newer than the hash.
+var laterFields = regexp.MustCompile(`,"BuiltForApps":false|,"Clock":null`)
 
 // Adding machine types must not move anything a seed already produced: this is
 // the hash of 50 seeded environments. It changes only when a wrong value is corrected.
@@ -34,7 +37,7 @@ func TestEarlierIdentitiesKeepTheirSeededValues(t *testing.T) {
 		dropClocks(env) // newer than the hash
 		b, err := json.Marshal([]any{env.Domain, env.Networks, env.Users, env.Groups, env.Systems, env.StorageSystems, env.NetworkSystems})
 		require.NoError(t, err)
-		_, _ = h.Write(bytes.ReplaceAll(b, []byte(`,"Clock":null`), nil))
+		_, _ = h.Write(laterFields.ReplaceAll(b, nil))
 	}
 	assert.Equal(t, "7f342096c0ba65f49390a51116c7ed0b7666583641805d35430eb46dceed408d", hex.EncodeToString(h.Sum(nil)))
 }
