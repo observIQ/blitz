@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/observiq/blitz/generator/f5"
+	"github.com/observiq/blitz/generator/f5/catalog"
 )
 
 func TestF5GeneratorConfigValidate(t *testing.T) {
@@ -73,5 +74,28 @@ func TestF5WeightErrorsAreDeterministic(t *testing.T) {
 	c := F5GeneratorConfig{Workers: 1, Rate: time.Second, Weights: map[string]float64{"zz-unknown": 1, "mm-unknown": 1, "aa-unknown": 1}}
 	for range 50 {
 		require.ErrorContains(t, c.Validate(), `"aa-unknown"`)
+	}
+}
+
+// TestF5ShareFrom pins how the load divides between the F5 device and the NGINX
+// server.
+func TestF5ShareFrom(t *testing.T) {
+	of := map[catalog.Host]float64{}
+	for _, name := range catalog.Names {
+		of[catalog.HostOf(name)]++
+	}
+	all := float64(len(catalog.Names))
+	for name, tc := range map[string]struct {
+		cfg           F5GeneratorConfig
+		nginx, device float64
+	}{
+		"all products":  {F5GeneratorConfig{}, of[catalog.HostNGINX] / all, of[catalog.HostBIGIP] / all},
+		"one of two":    {F5GeneratorConfig{EnabledProducts: []string{"asm", "nginx-plus"}}, 0.5, 0.5},
+		"by weight":     {F5GeneratorConfig{EnabledProducts: []string{"asm", "nginx-plus"}, Weights: map[string]float64{"asm": 3}}, 0.25, 0.75},
+		"only nginx":    {F5GeneratorConfig{EnabledProducts: []string{"nginx-plus"}}, 1, 0},
+		"only a device": {F5GeneratorConfig{EnabledProducts: []string{"asm"}}, 0, 1},
+	} {
+		require.InDelta(t, tc.nginx, tc.cfg.ShareFrom(catalog.HostNGINX), 1e-9, name)
+		require.InDelta(t, tc.device, tc.cfg.ShareFrom(catalog.HostBIGIP), 1e-9, name)
 	}
 }

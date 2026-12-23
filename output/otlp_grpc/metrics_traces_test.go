@@ -204,3 +204,16 @@ func TestOTLPGrpc_SupportedTelemetry(t *testing.T) {
 
 	otlp.Stop(t.Context())
 }
+
+// TestConvertMetricRecordStartTime pins that a known start of the counting is
+// sent, and an unknown one is not.
+func TestConvertMetricRecordStartTime(t *testing.T) {
+	v := int64(1)
+	start := time.Unix(1_700_000_000, 5)
+	for _, typ := range []output.MetricType{output.MetricTypeSum, output.MetricTypeCounter} {
+		rec := output.MetricRecord{Name: "m", Type: typ, IntValue: &v, Metadata: output.MetricPointMetadata{Timestamp: time.Now()}}
+		assert.Zero(t, convertMetricRecord(rec).GetSum().DataPoints[0].StartTimeUnixNano)
+		rec.Metadata.StartTime = start
+		assert.Equal(t, uint64(start.UnixNano()), convertMetricRecord(rec).GetSum().DataPoints[0].StartTimeUnixNano)
+	}
+}

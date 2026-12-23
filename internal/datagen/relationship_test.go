@@ -1400,3 +1400,31 @@ func TestRelationshipsOfOneSystemTakeLinearTime(t *testing.T) {
 		}
 	})
 }
+
+// TestEnvironmentSharesOneGraph pins that every caller gets the same graph and
+// that it finds machines both ways.
+func TestEnvironmentSharesOneGraph(t *testing.T) {
+	env, err := GenerateEnvironment(NewSeedConfig(), &EnvironmentOpts{SystemCount: 5})
+	require.NoError(t, err)
+	graph, err := env.RelationshipGraph()
+	require.NoError(t, err)
+	require.NotNil(t, graph)
+	again, err := env.RelationshipGraph()
+	require.NoError(t, err)
+	require.Same(t, graph, again)
+
+	for _, m := range env.Machines() {
+		require.Equal(t, m.ID, graph.MachineID(m.Identity))
+		got, ok := graph.Machine(m.ID)
+		require.True(t, ok)
+		require.Equal(t, m.Kind, got.Kind)
+		require.Same(t, m.Identity, got.Identity)
+	}
+	require.Empty(t, graph.MachineID(&SystemIdentity{}))
+	_, ok := graph.Machine("system/none")
+	require.False(t, ok)
+
+	broken := &Environment{Relationships: []*Relationship{nil}}
+	_, err = broken.RelationshipGraph()
+	require.Error(t, err)
+}

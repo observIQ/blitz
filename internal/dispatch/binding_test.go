@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"github.com/observiq/blitz/generator/f5/catalog"
 	"github.com/observiq/blitz/internal/config"
 	"github.com/observiq/blitz/internal/datagen"
 )
@@ -120,10 +121,11 @@ func TestMachinesReportTheirGenerators(t *testing.T) {
 		{Type: "json", Workers: 2, Rate: time.Second},
 		{Type: "hostmetrics", Workers: 1, Rate: time.Minute},
 		{Type: "postgres", Application: datagen.AppPostgreSQL, Workers: 4, Rate: time.Millisecond},
-		{Type: "f5", Application: datagen.AppNginx, Workers: 1, Rate: time.Second},
+		{Type: "f5", Application: datagen.AppNginx, Workers: 1, Rate: time.Second, Share: gens[5].F5.ShareFrom(catalog.HostNGINX)},
 	}, placed)
+	require.NotZero(t, placed[3].Share, "the entry also logs from a BIG-IP device")
 
-	require.Contains(t, env.GeneratorsOn(datagen.Machine{Identity: applianceIdentity(env, gens[5], 0)}), datagen.GeneratorBinding{Type: "f5", Workers: 1, Rate: time.Second})
+	require.Contains(t, env.GeneratorsOn(datagen.Machine{Identity: applianceIdentity(env, gens[5], 0)}), datagen.GeneratorBinding{Type: "f5", Workers: 1, Rate: time.Second, Share: gens[5].F5.ShareFrom(catalog.HostBIGIP)})
 	require.Contains(t, env.GeneratorsOn(datagen.Machine{Identity: applianceIdentity(env, gens[6], 1)}), datagen.GeneratorBinding{Type: "f5", Ordinal: 1, Workers: 5, Rate: time.Second})
 	require.Contains(t, env.GeneratorsOn(datagen.Machine{Identity: hostIdentity(env, gens[7], 2)}), datagen.GeneratorBinding{Type: "f5", Ordinal: 2, Application: datagen.AppNginx, Workers: 6, Rate: time.Second})
 	require.Contains(t, env.GeneratorsOn(datagen.Machine{Identity: applianceIdentity(env, gens[8], 0)}), datagen.GeneratorBinding{Type: "palo-alto", Workers: 1, Rate: time.Second})

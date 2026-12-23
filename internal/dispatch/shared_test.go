@@ -193,7 +193,7 @@ func TestSharedEnvironment(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, node.Start(context.Background()))
 		t.Cleanup(func() { require.NoError(t, node.Stop(context.Background())) })
-		return SharedEnvironment(context.Background(), logger, envshare.NewLoad(node), cfg)
+		return SharedEnvironment(context.Background(), logger, envshare.NewLoad(node), cfg, time.Now())
 	}
 
 	var pinned []config.Generator
@@ -254,7 +254,7 @@ func TestNewCoordination(t *testing.T) {
 	node, err = NewCoordination(zap.NewNop(), cfg, embed.TelemetrySettings{})
 	require.NoError(t, err)
 	require.NotNil(t, node)
-	_, err = SharedEnvironment(context.Background(), zap.NewNop(), envshare.NewLoad(node), &config.Config{Coordination: cfg})
+	_, err = SharedEnvironment(context.Background(), zap.NewNop(), envshare.NewLoad(node), &config.Config{Coordination: cfg}, time.Now())
 	require.ErrorIs(t, err, coordination.ErrNotRunning)
 
 	cfg.EnableTLS, cfg.TLS.CertificateAuthority = true, []string{"/does/not/exist"}

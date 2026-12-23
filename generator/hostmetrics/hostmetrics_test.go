@@ -413,7 +413,7 @@ func TestScrapers(t *testing.T) {
 	r := rand.New(rand.NewSource(42)) // #nosec G404
 	resource := map[string]any{"host.name": "test", "os.type": "linux"}
 
-	scrapers := allScrapers()
+	scrapers := allScrapers(nil)
 	for _, s := range scrapers {
 		t.Run(s.Name(), func(t *testing.T) {
 			records := s.Scrape(r, "test-host", resource)
@@ -431,19 +431,19 @@ func TestScrapers(t *testing.T) {
 
 func TestBuildScrapers(t *testing.T) {
 	t.Run("empty returns all", func(t *testing.T) {
-		scrapers := buildScrapers(nil)
+		scrapers := buildScrapers(nil, nil)
 		assert.Len(t, scrapers, 8)
 	})
 
 	t.Run("specific names", func(t *testing.T) {
-		scrapers := buildScrapers([]string{"cpu", "load"})
+		scrapers := buildScrapers([]string{"cpu", "load"}, nil)
 		assert.Len(t, scrapers, 2)
 		assert.Equal(t, "cpu", scrapers[0].Name())
 		assert.Equal(t, "load", scrapers[1].Name())
 	})
 
 	t.Run("unknown name ignored", func(t *testing.T) {
-		scrapers := buildScrapers([]string{"cpu", "bogus"})
+		scrapers := buildScrapers([]string{"cpu", "bogus"}, nil)
 		assert.Len(t, scrapers, 1)
 	})
 }

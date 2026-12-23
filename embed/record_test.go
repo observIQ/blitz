@@ -1,8 +1,11 @@
 package embed_test
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/observiq/blitz/embed"
 )
@@ -84,4 +87,18 @@ func TestSpanCarriesStartAndEndTimes(t *testing.T) {
 	if span.Kind != embed.SpanKindServer {
 		t.Errorf("Kind: want %q, got %q", embed.SpanKindServer, span.Kind)
 	}
+}
+
+// TestMetricPointStartTimeJSON pins that a point without a start time is
+// written as before, and one with it carries it.
+func TestMetricPointStartTimeJSON(t *testing.T) {
+	var meta embed.MetricPointMetadata
+	out, err := json.Marshal(meta)
+	require.NoError(t, err)
+	require.NotContains(t, string(out), "StartTime")
+
+	meta.StartTime = time.Unix(1_700_000_000, 0).UTC()
+	out, err = json.Marshal(meta)
+	require.NoError(t, err)
+	require.Contains(t, string(out), `"StartTime":"2023-11-14T22:13:20Z"`)
 }
