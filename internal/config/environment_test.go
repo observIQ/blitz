@@ -221,6 +221,23 @@ func TestEnvironmentConfig_MostNetworks(t *testing.T) {
 	require.Contains(t, string(doc), "at most 57860")
 }
 
+// The same for the users, with a domain and without.
+func TestEnvironmentConfig_MostUsers(t *testing.T) {
+	for _, domain := range []string{"", "contoso.com"} {
+		most := EnvironmentConfig{DomainName: domain, Counts: EnvironmentCounts{Users: 98990}}
+		require.NoError(t, most.Validate())
+		env, err := most.Build(zap.NewNop(), nil, nil, 0)
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, len(env.Users), 98990)
+
+		most.Counts.Users++
+		require.EqualError(t, most.Validate(), `environment count "users" must be at most 98990, got 98991`)
+	}
+	doc, err := os.ReadFile("../../docs/environment.md")
+	require.NoError(t, err)
+	require.Contains(t, string(doc), "at most 98990")
+}
+
 // TestEnvironmentConfig_Build_UsesEverySeedKey pins that each seed_config key
 // reaches the datagen seed of the same name, including keys added later.
 func TestEnvironmentConfig_Build_UsesEverySeedKey(t *testing.T) {

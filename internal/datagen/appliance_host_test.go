@@ -8,6 +8,7 @@ import (
 // appliance generator always holds a device of that vendor, deterministically,
 // so the generator describes a real appliance instead of a fallback name.
 func TestRequiredVendorsAlwaysPresent(t *testing.T) {
+	t.Parallel()
 	for seed := int64(0); seed < 100; seed++ {
 		build := func() *Environment {
 			env, err := GenerateEnvironment(&SeedConfig{Shared: seed, Systems: -1, Users: -1, Groups: -1, Services: -1,
@@ -93,6 +94,7 @@ func TestRequiredVendorsCountPerEntry(t *testing.T) {
 // vendor appends its device without renumbering the drawn fleet's management
 // addresses, as generateSystems does for hosts.
 func TestRequiredVendorsLeaveDrawnDevicesUnchanged(t *testing.T) {
+	t.Parallel()
 	for seed := int64(0); seed < 50; seed++ {
 		build := func(req []ApplianceVendor) *Environment {
 			env, err := GenerateEnvironment(&SeedConfig{Shared: seed, Systems: -1, Users: -1, Groups: -1, Services: -1,
@@ -135,6 +137,7 @@ func TestRequiredHostsCountPerEntry(t *testing.T) {
 // requirements differ but overlap (a wel entry with any role and one limited
 // to domain controllers).
 func TestSameKeyEntriesWithOverlappingRequirementsGetTheirOwnHosts(t *testing.T) {
+	t.Parallel()
 	anyWin := HostRequirement{OS: OSWindows, Roles: []SystemRole{RoleDC, RoleServer, RoleWorkstation}}
 	dc := HostRequirement{OS: OSWindows, Roles: []SystemRole{RoleDC}}
 	for seed := int64(0); seed < 300; seed++ {
@@ -159,6 +162,7 @@ func TestSameKeyEntriesWithOverlappingRequirementsGetTheirOwnHosts(t *testing.T)
 // host (an earlier overlapping requirement took a drawn host it does not
 // accept) gets every missing host appended, not just one.
 func TestOverlappingRequirementsGetTheirOwnHostsInSmallFleets(t *testing.T) {
+	t.Parallel()
 	anyWin := HostRequirement{OS: OSWindows, Roles: []SystemRole{RoleDC, RoleServer, RoleWorkstation}}
 	dc := HostRequirement{OS: OSWindows, Roles: []SystemRole{RoleDC}}
 	for systems := 1; systems <= 10; systems++ {

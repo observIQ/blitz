@@ -10,6 +10,7 @@ import (
 // routing devices as required, appended after the drawn fleet so the drawn
 // devices never move.
 func TestRequiredRoutersAreAdded(t *testing.T) {
+	t.Parallel()
 	for seed := int64(0); seed < 50; seed++ {
 		seeds := NewSeedConfig()
 		seeds.Shared = seed

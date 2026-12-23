@@ -1,10 +1,18 @@
 package datagen
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"math/rand"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/observiq/blitz/internal/scaletest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNamePools(t *testing.T) {
@@ -216,4 +224,95 @@ func TestGenerateUsersInternalConsistency(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A SID belongs to one user or group. Resolving a repeat must draw nothing, so only the
+// SID of the later user moves.
+func TestUserSIDsAreUnique(t *testing.T) {
+	t.Parallel()
+	resolved := 0
+	check := func(seed int64, count int) {
+		domain := GenerateDomainIdentity(seed, "contoso.com", fixedNow)
+		users, err := GenerateUsers(seed, count, domain)
+		require.NoError(t, err)
+		groups, err := GenerateGroups(seed, MaxGroupCount, 0, domain, users)
+		require.NoError(t, err)
+		taken := map[string]bool{}
+		for _, g := range groups {
+			require.False(t, taken[g.SID], g.Name)
+			taken[g.SID] = true
+		}
+		r := rand.New(rand.NewSource(seed)) // #nosec G404 -- test
+		for _, u := range users {
+			drawn, err := GenerateUserIdentity(r, domain)
+			require.NoError(t, err)
+			require.Equal(t, []string{drawn.FirstName, drawn.LastName, drawn.Department, drawn.Title}, []string{u.FirstName, u.LastName, u.Department, u.Title})
+			if taken[drawn.SID] {
+				resolved++
+			} else {
+				require.Equal(t, drawn.SID, u.SID, "a SID that is free stays")
+			}
+			require.False(t, taken[u.SID], "seed %d: %s has the SID %s of another", seed, u.Username, u.SID)
+			taken[u.SID] = true
+			rid, err := strconv.Atoi(strings.TrimPrefix(u.SID, domain.DomainSID+"-"))
+			require.NoError(t, err)
+			require.GreaterOrEqual(t, rid, 1000)
+			require.Less(t, rid, 51000)
+		}
+	}
+	for seed := range int64(20) {
+		check(seed, 3000)
+	}
+	require.Positive(t, resolved)
+	check(1, 49_990) // all there are, besides those of the groups
+}
+
+// Which RID a user gets is part of what a seed gives.
+func TestUsersOfALargeDomainKeepTheirSIDs(t *testing.T) {
+	t.Parallel()
+	for count, want := range map[int]string{
+		49_990: "0a34e0fa8d30bd8781b847e87256689e8bed010096431dcd19fa626c0d4d0d5e",
+		60_000: "248e3208e9e79d9233b1d6dec4835f91f0ba5cb825c955a533f44638ced9bad8",
+		98_990: "ee95feca1ebbd563af63040c430cd318d528746e9256c5fcc2e44feeb50589bb",
+	} {
+		h := sha256.New()
+		for seed := range int64(3) {
+			users, err := GenerateUsers(seed, count, GenerateDomainIdentity(seed, "contoso.com", fixedNow))
+			require.NoError(t, err)
+			for _, u := range users {
+				_, _ = fmt.Fprintln(h, u.Username, u.SID)
+			}
+		}
+		assert.Equal(t, want, hex.EncodeToString(h.Sum(nil)), "%d users", count)
+	}
+}
+
+// Finding a free RID must not take longer the more of them are gone. The larger number
+// takes nearly all of them.
+func TestLargeDomainsTakeTimeInProportion(t *testing.T) {
+	domain := GenerateDomainIdentity(1, "contoso.com", fixedNow)
+	scaletest.RequireLinear(t, 24_747, func(users int) func() {
+		return func() {
+			_, err := GenerateUsers(1, users, domain)
+			require.NoError(t, err)
+		}
+	})
+}
+
+// More users than that take RIDs up to those of machines, and there is an end to it.
+func TestUserSIDsRunOut(t *testing.T) {
+	t.Parallel()
+	domain := GenerateDomainIdentity(1, "contoso.com", fixedNow)
+	users, err := GenerateUsers(1, 98_990, domain)
+	require.NoError(t, err)
+	seen := map[string]bool{}
+	for _, u := range users {
+		require.False(t, seen[u.SID], u.SID)
+		rid, err := strconv.Atoi(strings.TrimPrefix(u.SID, domain.DomainSID+"-"))
+		require.NoError(t, err)
+		require.Less(t, rid, firstNewRID)
+		seen[u.SID] = true
+	}
+	_, err = GenerateUsers(1, 98_991, domain)
+	require.ErrorContains(t, err, "98990 users")
 }

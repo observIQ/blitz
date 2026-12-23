@@ -376,6 +376,7 @@ func TestGenerateEnvironmentCARelativeValidityWindow(t *testing.T) {
 // the drawn fleet or among the hosts the environment appends for required
 // entries, and that each system's FQDN and certificate name its own hostname.
 func TestSystemHostnamesAreUnique(t *testing.T) {
+	t.Parallel()
 	required := []HostRequirement{
 		{OS: OSWindows, Roles: []SystemRole{RoleDC, RoleServer, RoleWorkstation}},
 		{OS: OSWindows, Roles: []SystemRole{RoleDC}},

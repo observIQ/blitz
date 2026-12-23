@@ -151,6 +151,27 @@ func filledEnvironment(t *testing.T, bit int) *datagen.Environment {
 		place(env.ObjectStores[i].Location)
 		env.ObjectStores[i].Location.Unit, env.ObjectStores[i].Location.Units = 0, 0
 	}
+	// The security identities refer to the others by name.
+	d := env.Directory
+	d.CAHost = env.Systems[0].Hostname
+	for i, s := range env.Systems {
+		s.Role = datagen.RoleDC
+		user, store := env.Users[i].Username, env.ObjectStores[i].Hostname
+		d.ComputerAccounts[i].Hostname = s.Hostname
+		d.DomainControllers[i].Hostname, d.DomainControllers[i].Site = s.Hostname, env.Domain.Sites[i]
+		env.ServiceAccounts[i].Hosts = []string{s.Hostname, env.Systems[1-i].Hostname}
+		env.ServiceAccounts[i].Owner = user
+		env.Certificates[i].MachineID = env.Machines()[i].ID
+		env.Certificates[i].Owner = user
+		env.Certificates[i].Cert.Issuer = env.Domain.CA.CommonName
+		env.AccessRoles[i].ObjectStore, env.AccessRoles[i].Members = store, []string{user, env.Users[1-i].Username}
+		env.AccessPolicies[i].ObjectStore = store
+		for j := range env.AccessPolicies[i].Grants {
+			env.AccessPolicies[i].Grants[j].Account = env.ServiceAccounts[0].Name
+		}
+	}
+	env.ServiceAccounts[0].Kind = datagen.ServiceAccountObjectStore
+	env.ServiceAccounts[0].ObjectStore = env.ObjectStores[1].Hostname
 	return env
 }
 

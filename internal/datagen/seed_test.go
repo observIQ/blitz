@@ -76,6 +76,10 @@ func TestSeedConfigResolveSeed(t *testing.T) {
 		if got := sc.ResolveSeed(IdentityPhysicalLocations); got != 9 {
 			t.Errorf("ResolveSeed(IdentityPhysicalLocations) = %d, want 9", got)
 		}
+		sc.Security = 10
+		if got := sc.ResolveSeed(IdentitySecurity); got != 10 {
+			t.Errorf("ResolveSeed(IdentitySecurity) = %d, want 10", got)
+		}
 	})
 
 	t.Run("unknown type returns shared", func(t *testing.T) {
@@ -143,7 +147,7 @@ func TestNewSeedConfig(t *testing.T) {
 	}
 	if sc.Systems != -1 || sc.Users != -1 || sc.Groups != -1 ||
 		sc.Services != -1 || sc.Applications != -1 || sc.Networks != -1 || sc.MachineTypes != -1 ||
-		sc.Time != -1 || sc.PhysicalLocations != -1 {
+		sc.Time != -1 || sc.PhysicalLocations != -1 || sc.Security != -1 {
 		t.Errorf("NewSeedConfig() did not initialize all per-type fields to -1: %+v", sc)
 	}
 }

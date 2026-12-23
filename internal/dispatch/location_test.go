@@ -26,8 +26,8 @@ func locationsOf(t *testing.T, env *datagen.Environment) map[string]datagen.Phys
 }
 
 // TestSharedEnvironmentPlacesEveryMachine pins that the hosts and devices a
-// provider adds for other instances have a location, and that those instances
-// get the same answers about it.
+// provider adds for other instances have a location and an account, and that
+// those instances get the same answers about them.
 func TestSharedEnvironmentPlacesEveryMachine(t *testing.T) {
 	roles := map[datagen.SystemRole]bool{}
 	oses := map[datagen.OSType]bool{}
@@ -39,6 +39,12 @@ func TestSharedEnvironmentPlacesEveryMachine(t *testing.T) {
 			require.NoError(t, err)
 			decoded := overTheWire(t, env)
 			require.Equal(t, locationsOf(t, env), locationsOf(t, decoded))
+
+			require.NoError(t, datagen.ValidateSecurity(env))
+			require.Len(t, env.Directory.ComputerAccounts, len(env.Systems))
+			require.NotEmpty(t, env.Directory.DomainControllers)
+			require.Equal(t, env.Directory, decoded.Directory)
+			require.Equal(t, env.ServiceAccounts, decoded.ServiceAccounts)
 
 			for _, s := range env.Systems {
 				roles[s.Role], oses[s.OSInfo.Type] = true, true

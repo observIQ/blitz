@@ -52,12 +52,28 @@ func TestGenerateGroups(t *testing.T) {
 		if !names["Domain Users"] {
 			t.Error("expected 'Domain Users' group")
 		}
+		if !names["DnsAdmins"] {
+			t.Error("expected 'DnsAdmins' group")
+		}
 	})
 
 	t.Run("SID format", func(t *testing.T) {
+		// From Microsoft's list of Active Directory security groups.
+		builtin := map[string]string{
+			"Server Operators": "S-1-5-32-549", "Backup Operators": "S-1-5-32-551", "Remote Desktop Users": "S-1-5-32-555",
+		}
 		for _, g := range groups {
-			if !strings.HasPrefix(g.SID, "S-1-5-21-") {
-				t.Errorf("group SID %q should start with S-1-5-21-", g.SID)
+			want, container := builtin[g.Name], "CN=Builtin,"
+			if want == "" {
+				want, container = domain.DomainSID+"-", "CN=Users,"
+			} else if g.SID != want {
+				t.Errorf("group %q has the SID %q, want %q", g.Name, g.SID, want)
+			}
+			if !strings.HasPrefix(g.SID, want) {
+				t.Errorf("group SID %q should start with %q", g.SID, want)
+			}
+			if !strings.HasSuffix(g.Name, "-Team") && !strings.Contains(g.DN, ","+container) {
+				t.Errorf("group DN %q should be in %s", g.DN, container)
 			}
 		}
 	})
