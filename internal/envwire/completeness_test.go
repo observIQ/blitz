@@ -1,0 +1,247 @@
+package envwire
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/observiq/blitz/internal/datagen"
+	environmentv1 "github.com/observiq/blitz/proto/blitz/environment/v1"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/reflect/protoreflect"
+)
+
+// excluded lists the fields that never leave the process, as "Type.Field",
+// with the reason. Every other field reachable from datagen.Environment must
+// be on the wire. docs/environment-schema.md repeats this list.
+var excluded = map[string]string{
+	"Environment.picksMu": "lock, meaningless in another process",
+	"Environment.picks":   "cache of host selections, rebuilt by the reader's own lookups",
+}
+
+// references lists the fields that point at a user of the same environment,
+// with the wire field that carries the user's username.
+var references = map[string]protoreflect.Name{
+	"StorageSystemIdentity.AdminUserRef": "admin_username",
+	"NetworkSystemIdentity.AdminUserRef": "admin_username",
+}
+
+// wireOnly lists the wire fields that describe the snapshot itself, so no
+// datagen field feeds them.
+var wireOnly = map[protoreflect.FullName]bool{
+	"blitz.environment.v1.Environment.schema_version": true,
+	"blitz.environment.v1.Environment.trace_context":  true,
+}
+
+var timeType = reflect.TypeFor[time.Time]()
+
+// TestEveryFieldIsOnTheWire fails when a struct reachable from
+// datagen.Environment gains a field that is neither converted nor excluded. A
+// wire field must carry the datagen field of the same name, so two fields that
+// are swapped fail too.
+func TestEveryFieldIsOnTheWire(t *testing.T) {
+	// Every other field gets its own value, but a bool has only two. Each pass
+	// sets bools from another bit of the running count, so any two bools near
+	// each other differ in some pass.
+	for bit := range 4 {
+		t.Run(fmt.Sprintf("pass %d", bit), func(t *testing.T) {
+			env := filledEnvironment(t, bit)
+			pb, err := ToProto(env)
+			require.NoError(t, err)
+
+			c := &comparison{t: t, goFields: map[string]bool{}, wireFields: map[protoreflect.FullName]bool{}}
+			c.message(reflect.ValueOf(env).Elem(), pb.ProtoReflect())
+			c.reportUnvisited(pb.ProtoReflect().Descriptor(), map[protoreflect.FullName]bool{})
+			for _, listed := range [][]string{keys(excluded), keys(references)} {
+				for _, field := range listed {
+					assert.True(t, c.goFields[field], "%s is listed in this test but no longer exists", field)
+				}
+			}
+
+			b, err := Marshal(pb)
+			require.NoError(t, err)
+			decoded, err := Unmarshal(b)
+			require.NoError(t, err)
+			got, err := FromProto(decoded)
+			require.NoError(t, err)
+			assert.Equal(t, env, got, "a field on the wire was not read back")
+			require.Len(t, got.Users, 2)
+			require.Len(t, got.StorageSystems, 2)
+			require.Len(t, got.NetworkSystems, 2)
+			assert.Same(t, got.Users[0], got.StorageSystems[0].AdminUserRef)
+			assert.Same(t, got.Users[1], got.NetworkSystems[1].AdminUserRef)
+		})
+	}
+}
+
+func keys(m any) []string {
+	var out []string
+	for _, k := range reflect.ValueOf(m).MapKeys() {
+		out = append(out, k.String())
+	}
+	return out
+}
+
+// filledEnvironment returns an Environment with a distinct non-zero value in
+// every field that belongs on the wire.
+func filledEnvironment(t *testing.T, bit int) *datagen.Environment {
+	t.Helper()
+	env := &datagen.Environment{}
+	n := 0
+	fill(t, reflect.ValueOf(env).Elem(), &n, bit)
+	for i := range env.StorageSystems {
+		env.StorageSystems[i].AdminUserRef = env.Users[i]
+		env.NetworkSystems[i].AdminUserRef = env.Users[i]
+	}
+	return env
+}
+
+func fill(t *testing.T, v reflect.Value, n *int, bit int) {
+	t.Helper()
+	*n++
+	if v.Type() == timeType {
+		v.Set(reflect.ValueOf(time.Unix(int64(*n), int64(*n)).UTC()))
+		return
+	}
+	switch v.Kind() {
+	case reflect.Struct:
+		for i := range v.NumField() {
+			f := v.Type().Field(i)
+			field := v.Type().Name() + "." + f.Name
+			if excluded[field] != "" || references[field] != "" {
+				continue
+			}
+			require.True(t, f.IsExported(), "%s is new and unexported: list it in excluded with the reason", field)
+			fill(t, v.Field(i), n, bit)
+		}
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		fill(t, v.Elem(), n, bit)
+	case reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 2, 2))
+		fill(t, v.Index(0), n, bit)
+		fill(t, v.Index(1), n, bit)
+	case reflect.String:
+		v.SetString(fmt.Sprintf("value-%d", *n))
+	case reflect.Int:
+		v.SetInt(int64(*n))
+	case reflect.Float64:
+		v.SetFloat(float64(*n) + 0.5)
+	case reflect.Bool:
+		v.SetBool(*n>>bit&1 == 1)
+	default:
+		t.Fatalf("this test cannot fill a %s: teach it how", v.Type())
+	}
+}
+
+// comparison walks a datagen struct and its message together.
+type comparison struct {
+	t          *testing.T
+	goFields   map[string]bool
+	wireFields map[protoreflect.FullName]bool
+}
+
+func (c *comparison) message(v reflect.Value, m protoreflect.Message) {
+	c.t.Helper()
+	for i := range v.NumField() {
+		field := v.Type().Name() + "." + v.Type().Field(i).Name
+		c.goFields[field] = true
+		if excluded[field] != "" {
+			continue
+		}
+		fd := wireField(m.Descriptor(), field)
+		if fd == nil {
+			c.t.Errorf("%s is not on the wire: add it to environment.proto and to this package, or list it in excluded with the reason", field)
+			continue
+		}
+		c.wireFields[fd.FullName()] = true
+		if references[field] != "" {
+			user := v.Field(i).Interface().(*datagen.UserIdentity)
+			assert.Equal(c.t, user.Username, m.Get(fd).String(), "%s on the wire", field)
+			continue
+		}
+		if v.Field(i).Kind() != reflect.Slice {
+			if fd.Message() != nil && !m.Has(fd) {
+				c.t.Errorf("%s is in the schema but ToProto does not set it", field)
+				continue
+			}
+			c.value(field, v.Field(i), m.Get(fd))
+			continue
+		}
+		list := m.Get(fd).List()
+		if !assert.Equal(c.t, v.Field(i).Len(), list.Len(), "length of %s on the wire", field) {
+			continue
+		}
+		for j := range list.Len() {
+			c.value(field, v.Field(i).Index(j), list.Get(j))
+		}
+	}
+}
+
+func (c *comparison) value(field string, v reflect.Value, w protoreflect.Value) {
+	c.t.Helper()
+	if v.Kind() == reflect.Pointer {
+		v = v.Elem()
+	}
+	if v.Type() == timeType {
+		ts := w.Message()
+		fds := ts.Descriptor().Fields()
+		want := v.Interface().(time.Time)
+		assert.Equal(c.t, want.Unix(), ts.Get(fds.ByName("seconds")).Int(), "seconds of %s on the wire", field)
+		assert.Equal(c.t, int64(want.Nanosecond()), ts.Get(fds.ByName("nanos")).Int(), "nanos of %s on the wire", field)
+		return
+	}
+	switch v.Kind() {
+	case reflect.Struct:
+		c.message(v, w.Message())
+	case reflect.String:
+		assert.Equal(c.t, v.String(), w.String(), "%s on the wire", field)
+	case reflect.Int:
+		assert.Equal(c.t, v.Int(), w.Int(), "%s on the wire", field)
+	case reflect.Float64:
+		assert.Equal(c.t, v.Float(), w.Float(), "%s on the wire", field)
+	case reflect.Bool:
+		assert.Equal(c.t, v.Bool(), w.Bool(), "%s on the wire", field)
+	default:
+		c.t.Fatalf("this test cannot compare a %s: teach it how", v.Type())
+	}
+}
+
+// reportUnvisited fails for each field of md, and of the messages it holds,
+// that no datagen field was compared with.
+func (c *comparison) reportUnvisited(md protoreflect.MessageDescriptor, seen map[protoreflect.FullName]bool) {
+	c.t.Helper()
+	if seen[md.FullName()] || md.ParentFile().Path() != environmentv1.File_blitz_environment_v1_environment_proto.Path() {
+		return
+	}
+	seen[md.FullName()] = true
+	for i := range md.Fields().Len() {
+		fd := md.Fields().Get(i)
+		if wireOnly[fd.FullName()] {
+			continue
+		}
+		assert.True(c.t, c.wireFields[fd.FullName()], "no datagen field feeds %s", fd.FullName())
+		if fd.Message() != nil {
+			c.reportUnvisited(fd.Message(), seen)
+		}
+	}
+}
+
+// wireField finds the wire field for a "Type.Field" datagen field: the one
+// with the same name in snake_case.
+func wireField(md protoreflect.MessageDescriptor, field string) protoreflect.FieldDescriptor {
+	if name := references[field]; name != "" {
+		return md.Fields().ByName(name)
+	}
+	_, name, _ := strings.Cut(field, ".")
+	for i := range md.Fields().Len() {
+		fd := md.Fields().Get(i)
+		if strings.EqualFold(name, strings.ReplaceAll(string(fd.Name()), "_", "")) {
+			return fd
+		}
+	}
+	return nil
+}
