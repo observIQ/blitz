@@ -59,7 +59,7 @@ func drawnSystems(t *testing.T, seed int64, count int) []*SystemIdentity {
 // identityOf leaves out what depends on the other machines.
 func identityOf(s *SystemIdentity) *SystemIdentity {
 	c := *s
-	c.Interfaces, c.Clock, c.Location = nil, nil, nil
+	c.Interfaces, c.Clock, c.Location, c.Hardware = nil, nil, nil, nil
 	return &c
 }
 
