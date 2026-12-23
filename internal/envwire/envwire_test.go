@@ -343,6 +343,7 @@ func TestToProtoRejects(t *testing.T) {
 		"nil change event":     {&datagen.Environment{ChangeEvents: []*datagen.ChangeEvent{nil}}, "change_events[0] is nil"},
 		"change event time":    {&datagen.Environment{ChangeEvents: []*datagen.ChangeEvent{{Time: year10000}}}, "change_events.time"},
 		"change to nobody":     {&datagen.Environment{ChangeEvents: []*datagen.ChangeEvent{{Time: fixedNow, Kind: datagen.ChangeDeploy, Target: datagen.Endpoint{MachineID: "system/nobody"}}}}, `"system/nobody"`},
+		"parentless part":      {&datagen.Environment{Systems: []*datagen.SystemIdentity{{Hardware: &datagen.Hardware{Components: []datagen.Component{{ID: "fan-1", Type: "fan", Parent: "psu-9"}}}}}}, `"psu-9"`},
 		"network device admin": {&datagen.Environment{NetworkSystems: []*datagen.NetworkSystemIdentity{{AdminUserRef: alice}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -377,6 +378,8 @@ func TestFromProtoRejects(t *testing.T) {
 		"nil user program":  {&environmentv1.Environment{UserPrograms: []*environmentv1.UserProgram{nil}}, "user_programs[0] is nil"},
 		"nil change event":  {&environmentv1.Environment{ChangeEvents: []*environmentv1.ChangeEvent{nil}}, "change_events[0] is nil"},
 		"change to nobody":  {&environmentv1.Environment{ChangeEvents: []*environmentv1.ChangeEvent{{Time: timestamppb.New(fixedNow), Kind: "deploy", Target: &environmentv1.RelationshipEndpoint{MachineId: "system/nobody"}}}}, `"system/nobody"`},
+		"nil component":     {&environmentv1.Environment{Systems: []*environmentv1.System{{Hardware: &environmentv1.Hardware{Components: []*environmentv1.Component{nil}}}}}, "hardware.components[0] is nil"},
+		"parentless part":   {&environmentv1.Environment{Mainframes: []*environmentv1.Mainframe{{Hardware: &environmentv1.Hardware{Components: []*environmentv1.Component{{Id: "fan-1", Type: "fan", Parent: "psu-9"}}}}}}, `"psu-9"`},
 		"unknown admin":     {&environmentv1.Environment{NetworkSystems: []*environmentv1.NetworkSystem{{AdminUsername: "alice"}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {

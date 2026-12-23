@@ -203,6 +203,23 @@ func filledEnvironment(t *testing.T, bit int) *datagen.Environment {
 		c.Rate, c.Latency, c.PeerRate = c.Rate/100, c.Latency/100, c.PeerRate/100
 		c.Peers = []datagen.Endpoint{env.Relationships[i].To, env.Relationships[1-i].To}
 	}
+	// Hardware is on a feed of its rack, and its parts are part of each other.
+	for i := range env.Systems {
+		all := []*datagen.Hardware{
+			env.Systems[i].Hardware, env.StorageSystems[i].Hardware, env.NetworkSystems[i].Hardware, env.BackupAppliances[i].Hardware,
+			env.HCINodes[i].Hardware, env.Mainframes[i].Hardware, env.EdgeGateways[i].Hardware,
+		}
+		for j := range env.ObjectStores[i].Nodes {
+			all = append(all, env.ObjectStores[i].Nodes[j].Hardware)
+		}
+		for _, h := range all {
+			h.SuppliesNeeded = 1
+			h.Components[0].Type = datagen.ComponentPowerSupply
+			for j := range h.Components {
+				h.Components[j].Parent, h.Components[j].Feed = h.Components[1-j].ID, rack.PowerFeeds[j]
+			}
+		}
+	}
 	return env
 }
 

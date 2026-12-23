@@ -446,6 +446,9 @@ func TestPhysicalLocationsSeedDrivesOnlyTheLocations(t *testing.T) {
 	assert.NotEqual(t, locations(first), locations(other))
 	dropLocations(first)
 	dropLocations(other)
+	// The height of a server says which model it is, and its rack where it is plugged in.
+	dropHardware(first)
+	dropHardware(other)
 	assert.Equal(t, first, other)
 }
 

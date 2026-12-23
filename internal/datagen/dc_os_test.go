@@ -59,7 +59,7 @@ func drawnSystems(t *testing.T, seed int64, count int) []*SystemIdentity {
 // identityOf leaves out what depends on the other machines.
 func identityOf(s *SystemIdentity) *SystemIdentity {
 	c := *s
-	c.Interfaces, c.Clock, c.Location = nil, nil, nil
+	c.Interfaces, c.Clock, c.Location, c.Hardware = nil, nil, nil, nil
 	if s.Role == RoleDC { // the first one has the CA
 		c.Services = slices.DeleteFunc(slices.Clone(s.Services), func(v *ServiceIdentity) bool { return v.Name == "CertSvc" })
 		c.Applications = slices.DeleteFunc(slices.Clone(s.Applications), func(a *ApplicationIdentity) bool {
