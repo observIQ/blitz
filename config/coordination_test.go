@@ -1,0 +1,97 @@
+package config_test
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/nats-io/nats-server/v2/server"
+	"github.com/observiq/blitz/config"
+	"github.com/observiq/blitz/coordination"
+	"github.com/observiq/blitz/embed"
+	"github.com/stretchr/testify/require"
+)
+
+// TestEmbeddedInstancesShareAnEnvironment runs two embedded Blitz sessions
+// through the public API. One gives its records' hosts to the other.
+func TestEmbeddedInstancesShareAnEnvironment(t *testing.T) {
+	srv, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: server.RANDOM_PORT, NoLog: true, NoSigs: true})
+	require.NoError(t, err)
+	srv.Start()
+	t.Cleanup(func() {
+		srv.Shutdown()
+		srv.WaitForShutdown()
+	})
+	require.True(t, srv.ReadyForConnections(10*time.Second))
+
+	hosts := map[string]string{}
+	for _, instance := range []string{"a", "b"} {
+		yaml := fmt.Appendf(nil, `
+generator:
+  type: json
+  json:
+    rate: 1ms
+output:
+  type: nop
+coordination:
+  servers: [%q]
+  instance: %s
+  environmentProvider: a
+`, srv.ClientURL(), instance)
+		consumer := &hostConsumer{host: make(chan string, 1)}
+		opts := config.EmbedOpts{LogConsumer: consumer}
+		_, err := config.LoadModules(yaml, opts)
+		require.ErrorContains(t, err, "EmbedOpts.Coordination", "never silently uncoordinated")
+
+		opts.Coordination, err = config.NewCoordination(yaml, opts)
+		require.NoError(t, err)
+		_, err = config.LoadModules(yaml, opts)
+		require.ErrorIs(t, err, coordination.ErrNotRunning)
+		require.NoError(t, opts.Coordination.Start(context.Background()))
+		t.Cleanup(func() { require.NoError(t, opts.Coordination.Stop(context.Background())) })
+		modules, err := config.LoadModules(yaml, opts)
+		require.NoError(t, err)
+
+		runner, err := embed.New(embed.Config{Modules: modules})
+		require.NoError(t, err)
+		require.NoError(t, runner.Start(context.Background(), embed.Host{Logs: consumer}))
+		hosts[instance] = <-consumer.host
+		require.NoError(t, runner.Stop(context.Background()))
+	}
+	require.NotEmpty(t, hosts["a"])
+	require.Equal(t, hosts["a"], hosts["b"], "the same generator in the same environment describes the same host")
+}
+
+// hostConsumer keeps the host of the first record.
+type hostConsumer struct{ host chan string }
+
+func (c *hostConsumer) ConsumeLogs(_ context.Context, records []embed.LogRecord) error {
+	for _, r := range records {
+		select {
+		case c.host <- fmt.Sprint(r.Metadata.Resource["host.name"]):
+		default:
+		}
+	}
+	return nil
+}
+
+func TestNewCoordination(t *testing.T) {
+	off := []byte("generator: {type: json}\noutput: {type: nop}\n")
+	node, err := config.NewCoordination(off, config.EmbedOpts{})
+	require.NoError(t, err)
+	require.Nil(t, node, "coordination is off")
+
+	_, err = config.NewCoordination([]byte("a: b: c"), config.EmbedOpts{})
+	require.Error(t, err)
+
+	on := []byte("generator: {type: json}\noutput: {type: nop}\ncoordination: {servers: ['nats://x'], instance: a, environmentProvider: a}\n")
+	node, err = config.NewCoordination(on, config.EmbedOpts{EnvOverrides: map[string]string{"coordination.instance": "b c"}})
+	require.ErrorContains(t, err, "instance", "overrides apply")
+	require.Nil(t, node)
+
+	node, err = config.NewCoordination(on, config.EmbedOpts{})
+	require.NoError(t, err)
+	_, err = config.LoadModules(off, config.EmbedOpts{LogConsumer: &mockConsumer{}, Coordination: node})
+	require.ErrorContains(t, err, "EmbedOpts.Coordination")
+}

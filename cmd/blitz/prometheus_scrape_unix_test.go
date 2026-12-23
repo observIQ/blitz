@@ -66,18 +66,3 @@ func TestRunServesPrometheusScrape(t *testing.T) {
 		t.Fatal("run did not stop on SIGTERM")
 	}
 }
-
-// freeAddrs returns n distinct loopback addresses with ports free at call
-// time. Every listener stays open until all n are picked, so the kernel cannot
-// hand the same port out twice.
-func freeAddrs(t *testing.T, n int) []net.Addr {
-	t.Helper()
-	addrs := make([]net.Addr, 0, n)
-	for range n {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		require.NoError(t, err)
-		defer func() { _ = l.Close() }()
-		addrs = append(addrs, l.Addr())
-	}
-	return addrs
-}
