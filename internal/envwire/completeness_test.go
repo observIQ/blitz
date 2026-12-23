@@ -111,6 +111,47 @@ func filledEnvironment(t *testing.T, bit int) *datagen.Environment {
 			m.Upstream, m.Stratum = second.Hostname, 3
 		}
 	}
+	// Every location has to be a slot of its own in a rack that exists, and racks
+	// have at most 100 units.
+	height := 0
+	for _, site := range env.Sites {
+		rooms := site.Rooms
+		for _, d := range site.Datacenters {
+			rooms = append(rooms, d.Rooms...)
+		}
+		for _, room := range rooms {
+			for _, row := range room.Rows {
+				for _, r := range row.Racks {
+					height++
+					r.Units = height
+				}
+			}
+		}
+	}
+	rack := env.Sites[1].Datacenters[1].Rooms[1].Rows[1].Racks[1]
+	rack.Units = 100
+	unit := 0
+	place := func(l *datagen.PhysicalLocation) {
+		unit++
+		*l = datagen.PhysicalLocation{
+			Site: env.Sites[1].Name, Datacenter: env.Sites[1].Datacenters[1].Name, Room: env.Sites[1].Datacenters[1].Rooms[1].Name,
+			Row: env.Sites[1].Datacenters[1].Rooms[1].Rows[1].Name, Rack: rack.Name, Unit: unit, Units: 1,
+		}
+	}
+	for i := range env.Systems {
+		for _, l := range []*datagen.PhysicalLocation{
+			env.Systems[i].Location, env.StorageSystems[i].Location, env.NetworkSystems[i].Location,
+			env.BackupAppliances[i].Location, env.HCINodes[i].Location, env.Mainframes[i].Location, env.EdgeGateways[i].Location,
+		} {
+			place(l)
+		}
+		for j := range env.ObjectStores[i].Nodes {
+			place(env.ObjectStores[i].Nodes[j].Location)
+		}
+		// A store's own location has no units, because its nodes fill them.
+		place(env.ObjectStores[i].Location)
+		env.ObjectStores[i].Location.Unit, env.ObjectStores[i].Location.Units = 0, 0
+	}
 	return env
 }
 

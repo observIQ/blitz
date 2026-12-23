@@ -204,7 +204,7 @@ func TestEarlierDeviceFieldsKeepTheirSeededValues(t *testing.T) {
 		var devices []map[string]any
 		require.NoError(t, json.Unmarshal(b, &devices))
 		for _, d := range devices {
-			for _, later := range []string{"VPNTermination", "WANOptimization", "Proxy", "DPI", "Clock"} {
+			for _, later := range []string{"VPNTermination", "WANOptimization", "Proxy", "DPI", "Clock", "Location"} {
 				delete(d, later)
 			}
 		}
