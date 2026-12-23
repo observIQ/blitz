@@ -17,6 +17,7 @@ var laterFields = regexp.MustCompile(`,"BuiltForApps":false|,"Clock":null|,"Loca
 
 // Adding machine types must not move anything a seed already produced: this is
 // the hash of 50 seeded environments. It changes only when a wrong value is corrected.
+// TestFleetsWithoutConflictsKeepTheirAddresses covers the addresses.
 func TestEarlierIdentitiesKeepTheirSeededValues(t *testing.T) {
 	t.Parallel()
 	h := sha256.New()
@@ -35,6 +36,7 @@ func TestEarlierIdentitiesKeepTheirSeededValues(t *testing.T) {
 			s.Capacity = StorageCapacity{}
 		}
 		// Newer than the hash.
+		dropAddresses(env)
 		dropClocks(env)
 		dropLocations(env)
 		dropHardware(env)
@@ -42,5 +44,5 @@ func TestEarlierIdentitiesKeepTheirSeededValues(t *testing.T) {
 		require.NoError(t, err)
 		_, _ = h.Write(laterFields.ReplaceAll(b, nil))
 	}
-	assert.Equal(t, "3ddce64bfa7c8263638a2d256f4b0e70d244645225f62f71cff039bb8fdd2bcd", hex.EncodeToString(h.Sum(nil)))
+	assert.Equal(t, "5dc6597c7bb5367015c2366f0e1c8dd25c7a729189ed892cd6d14521a563ec12", hex.EncodeToString(h.Sum(nil)))
 }

@@ -477,11 +477,16 @@ func TestDivideOddFleets(t *testing.T) {
 		}
 		return env
 	}
+	book := func(env *Environment) *addressBook {
+		b, err := newAddressBook(env)
+		require.NoError(t, err)
+		return b
+	}
 	nowhere := fleet("one", "two", "three")
-	require.NoError(t, addPartitions(nowhere, newPlacer(1), sharedSeed(1), &EnvironmentOpts{Partitions: instanceNames(2)}))
+	require.NoError(t, addPartitions(nowhere, newPlacer(1), book(nowhere), sharedSeed(1), &EnvironmentOpts{Partitions: instanceNames(2)}))
 	partitionsOf(t, nowhere)
 	more := fleet("one")
-	require.NoError(t, addPartitions(more, newPlacer(1), sharedSeed(1), &EnvironmentOpts{Partitions: instanceNames(3)}))
+	require.NoError(t, addPartitions(more, newPlacer(1), book(more), sharedSeed(1), &EnvironmentOpts{Partitions: instanceNames(3)}))
 	require.Len(t, more.Partitions, 3)
 	partitionsOf(t, more)
 }
@@ -537,7 +542,7 @@ func TestAnAddedMainframeHasASysplexOfItsOwn(t *testing.T) {
 	}
 	seeds := NewSeedConfig()
 	seeds.Shared = 1
-	for _, need := range kindNeeds(env, newPlacer(1), seeds, nil) {
+	for _, need := range kindNeeds(env, newPlacer(1), nil, seeds, nil) {
 		if need.accepts(env.Mainframes[0]) {
 			added, _, err := need.add()
 			require.NoError(t, err)

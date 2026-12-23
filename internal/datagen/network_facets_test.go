@@ -187,6 +187,7 @@ func TestDPIEngineMatchesModel(t *testing.T) {
 // Adding facets must not move anything a seed already produced: this is the
 // hash of 50 seeded fleets, without the later fields. It changed once since, when
 // the ports and the largest number of access points became those of the products.
+// TestFleetsWithoutConflictsKeepTheirAddresses covers the addresses.
 func TestEarlierDeviceFieldsKeepTheirSeededValues(t *testing.T) {
 	t.Parallel()
 	h := sha256.New()
@@ -199,6 +200,7 @@ func TestEarlierDeviceFieldsKeepTheirSeededValues(t *testing.T) {
 			RequiredRouters:    12,
 		})
 		require.NoError(t, err)
+		dropAddresses(env)
 		b, err := json.Marshal(env.NetworkSystems)
 		require.NoError(t, err)
 		var devices []map[string]any
@@ -212,5 +214,5 @@ func TestEarlierDeviceFieldsKeepTheirSeededValues(t *testing.T) {
 		require.NoError(t, err)
 		_, _ = h.Write(b)
 	}
-	assert.Equal(t, "e9b6f7e32a2151788f7b0866086dac8dc0cddf274ef21aef6efac3e115ce3168", hex.EncodeToString(h.Sum(nil)))
+	assert.Equal(t, "c74fe91a0a96e296754c725fcb505f26ab80778666214d62e46fcafa109cfa9f", hex.EncodeToString(h.Sum(nil)))
 }

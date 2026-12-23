@@ -371,7 +371,8 @@ func TestArraysHaveTheControllersOfTheModel(t *testing.T) {
 }
 
 // A seed gives the arrays that it gave before they had the drives their capacity takes.
-// The hash is from then. It leaves out what HPE's documentation has corrected since: the
+// The hash is from then. It leaves out the addresses, since a machine gets another one when
+// one before it has the same. It also leaves out what HPE's documentation has corrected since: the
 // capacities, the drives beyond the first, the roles of the controllers, and the WWN, WWPN, IQN and NAA.
 func TestArraysKeepTheirSeededIdentity(t *testing.T) {
 	h := sha256.New()
@@ -383,7 +384,7 @@ func TestArraysKeepTheirSeededIdentity(t *testing.T) {
 		require.Len(t, env.StorageSystems, 10)
 		for _, s := range env.StorageSystems {
 			m := s.ManagementInterface
-			_, _ = fmt.Fprintln(h, s.Vendor, s.Model, s.Serial, m.IPv4, m.SubnetID, m.MACAddress)
+			_, _ = fmt.Fprintln(h, s.Vendor, s.Model, s.Serial, m.SubnetID)
 			_, _ = fmt.Fprintf(h, "%.6f %s\n", s.Capacity.DataReductionRatio, s.Controllers[0].Serial)
 			if !strings.HasPrefix(s.Model, "StoreOnce") { // it had two controllers
 				_, _ = fmt.Fprintln(h, s.Controllers[1].Serial)
@@ -393,7 +394,7 @@ func TestArraysKeepTheirSeededIdentity(t *testing.T) {
 			}
 		}
 	}
-	require.Equal(t, "01925c688113a03badd5880f9cc8837ffbe219ded1ac57c427391c9afec9bdca", hex.EncodeToString(h.Sum(nil)))
+	require.Equal(t, "ffbce6c2f349fcef4c862338653589256788e2a3fc8944f985b4a4193eb499e5", hex.EncodeToString(h.Sum(nil)))
 }
 
 // The two Alletra MP run systems of their own, not that of the Alletra 6000.
