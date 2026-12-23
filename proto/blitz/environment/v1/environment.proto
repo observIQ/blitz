@@ -407,6 +407,16 @@ message NetworkSystem {
   // The username of the User who administers the device. Empty when there is
   // none.
   string admin_username = 14;
+
+  // VPN termination. When firewall is set, this is set exactly when
+  // firewall.vpn_termination is true.
+  VpnTermination vpn_termination = 40;
+  // WAN optimization.
+  WanOptimization wan_optimization = 41;
+  // Proxying.
+  Proxy proxy = 42;
+  // Deep packet inspection.
+  Dpi dpi = 43;
 }
 
 // L2Switching is a device's layer 2 switching capability.
@@ -463,4 +473,41 @@ message Wireless {
   string controller_mode = 2;
   // Number of access points it can manage.
   int64 max_aps = 3;
+}
+
+// VpnTermination is a device's VPN termination capability.
+message VpnTermination {
+  // Tunnel protocols: "ipsec" for site-to-site tunnels and "ssl" for remote
+  // access.
+  repeated string protocols = 1;
+  // Number of site-to-site tunnels configured. 0 when it is not known, since the
+  // vendor publishes no limit for the model.
+  int64 site_to_site_tunnels = 2;
+  // Number of remote access users it serves. 0 when protocols has no "ssl", or
+  // when it is not known, since the vendor publishes no limit for the model.
+  int64 remote_access_users = 3;
+}
+
+// WanOptimization is a device's capability to reduce the traffic it exchanges
+// with peers across the WAN.
+message WanOptimization {
+  // Whether it compresses traffic.
+  bool compression = 1;
+  // Whether it replaces data the peer has already seen.
+  bool deduplication = 2;
+}
+
+// Proxy is a device's proxy capability. At least one direction is true.
+message Proxy {
+  // Whether it proxies internal clients to outside servers.
+  bool forward = 1;
+  // Whether it proxies outside clients to internal servers.
+  bool reverse = 2;
+}
+
+// Dpi is a device's deep packet inspection capability: recognizing the
+// application behind a flow from its payload.
+message Dpi {
+  // The vendor's name for the engine, such as "App-ID" or "NBAR2".
+  string engine = 1;
 }

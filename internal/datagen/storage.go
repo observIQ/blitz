@@ -77,7 +77,7 @@ type StorageSystemIdentity struct {
 }
 
 // storageModelSpec describes a concrete storage model: its vendor, the OS
-// family it runs, its predominant drive type, and a raw-capacity range in TB.
+// family it runs, its predominant drive type, and its capacity in TB.
 type storageModelSpec struct {
 	vendor    StorageVendor
 	model     string
@@ -85,24 +85,28 @@ type storageModelSpec struct {
 	driveType string
 	minRawTB  float64
 	maxRawTB  float64
+	// sizes are for a model that comes in fixed ones, instead of the range.
+	sizes []storageSize
 }
+
+type storageSize struct{ rawTB, usableTB float64 }
 
 // hpeStorageModels is the first vendor pool: HPE Nimble, 3PAR, Alletra, and
 // StoreOnce models. Capacity ranges are representative, not exhaustive.
 var hpeStorageModels = []storageModelSpec{
-	{StorageVendorHPE, "Nimble HF20", FamilyNimbleOS, "hybrid", 21, 126},
-	{StorageVendorHPE, "Nimble HF40", FamilyNimbleOS, "hybrid", 42, 336},
-	{StorageVendorHPE, "Nimble AF40", FamilyNimbleOS, "ssd", 23, 184},
-	{StorageVendorHPE, "Nimble AF80", FamilyNimbleOS, "ssd", 46, 553},
-	{StorageVendorHPE, "3PAR 8200", Family3PAROS, "hybrid", 20, 750},
-	{StorageVendorHPE, "3PAR 8440", Family3PAROS, "ssd", 40, 2000},
-	{StorageVendorHPE, "3PAR 9450", Family3PAROS, "ssd", 50, 6000},
-	{StorageVendorHPE, "Alletra 6010", FamilyAlletraOS, "nvme-ssd", 23, 184},
-	{StorageVendorHPE, "Alletra 6030", FamilyAlletraOS, "nvme-ssd", 46, 553},
-	{StorageVendorHPE, "Alletra MP B10000", FamilyAlletraOS, "nvme-ssd", 46, 1105},
-	{StorageVendorHPE, "Alletra MP X10000", FamilyAlletraOS, "nvme-ssd", 100, 5000},
-	{StorageVendorHPE, "StoreOnce 3660", FamilyStoreOnceOS, "hdd", 36, 216},
-	{StorageVendorHPE, "StoreOnce 5260", FamilyStoreOnceOS, "hdd", 108, 1080},
+	{StorageVendorHPE, "Nimble HF20", FamilyNimbleOS, "hybrid", 21, 126, nil},
+	{StorageVendorHPE, "Nimble HF40", FamilyNimbleOS, "hybrid", 42, 336, nil},
+	{StorageVendorHPE, "Nimble AF40", FamilyNimbleOS, "ssd", 23, 184, nil},
+	{StorageVendorHPE, "Nimble AF80", FamilyNimbleOS, "ssd", 46, 553, nil},
+	{StorageVendorHPE, "3PAR 8200", Family3PAROS, "hybrid", 20, 750, nil},
+	{StorageVendorHPE, "3PAR 8440", Family3PAROS, "ssd", 40, 2000, nil},
+	{StorageVendorHPE, "3PAR 9450", Family3PAROS, "ssd", 50, 6000, nil},
+	{StorageVendorHPE, "Alletra 6010", FamilyAlletraOS, "nvme-ssd", 23, 92, nil},
+	{StorageVendorHPE, "Alletra 6030", FamilyAlletraOS, "nvme-ssd", 23, 184, nil},
+	{StorageVendorHPE, "Alletra MP B10000", FamilyArcusOS, "nvme-ssd", 46, 1105, nil},
+	{StorageVendorHPE, "Alletra MP X10000", FamilyX10000OS, "nvme-ssd", 100, 5000, nil},
+	{StorageVendorHPE, "StoreOnce 3660", FamilyStoreOnceOS, "hdd", 0, 0, []storageSize{{80, 56}, {176, 128}, {272, 200}}},
+	{StorageVendorHPE, "StoreOnce 5260", FamilyStoreOnceOS, "hdd", 0, 0, []storageSize{{192, 144}, {384, 288}, {576, 432}, {768, 576}}},
 }
 
 // Storage-fabric identifier formats. WWN/WWPN are 8-byte colon-separated hex;
@@ -237,10 +241,17 @@ func generateStorageSystem(r *rand.Rand, spec storageModelSpec) *StorageSystemId
 	os := GenerateApplianceOS(r, spec.osFamily)
 	serial := storageSerial(r, spec.vendor)
 
-	// Capacity: usable is 72-85% of raw; effective applies a 2-8x reduction.
-	raw := spec.minRawTB + r.Float64()*(spec.maxRawTB-spec.minRawTB) // #nosec G404
-	usable := raw * (0.72 + r.Float64()*0.13)                        // #nosec G404
-	reduction := 2.0 + r.Float64()*6.0                               // #nosec G404
+	// Capacity: usable is 72-85% of raw, unless the model has fixed sizes; effective
+	// applies a 2-8x reduction. Products are converted before they are added to
+	// something: fused, which some architectures do, they would round in another way.
+	size, share := r.Float64(), 0.72+float64(r.Float64()*0.13) // #nosec G404
+	raw := spec.minRawTB + float64(size*(spec.maxRawTB-spec.minRawTB))
+	usable := raw * share
+	if n := len(spec.sizes); n > 0 {
+		fixed := spec.sizes[int(size*float64(n))]
+		raw, usable = fixed.rawTB, fixed.usableTB
+	}
+	reduction := 2.0 + float64(r.Float64()*6.0) // #nosec G404
 	effective := usable * reduction
 
 	// Controllers: active/standby HA pair.

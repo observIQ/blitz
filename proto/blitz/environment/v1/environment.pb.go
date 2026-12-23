@@ -2029,6 +2029,15 @@ type NetworkSystem struct {
 	// The username of the User who administers the device. Empty when there is
 	// none.
 	AdminUsername string `protobuf:"bytes,14,opt,name=admin_username,json=adminUsername,proto3" json:"admin_username,omitempty"`
+	// VPN termination. When firewall is set, this is set exactly when
+	// firewall.vpn_termination is true.
+	VpnTermination *VpnTermination `protobuf:"bytes,40,opt,name=vpn_termination,json=vpnTermination,proto3" json:"vpn_termination,omitempty"`
+	// WAN optimization.
+	WanOptimization *WanOptimization `protobuf:"bytes,41,opt,name=wan_optimization,json=wanOptimization,proto3" json:"wan_optimization,omitempty"`
+	// Proxying.
+	Proxy *Proxy `protobuf:"bytes,42,opt,name=proxy,proto3" json:"proxy,omitempty"`
+	// Deep packet inspection.
+	Dpi           *Dpi `protobuf:"bytes,43,opt,name=dpi,proto3" json:"dpi,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2159,6 +2168,34 @@ func (x *NetworkSystem) GetAdminUsername() string {
 		return x.AdminUsername
 	}
 	return ""
+}
+
+func (x *NetworkSystem) GetVpnTermination() *VpnTermination {
+	if x != nil {
+		return x.VpnTermination
+	}
+	return nil
+}
+
+func (x *NetworkSystem) GetWanOptimization() *WanOptimization {
+	if x != nil {
+		return x.WanOptimization
+	}
+	return nil
+}
+
+func (x *NetworkSystem) GetProxy() *Proxy {
+	if x != nil {
+		return x.Proxy
+	}
+	return nil
+}
+
+func (x *NetworkSystem) GetDpi() *Dpi {
+	if x != nil {
+		return x.Dpi
+	}
+	return nil
 }
 
 // L2Switching is a device's layer 2 switching capability.
@@ -2508,6 +2545,231 @@ func (x *Wireless) GetMaxAps() int64 {
 	return 0
 }
 
+// VpnTermination is a device's VPN termination capability.
+type VpnTermination struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Tunnel protocols: "ipsec" for site-to-site tunnels and "ssl" for remote
+	// access.
+	Protocols []string `protobuf:"bytes,1,rep,name=protocols,proto3" json:"protocols,omitempty"`
+	// Number of site-to-site tunnels configured. 0 when it is not known, since the
+	// vendor publishes no limit for the model.
+	SiteToSiteTunnels int64 `protobuf:"varint,2,opt,name=site_to_site_tunnels,json=siteToSiteTunnels,proto3" json:"site_to_site_tunnels,omitempty"`
+	// Number of remote access users it serves. 0 when protocols has no "ssl", or
+	// when it is not known, since the vendor publishes no limit for the model.
+	RemoteAccessUsers int64 `protobuf:"varint,3,opt,name=remote_access_users,json=remoteAccessUsers,proto3" json:"remote_access_users,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *VpnTermination) Reset() {
+	*x = VpnTermination{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VpnTermination) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VpnTermination) ProtoMessage() {}
+
+func (x *VpnTermination) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VpnTermination.ProtoReflect.Descriptor instead.
+func (*VpnTermination) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *VpnTermination) GetProtocols() []string {
+	if x != nil {
+		return x.Protocols
+	}
+	return nil
+}
+
+func (x *VpnTermination) GetSiteToSiteTunnels() int64 {
+	if x != nil {
+		return x.SiteToSiteTunnels
+	}
+	return 0
+}
+
+func (x *VpnTermination) GetRemoteAccessUsers() int64 {
+	if x != nil {
+		return x.RemoteAccessUsers
+	}
+	return 0
+}
+
+// WanOptimization is a device's capability to reduce the traffic it exchanges
+// with peers across the WAN.
+type WanOptimization struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether it compresses traffic.
+	Compression bool `protobuf:"varint,1,opt,name=compression,proto3" json:"compression,omitempty"`
+	// Whether it replaces data the peer has already seen.
+	Deduplication bool `protobuf:"varint,2,opt,name=deduplication,proto3" json:"deduplication,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WanOptimization) Reset() {
+	*x = WanOptimization{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WanOptimization) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WanOptimization) ProtoMessage() {}
+
+func (x *WanOptimization) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WanOptimization.ProtoReflect.Descriptor instead.
+func (*WanOptimization) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *WanOptimization) GetCompression() bool {
+	if x != nil {
+		return x.Compression
+	}
+	return false
+}
+
+func (x *WanOptimization) GetDeduplication() bool {
+	if x != nil {
+		return x.Deduplication
+	}
+	return false
+}
+
+// Proxy is a device's proxy capability. At least one direction is true.
+type Proxy struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether it proxies internal clients to outside servers.
+	Forward bool `protobuf:"varint,1,opt,name=forward,proto3" json:"forward,omitempty"`
+	// Whether it proxies outside clients to internal servers.
+	Reverse       bool `protobuf:"varint,2,opt,name=reverse,proto3" json:"reverse,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Proxy) Reset() {
+	*x = Proxy{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Proxy) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Proxy) ProtoMessage() {}
+
+func (x *Proxy) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Proxy.ProtoReflect.Descriptor instead.
+func (*Proxy) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *Proxy) GetForward() bool {
+	if x != nil {
+		return x.Forward
+	}
+	return false
+}
+
+func (x *Proxy) GetReverse() bool {
+	if x != nil {
+		return x.Reverse
+	}
+	return false
+}
+
+// Dpi is a device's deep packet inspection capability: recognizing the
+// application behind a flow from its payload.
+type Dpi struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The vendor's name for the engine, such as "App-ID" or "NBAR2".
+	Engine        string `protobuf:"bytes,1,opt,name=engine,proto3" json:"engine,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Dpi) Reset() {
+	*x = Dpi{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Dpi) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Dpi) ProtoMessage() {}
+
+func (x *Dpi) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Dpi.ProtoReflect.Descriptor instead.
+func (*Dpi) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *Dpi) GetEngine() string {
+	if x != nil {
+		return x.Engine
+	}
+	return ""
+}
+
 var File_blitz_environment_v1_environment_proto protoreflect.FileDescriptor
 
 const file_blitz_environment_v1_environment_proto_rawDesc = "" +
@@ -2698,7 +2960,7 @@ const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"\vcapacity_tb\x18\x03 \x01(\x01R\n" +
 	"capacityTb\x12\x14\n" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12\x16\n" +
-	"\x06serial\x18\x05 \x01(\tR\x06serial\"\xcc\x05\n" +
+	"\x06serial\x18\x05 \x01(\tR\x06serial\"\xcd\a\n" +
 	"\rNetworkSystem\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x12\n" +
 	"\x04fqdn\x18\x02 \x01(\tR\x04fqdn\x12\x16\n" +
@@ -2717,7 +2979,11 @@ const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"\bfirewall\x18\v \x01(\v2\x1e.blitz.environment.v1.FirewallR\bfirewall\x12J\n" +
 	"\x0eload_balancing\x18\f \x01(\v2#.blitz.environment.v1.LoadBalancingR\rloadBalancing\x12:\n" +
 	"\bwireless\x18\r \x01(\v2\x1e.blitz.environment.v1.WirelessR\bwireless\x12%\n" +
-	"\x0eadmin_username\x18\x0e \x01(\tR\radminUsername\"m\n" +
+	"\x0eadmin_username\x18\x0e \x01(\tR\radminUsername\x12M\n" +
+	"\x0fvpn_termination\x18( \x01(\v2$.blitz.environment.v1.VpnTerminationR\x0evpnTermination\x12P\n" +
+	"\x10wan_optimization\x18) \x01(\v2%.blitz.environment.v1.WanOptimizationR\x0fwanOptimization\x121\n" +
+	"\x05proxy\x18* \x01(\v2\x1b.blitz.environment.v1.ProxyR\x05proxy\x12+\n" +
+	"\x03dpi\x18+ \x01(\v2\x19.blitz.environment.v1.DpiR\x03dpi\"m\n" +
 	"\vL2Switching\x12\x1d\n" +
 	"\n" +
 	"vlan_count\x18\x01 \x01(\x03R\tvlanCount\x12$\n" +
@@ -2745,7 +3011,19 @@ const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"\vradio_count\x18\x01 \x01(\x03R\n" +
 	"radioCount\x12'\n" +
 	"\x0fcontroller_mode\x18\x02 \x01(\tR\x0econtrollerMode\x12\x17\n" +
-	"\amax_aps\x18\x03 \x01(\x03R\x06maxApsBDZBgithub.com/observiq/blitz/proto/blitz/environment/v1;environmentv1b\x06proto3"
+	"\amax_aps\x18\x03 \x01(\x03R\x06maxAps\"\x8f\x01\n" +
+	"\x0eVpnTermination\x12\x1c\n" +
+	"\tprotocols\x18\x01 \x03(\tR\tprotocols\x12/\n" +
+	"\x14site_to_site_tunnels\x18\x02 \x01(\x03R\x11siteToSiteTunnels\x12.\n" +
+	"\x13remote_access_users\x18\x03 \x01(\x03R\x11remoteAccessUsers\"Y\n" +
+	"\x0fWanOptimization\x12 \n" +
+	"\vcompression\x18\x01 \x01(\bR\vcompression\x12$\n" +
+	"\rdeduplication\x18\x02 \x01(\bR\rdeduplication\";\n" +
+	"\x05Proxy\x12\x18\n" +
+	"\aforward\x18\x01 \x01(\bR\aforward\x12\x18\n" +
+	"\areverse\x18\x02 \x01(\bR\areverse\"\x1d\n" +
+	"\x03Dpi\x12\x16\n" +
+	"\x06engine\x18\x01 \x01(\tR\x06engineBDZBgithub.com/observiq/blitz/proto/blitz/environment/v1;environmentv1b\x06proto3"
 
 var (
 	file_blitz_environment_v1_environment_proto_rawDescOnce sync.Once
@@ -2759,7 +3037,7 @@ func file_blitz_environment_v1_environment_proto_rawDescGZIP() []byte {
 	return file_blitz_environment_v1_environment_proto_rawDescData
 }
 
-var file_blitz_environment_v1_environment_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_blitz_environment_v1_environment_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_blitz_environment_v1_environment_proto_goTypes = []any{
 	(*Environment)(nil),           // 0: blitz.environment.v1.Environment
 	(*TraceContext)(nil),          // 1: blitz.environment.v1.TraceContext
@@ -2787,7 +3065,11 @@ var file_blitz_environment_v1_environment_proto_goTypes = []any{
 	(*Firewall)(nil),              // 23: blitz.environment.v1.Firewall
 	(*LoadBalancing)(nil),         // 24: blitz.environment.v1.LoadBalancing
 	(*Wireless)(nil),              // 25: blitz.environment.v1.Wireless
-	(*timestamppb.Timestamp)(nil), // 26: google.protobuf.Timestamp
+	(*VpnTermination)(nil),        // 26: blitz.environment.v1.VpnTermination
+	(*WanOptimization)(nil),       // 27: blitz.environment.v1.WanOptimization
+	(*Proxy)(nil),                 // 28: blitz.environment.v1.Proxy
+	(*Dpi)(nil),                   // 29: blitz.environment.v1.Dpi
+	(*timestamppb.Timestamp)(nil), // 30: google.protobuf.Timestamp
 }
 var file_blitz_environment_v1_environment_proto_depIdxs = []int32{
 	1,  // 0: blitz.environment.v1.Environment.trace_context:type_name -> blitz.environment.v1.TraceContext
@@ -2799,16 +3081,16 @@ var file_blitz_environment_v1_environment_proto_depIdxs = []int32{
 	15, // 6: blitz.environment.v1.Environment.storage_systems:type_name -> blitz.environment.v1.StorageSystem
 	20, // 7: blitz.environment.v1.Environment.network_systems:type_name -> blitz.environment.v1.NetworkSystem
 	3,  // 8: blitz.environment.v1.Domain.ca:type_name -> blitz.environment.v1.CertAuthority
-	26, // 9: blitz.environment.v1.CertAuthority.valid_from:type_name -> google.protobuf.Timestamp
-	26, // 10: blitz.environment.v1.CertAuthority.valid_to:type_name -> google.protobuf.Timestamp
+	30, // 9: blitz.environment.v1.CertAuthority.valid_from:type_name -> google.protobuf.Timestamp
+	30, // 10: blitz.environment.v1.CertAuthority.valid_to:type_name -> google.protobuf.Timestamp
 	8,  // 11: blitz.environment.v1.System.os_info:type_name -> blitz.environment.v1.OsInfo
 	9,  // 12: blitz.environment.v1.System.interfaces:type_name -> blitz.environment.v1.NetworkInterface
 	10, // 13: blitz.environment.v1.System.cert:type_name -> blitz.environment.v1.Certificate
 	11, // 14: blitz.environment.v1.System.image:type_name -> blitz.environment.v1.HostImage
 	12, // 15: blitz.environment.v1.System.services:type_name -> blitz.environment.v1.Service
 	13, // 16: blitz.environment.v1.System.applications:type_name -> blitz.environment.v1.Application
-	26, // 17: blitz.environment.v1.Certificate.valid_from:type_name -> google.protobuf.Timestamp
-	26, // 18: blitz.environment.v1.Certificate.valid_to:type_name -> google.protobuf.Timestamp
+	30, // 17: blitz.environment.v1.Certificate.valid_from:type_name -> google.protobuf.Timestamp
+	30, // 18: blitz.environment.v1.Certificate.valid_to:type_name -> google.protobuf.Timestamp
 	14, // 19: blitz.environment.v1.StorageSystem.os:type_name -> blitz.environment.v1.ApplianceOs
 	16, // 20: blitz.environment.v1.StorageSystem.capacity:type_name -> blitz.environment.v1.StorageCapacity
 	17, // 21: blitz.environment.v1.StorageSystem.controllers:type_name -> blitz.environment.v1.StorageController
@@ -2824,11 +3106,15 @@ var file_blitz_environment_v1_environment_proto_depIdxs = []int32{
 	23, // 31: blitz.environment.v1.NetworkSystem.firewall:type_name -> blitz.environment.v1.Firewall
 	24, // 32: blitz.environment.v1.NetworkSystem.load_balancing:type_name -> blitz.environment.v1.LoadBalancing
 	25, // 33: blitz.environment.v1.NetworkSystem.wireless:type_name -> blitz.environment.v1.Wireless
-	34, // [34:34] is the sub-list for method output_type
-	34, // [34:34] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	26, // 34: blitz.environment.v1.NetworkSystem.vpn_termination:type_name -> blitz.environment.v1.VpnTermination
+	27, // 35: blitz.environment.v1.NetworkSystem.wan_optimization:type_name -> blitz.environment.v1.WanOptimization
+	28, // 36: blitz.environment.v1.NetworkSystem.proxy:type_name -> blitz.environment.v1.Proxy
+	29, // 37: blitz.environment.v1.NetworkSystem.dpi:type_name -> blitz.environment.v1.Dpi
+	38, // [38:38] is the sub-list for method output_type
+	38, // [38:38] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_blitz_environment_v1_environment_proto_init() }
@@ -2842,7 +3128,7 @@ func file_blitz_environment_v1_environment_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_blitz_environment_v1_environment_proto_rawDesc), len(file_blitz_environment_v1_environment_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   26,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

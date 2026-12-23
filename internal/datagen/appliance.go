@@ -59,6 +59,8 @@ const (
 	FamilyNimbleOS    ApplianceOSFamily = "NimbleOS"      // HPE Nimble arrays
 	Family3PAROS      ApplianceOSFamily = "HPE 3PAR OS"   // HPE 3PAR arrays
 	FamilyAlletraOS   ApplianceOSFamily = "Array OS"      // HPE Alletra 6000 (NimbleOS lineage)
+	FamilyArcusOS     ApplianceOSFamily = "ArcusOS"       // HPE Alletra MP B10000
+	FamilyX10000OS    ApplianceOSFamily = "X10000 OS"     // HPE Alletra MP X10000
 	FamilyStoreOnceOS ApplianceOSFamily = "HPE StoreOnce" // HPE StoreOnce backup appliances
 	FamilyBIGIP       ApplianceOSFamily = "BIG-IP"        // F5 (TMOS is the underlying OS; devices report "BIG-IP")
 	FamilyIOSXE       ApplianceOSFamily = "Cisco IOS XE"  // Cisco Catalyst / IOS-XE routers & switches
@@ -134,6 +136,8 @@ var applianceOSVendor = map[ApplianceOSFamily]ApplianceVendor{
 	FamilyNimbleOS:    VendorHPE,
 	Family3PAROS:      VendorHPE,
 	FamilyAlletraOS:   VendorHPE,
+	FamilyArcusOS:     VendorHPE,
+	FamilyX10000OS:    VendorHPE,
 	FamilyStoreOnceOS: VendorHPE,
 	FamilyBIGIP:       VendorF5,
 	FamilyIOSXE:       VendorCisco,
@@ -151,6 +155,8 @@ var applianceOSVersions = map[ApplianceOSFamily][]string{
 	FamilyNimbleOS:    {"6.1.2.0", "6.1.1.100", "6.0.0.400", "5.3.1.0"},
 	Family3PAROS:      {"3.3.1.410", "3.3.1.485", "3.3.1.215"},
 	FamilyAlletraOS:   {"6.1.2.502", "6.1.2.400", "6.0.0.900"},
+	FamilyArcusOS:     {"10.6.0", "10.5.0", "10.4.8"},
+	FamilyX10000OS:    {"1.2.0.0"},
 	FamilyStoreOnceOS: {"4.3.13", "4.3.9", "4.2.3"},
 	FamilyBIGIP:       {"17.1.0.3", "16.1.4", "15.1.10.2"},
 	FamilyIOSXE:       {"17.12.3", "17.9.4", "17.6.5"},

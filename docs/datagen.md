@@ -346,12 +346,24 @@ sanity.
 
 A first-class network device composed from capability facets — any of
 `L2SwitchingCapability`, `L3RoutingCapability`, `FirewallCapability`,
-`LoadBalancingCapability`, `WirelessCapability` (a nil facet means the device
-lacks that capability). Real products compose facets: a Catalyst 9300 is L2 +
-L3, a BIG-IP is load-balancing + firewall + L3, a PA-3220 is firewall + L3. The
+`LoadBalancingCapability`, `WirelessCapability`, `VPNTerminationCapability`,
+`WANOptimizationCapability`, `ProxyCapability`, `DPICapability` (a nil facet
+means the device lacks that capability). Real products compose facets: a
+Catalyst 9300 is L2 + L3, a BIG-IP is load-balancing + firewall + L3, a PA-3220
+is firewall + L3. The last four facets are:
+
+| Facet | Devices that have it |
+|-------|----------------------|
+| VPN termination | Firewalls and BIG-IPs whose `Firewall.VPNTermination` is true, and some MX240s (it needs a services card). Tunnel and user counts stay within the vendor's limit for the model, and are 0 where it publishes none (BIG-IP, MX240). |
+| WAN optimization | Some BIG-IPs on version 15, the last with the module for it. |
+| Proxy | Firewalls and BIG-IPs. The PA-3220 only proxies forward, and a BIG-IP always proxies in reverse and sometimes forward. |
+| DPI | Firewalls, the Catalyst 9800, and some Catalyst 9300s, MX240s and BIG-IPs, where it needs a license or card. |
+
+They depend only on the device's serial number, so they follow the
+`network_systems` seed without changing any other value it produces. The
 first vendor pool spans F5, Cisco (IOS-XE and NX-OS), Arista, Juniper, Palo
-Alto, and Fortinet. `Validate()` requires vendor/OS coherence and at least one
-facet.
+Alto, and Fortinet. `Validate()` requires vendor/OS coherence, at least one
+facet, and a VPN facet that agrees with the firewall.
 
 ### Appliance hostnames
 
