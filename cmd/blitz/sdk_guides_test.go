@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestSDKGuides runs the example of each SDK as its guide says: the same place for
-// the program, and the same configuration.
+// TestSDKGuides runs the example of the Go SDK as its guide says: the same place for
+// the program, and the same configuration. Python has its test in sdk/python.
 func TestSDKGuides(t *testing.T) {
 	sdk, err := filepath.Abs("../../sdk")
 	require.NoError(t, err)
@@ -66,7 +66,7 @@ func runCommand(t *testing.T, dir string) (string, error) {
 	return string(output), err
 }
 
-// TestSDKContributors has a plugin of each SDK add a user to the simulated environment
+// TestSDKContributors has a plugin of the Go SDK add a user to the simulated environment
 // and replace all hostnames. The plugin logs both from the environment it gets back.
 func TestSDKContributors(t *testing.T) {
 	t.Run("go", func(t *testing.T) {

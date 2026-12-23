@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestSDKFollowers has a plugin of each SDK follow two instances of blitz. It answers
+// TestSDKFollowers has a plugin of the Go SDK follow two instances of blitz. It answers
 // its first change with an error that it does not handle, and gets it again.
 func TestSDKFollowers(t *testing.T) {
 	t.Run("go", func(t *testing.T) {
