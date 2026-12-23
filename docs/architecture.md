@@ -339,8 +339,9 @@ before the generators, and stops them after the outputs.
 **Location:** `internal/routing/`
 
 The routing package takes records from [plugins](plugin-interface.md) to the
-outputs. The built-in generators do not use it: they hand their records to the
-outputs directly.
+outputs, and all telemetry to output plugins. The built-in generators hand their
+telemetry to the built-in outputs directly. Only when a plugin takes a signal is it
+turned into records as well.
 
 - **Router**: Hands a record to every `Consumer` of its type URL, without decoding
   or copying it. There is no queue, so a slow consumer slows the plugin down
@@ -350,6 +351,13 @@ outputs directly.
   package, for the outputs. The conversion, in both directions, is in
   `internal/recordwire`. A new field in one of those types also goes there, and a
   test fails until it does
+- **Outputs**: The plugins that deliver records. Each is a `Consumer` with a queue
+  of 100 batches and one goroutine behind it. `With` puts them next to the native
+  consumers of a generator
+- **The end of a count**: `count.Sources` in `generator/count` decides when nothing can
+  reach the count of a run anymore. A generator is a source while its machine can come
+  back and no output plugin of its signal has failed for good. `Producers.JoinCount`
+  adds the plugins
 
 ## Data Flow
 

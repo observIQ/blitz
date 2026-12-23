@@ -6,7 +6,6 @@ import (
 	"github.com/observiq/blitz/internal/pluginhost"
 	"github.com/observiq/blitz/internal/plugins"
 	"github.com/observiq/blitz/internal/routing"
-	"github.com/observiq/blitz/output"
 )
 
 // pluginRestarts is a variable so that tests can shorten the waits.
@@ -18,7 +17,7 @@ var runClock = clockwork.NewRealClock()
 
 // newProducers connects the plugins that make records with the outputs. It returns
 // nil when there are none.
-func newProducers(loaded *plugins.Set, out output.Output, tel embed.TelemetrySettings) (*routing.Producers, error) {
+func newProducers(loaded *plugins.Set, out *runOutputs, tel embed.TelemetrySettings) (*routing.Producers, error) {
 	var makers []routing.PluginProducer
 	for _, p := range loaded.Plugins() {
 		if p.Description().GetProducer() == nil {
@@ -33,9 +32,9 @@ func newProducers(loaded *plugins.Set, out output.Output, tel embed.TelemetrySet
 	if len(makers) == 0 {
 		return nil, nil
 	}
-	c := consumersFor(out, tel)
-	native := routing.Native{Logs: c.LogConsumer, Metrics: c.MetricConsumer, Traces: c.TraceConsumer, Flows: c.FlowConsumer}
-	return routing.NewProducers(routing.Options{
-		Plugins: makers, Native: native.Only(out.SupportedTelemetry()), Telemetry: tel, Clock: runClock,
-	})
+	opts := routing.Options{Plugins: makers, Native: out.native(tel), Telemetry: tel, Clock: runClock}
+	if out.plugins != nil {
+		opts.Consumers = out.plugins.Consumers()
+	}
+	return routing.NewProducers(opts)
 }

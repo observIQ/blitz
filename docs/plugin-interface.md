@@ -16,8 +16,8 @@ generated packages under `github.com/observiq/blitz/proto/blitz`. In this page,
 the *host* is Blitz.
 
 [plugins.md](plugins.md) describes how a user configures a plugin. Blitz loads
-plugins, drives their lifecycle and calls `Generate` for ticks, but does not call
-`Consume` or `Contribute` yet, or `Generate` for translations.
+plugins, drives their lifecycle, calls `Generate` for ticks and `Consume` for delivery,
+but does not translate or call `Contribute` yet.
 
 ## Capabilities
 
@@ -340,6 +340,11 @@ a finite run.
 answers only after the records have reached their destination, because Blitz then
 counts them as delivered and may shut down.
 
+A batch for an Output has whatever is waiting, up to the [size limit](#message-size), and
+can mix the types that the plugin takes. Blitz does not wait for a batch to fill up. It
+sends a batch up to three times, 1 and 2 seconds apart, and only after `UNAVAILABLE` or a
+crash. A batch does not go to a plugin that is restarting, and waits for it instead.
+
 Both slow the other side down without further messages. A plugin that sends
 faster than Blitz reads has to wait in its send call, and Blitz has at most one
 batch waiting in `Consume`.
@@ -418,7 +423,10 @@ and do not include secrets.
 | `Stop` | Blitz reports it and ends the process anyway. |
 
 If only some records of a batch can never be delivered, answer without an error
-and list them in `rejected`. Blitz does not send those again.
+and list them in `rejected`. Blitz does not send the batch again for them. In a counted
+run they do not count, so a generator makes others in their place, and a file replay
+tries the same line up to three more times. An index that is not in the batch is a bug
+in the plugin. Blitz then takes the whole batch as not delivered.
 
 A failing plugin does not stop Blitz once it runs.
 
@@ -438,7 +446,8 @@ grpc.server(executor, options=[("grpc.max_receive_message_length", 64 << 20)])
 ```
 
 Keep each message with records below 4 MiB. `Generate` can send any number of
-them, and Blitz splits batches for `Consume` in the same way. Blitz reports an
+them, and Blitz splits batches for `Consume` in the same way. An Output does not get a
+record that is larger than that alone. Blitz reports an
 environment over 64 MiB as an error instead of sending it.
 
 ## Changing the interface

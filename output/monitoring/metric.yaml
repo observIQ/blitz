@@ -180,7 +180,7 @@ groups:
       type: string
       stability: stable
       requirement_level: required
-      brief: "position of the output in the outputs list"
+      brief: "position of the output in the outputs list, or name of the plugin"
       examples: ["outputs[0]", "outputs[1]"]
 
 - id: output.fanout_write_errors
@@ -209,5 +209,5 @@ groups:
       type: string
       stability: stable
       requirement_level: required
-      brief: "position of the output in the outputs list"
+      brief: "position of the output in the outputs list, or name of the plugin"
       examples: ["outputs[0]", "outputs[1]"]

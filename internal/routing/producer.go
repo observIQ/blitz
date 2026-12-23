@@ -185,25 +185,6 @@ func (m *Producers) CheckCount(others bool) error {
 	return fmt.Errorf("nothing can reach the count of this run: %w", errors.Join(errs...))
 }
 
-// JoinCount adds the plugins that can use up the count of the run to its sources. Each
-// can go on until it fails for good.
-func (m *Producers) JoinCount(sources *count.Sources) {
-	for _, p := range m.producers {
-		if p.tracker != nil && len(p.source.Unconsumed()) < len(p.source.routes) {
-			sources.Add(p.stuck)
-		}
-	}
-}
-
-func (p *producer) stuck() error {
-	select {
-	case <-p.ended:
-		return p.failure // Nil if Blitz stops.
-	default:
-		return nil
-	}
-}
-
 // Start starts the ticks of every plugin. The end of ctx does not stop them.
 func (m *Producers) Start(context.Context) error {
 	m.mu.Lock()
@@ -220,7 +201,7 @@ func (m *Producers) Start(context.Context) error {
 		m.logger.Info("starting the producer of a plugin", zap.String("plugin", p.plugin.Name()), zap.Duration("rate", p.rate))
 		go func() {
 			defer close(p.ended)
-			p.failure = p.run(m.ctx)
+			p.err = p.run(m.ctx)
 		}()
 	}
 	return nil
@@ -273,7 +254,7 @@ type producer struct {
 	logger  *zap.Logger    // says each thing once a minute at most
 	tracker *count.Tracker // nil without a count. Set before run.
 	ended   chan struct{}  // closed after run
-	failure error          // what run returned, once ended is closed
+	err     error          // what run returned, once ended is closed
 
 	// calm paces the records after a consumer failed. Only run uses it.
 	calm *backoff.ExponentialBackOff
@@ -290,6 +271,11 @@ func newProducer(plugin plugin, source *Source, rate time.Duration, clock clockw
 		})),
 	}
 }
+
+// Done and failure let JoinCount see the end of the producer.
+func (p *producer) Done() <-chan struct{} { return p.ended }
+
+func (p *producer) failure() error { return p.err }
 
 // errEnough ends a tick early, because the run needs no more records.
 var errEnough = errors.New("no more records are needed")

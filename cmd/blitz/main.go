@@ -149,7 +149,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	// full standalone startup: config load, provider construction, output
 	// wiring, and bringing every generator up.
 	startTime := time.Now()
-	launched := startTime // when the simulated machines boot
+	launched := runClock.Now() // when the simulated machines boot
 
 	cfg, err := loadConfig(viper.GetViper(), configFile)
 	if err != nil {
@@ -253,7 +253,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	defer stopPlugins()
 
 	// Build outputs; fan out to all when more than one is configured.
-	outputInstance, outSignals, err := buildOutputs(logger, cfg.EffectiveOutputs(), tel)
+	outputs, err := newRunOutputs(logger, cfg, loaded, tel)
 	if err != nil {
 		return err
 	}
@@ -266,7 +266,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		}
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stopCancel()
-		if stopErr := outputInstance.Stop(stopCtx); stopErr != nil {
+		if stopErr := outputs.Stop(stopCtx); stopErr != nil {
 			logger.Warn("failed to stop outputs after startup failure", zap.Error(stopErr))
 		}
 	}()
@@ -313,9 +313,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		return err
 	}
 	dispatch.SetLaunched(env, node != nil, launched)
-	if out, ok := outputInstance.(interface{ SetLaunched(time.Time) }); ok {
-		out.SetLaunched(env.Booted())
-	}
+	outputs.SetLaunched(env.Booted())
 
 	conds, err := dispatch.ConditionsOf(logger, runClock, env)
 	if err != nil { // safety net: building the environment checks the same
@@ -330,7 +328,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		}
 	}
 
-	producers, err := newProducers(loaded, outputInstance, tel)
+	producers, err := newProducers(loaded, outputs, tel)
 	if err != nil {
 		return fmt.Errorf("connect plugins: %w", err)
 	}
@@ -349,9 +347,20 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	for _, g := range effectiveGens {
 		genTypes = append(genTypes, g.Type)
 	}
-	if err := dispatch.ValidateSignalCompat(genTypes, outSignals, pluginSignals...); err != nil {
+	if err := dispatch.ValidateSignalCompat(genTypes, outputs.signals, pluginSignals...); err != nil {
 		logger.Error("output/generator signal mismatch", zap.Error(err))
 		return fmt.Errorf("signal compatibility: %w", err)
+	}
+
+	var made []telemetry.Type // by the generators
+	for _, t := range genTypes {
+		made = append(made, dispatch.SignalsFor(t)...)
+	}
+	if outputs.plugins != nil {
+		if err := outputs.plugins.CheckUse(made, producers); err != nil {
+			logger.Error("An output plugin has nothing to do", zap.Error(err))
+			return err
+		}
 	}
 
 	var generators []embed.ProducerModule
@@ -366,11 +375,10 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 			zap.String("onFinish", cfg.OnFinish))
 	}
 
-	generatorsEmit := false // whether any generator makes records
 	ordinals := map[config.GeneratorType]int{}
 	for _, genCfg := range effectiveGens {
 		// Same-type entries take successive ordinals so each describes its own host.
-		gen, genErr := createGenerator(logger, genCfg, ordinals[genCfg.Type], outputInstance, env, conds, tel)
+		gen, genErr := createGenerator(logger, genCfg, ordinals[genCfg.Type], outputs.consumers(string(genCfg.Type), tel), env, conds, tel)
 		ordinal := ordinals[genCfg.Type]
 		ordinals[genCfg.Type]++
 		if genErr != nil {
@@ -413,11 +421,18 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 			}
 			if s, ok := gen.(interface{ SetCountTracker(*count.Tracker) }); ok {
 				s.SetCountTracker(t)
-				sources.Join("every machine is down for good", conds.CanGoOn(genCfg, ordinal))
+				canGoOn := conds.CanGoOn(genCfg, ordinal)
+				for _, signal := range dispatch.SignalsFor(genCfg.Type) {
+					sources.Add(func() error {
+						if !canGoOn() {
+							return errMachinesDown
+						}
+						return outputs.plugins.Stuck(signal)
+					})
+				}
 			}
 		}
 
-		generatorsEmit = generatorsEmit || len(dispatch.SignalsFor(genCfg.Type)) > 0
 		generators = append(generators, gen)
 	}
 	if producers != nil {
@@ -428,7 +443,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 			runTracker = trackers.current()
 		}
 		producers.SetCountTracker(runTracker)
-		if err := producers.CheckCount(generatorsEmit); err != nil {
+		if err := producers.CheckCount(len(made) > 0); err != nil {
 			logger.Error("The run could never end", zap.Error(err))
 			return err
 		}
@@ -440,7 +455,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	tracker := trackers.current()
 	setupRestartSignal(ctx, logger, tracker)
 
-	svc, err := service.New(logger, generators, outputInstance, tel)
+	svc, err := service.New(logger, generators, outputs, tel)
 	if err != nil {
 		logger.Error("Failed to create service", zap.Error(err))
 		return err
@@ -497,6 +512,9 @@ func withReason(node *coordination.Node, err error) error {
 	return errors.Join(fmt.Errorf("stopped generating: %w", reason), err)
 }
 
+// errMachinesDown is why a generator can never send again.
+var errMachinesDown = errors.New("every machine is down for good")
+
 func stopCoordination(logger *zap.Logger, node *coordination.Node) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -541,8 +559,7 @@ func pluginError(ctx context.Context, logger *zap.Logger, node *coordination.Nod
 	return fmt.Errorf("start plugins: %w", err)
 }
 
-func createGenerator(logger *zap.Logger, genCfg config.Generator, ordinal int, out output.Output, env *datagen.Environment, conds *dispatch.Conditions, tel embed.TelemetrySettings) (embed.ProducerModule, error) {
-	consumers := consumersFor(out, tel)
+func createGenerator(logger *zap.Logger, genCfg config.Generator, ordinal int, consumers dispatch.EmbedConsumers, env *datagen.Environment, conds *dispatch.Conditions, tel embed.TelemetrySettings) (embed.ProducerModule, error) {
 	// Standalone-CLI-only generator types that dispatch.ForEmbed does not
 	// construct (winevt is deprecated for embed; nop yields no records).
 	// All other generators delegate to dispatch.ForEmbed so the

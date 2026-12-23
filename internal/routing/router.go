@@ -5,8 +5,9 @@
 // nothing else, and hands on the record it was given, so a type that only plugins
 // know passes through like any other.
 //
-// There are no queues here. A consumer that is slow to return holds up the
-// Producer, and through the stream of Generate the plugin behind it.
+// The Router has no queues. A consumer that is slow to return holds up the
+// Producer, and through the stream of Generate the plugin behind it. An Output
+// plugin has a queue of its own, see pluginOutput.
 package routing
 
 import (
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/observiq/blitz/generator/count"
 	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
 	"go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
@@ -42,9 +44,8 @@ type Consumer interface {
 	// take, each once. It returns when it is ready for more, which is what slows the
 	// Producer down, and soon after ctx ends.
 	//
-	// When the run has a count, ctx carries the permit of the record, which then
-	// comes alone. A consumer that delivers after it returns takes count.Hold(ctx)
-	// first.
+	// When the run has a count, ctx carries the permit that the records share. A
+	// consumer that delivers after it returns takes count.Hold(ctx) first.
 	//
 	// Other consumers get the same records, so it must not change them. It may keep
 	// a record, but not the slice.
@@ -132,7 +133,7 @@ type parcel struct {
 
 // fate is what became of a record.
 type fate struct {
-	takers   int // consumers that did not refuse it
+	takers   int // consumers that took it
 	unusable error
 	failed   error
 }
@@ -141,11 +142,14 @@ type fate struct {
 // all of them are ready for more. A record of a type that was not declared, or that
 // has no consumer, is dropped, and the others go on.
 //
-// The error is nil when every record was taken by all consumers that can use it, at
-// least one. Otherwise it is about one of the others: a failure if there is any, or
-// else ErrDropped. Route does not repeat anything, and leaves the count permit in
-// ctx to the caller, who settles it with this error. A counted record has to come
-// alone.
+// The error is nil when every record was taken by a consumer. Otherwise it is about
+// one of the others: a failure if there is any, or else ErrDropped. So a consumer
+// that fails does not slow the Producer down while another one takes the records.
+//
+// Route does not repeat anything, and leaves the count permit in ctx to the caller,
+// who settles it with this error. If a consumer failed, the permit comes back in any
+// case, because a record counts only when every consumer that can use it has it. All
+// records of a call share the permit.
 func (s *Source) Route(ctx context.Context, records []*pluginv1.Record) error {
 	if len(records) == 0 {
 		return nil
@@ -183,8 +187,8 @@ func (s *Source) Route(ctx context.Context, records []*pluginv1.Record) error {
 		}
 		for _, f := range s.router.consumers[c].Consume(ctx, p.records) {
 			to := &fates[p.indexes[f.Index]]
+			to.takers--
 			if errors.Is(f.Err, ErrUnusable) {
-				to.takers--
 				to.unusable = f.Err
 			} else {
 				to.failed = f.Err
@@ -197,7 +201,11 @@ func (s *Source) Route(ctx context.Context, records []*pluginv1.Record) error {
 		switch {
 		case f.failed != nil:
 			drops[dropReasonFailed]++
-			failed = f.failed
+			if f.takers > 0 {
+				count.Hold(ctx)(f.failed)
+			} else {
+				failed = f.failed
+			}
 		case f.takers == 0 && f.unusable != nil:
 			drop(dropReasonUnusable, records[i], f.unusable)
 		}

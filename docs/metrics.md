@@ -74,6 +74,11 @@ In fan-out, each output's own `blitz.output.*` metrics carry its list position
 attribute, so two outputs of one type stay distinguishable. The Prometheus
 endpoint exposes it as the `otel_scope_output` label.
 
+An output [plugin](plugins.md#telemetry-to-plugins) has the `output_type` `plugin`, and its
+name as `output`. Its `telemetry_type` is that of a native signal, or the name of the
+message for other types, such as `acme.medical.v1.Alarm`. A request with records of
+several types has `mixed`.
+
 All output metrics include a required `output_type` attribute with values such as `tcp`, `udp`, `file`, `otlp-grpc`, `hec`, or `stdout`.
 
 For detailed output metric documentation, see [`output/monitoring.md`](../output/monitoring.md).
@@ -126,8 +131,9 @@ For detailed plugin metric documentation, see [`internal/pluginhost/monitoring.m
 ## Routing Metrics
 
 Blitz routes the records of plugins to the outputs by their type. The attribute
-`producer` is the name of the plugin. Records of the built-in generators do not
-take this way.
+`producer` is the name of the plugin. Telemetry of a built-in generator goes to the
+built-in outputs directly. It is routed, and counted here under the type of the
+generator, only when a plugin takes that signal.
 
 | Metric | Type | Unit | Description |
 |--------|------|------|-------------|

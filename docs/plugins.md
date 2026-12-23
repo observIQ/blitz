@@ -32,10 +32,10 @@ generators. If a plugin cannot start, Blitz does not start either. A plugin that
 crashes later is [started again](plugin-interface.md#order-of-calls). When Blitz
 stops, it stops the plugins last.
 
-**What works so far:** plugins that make telemetry (the Producer capability) and those
-that run something of their own (Effector). Blitz does not yet send telemetry to
-plugins, have them translate it, or let them change the simulated environment. For a
-plugin that has such a capability, Blitz logs a warning that this part of it does
+**What works so far:** plugins that make telemetry (the Producer capability), those that
+deliver it (Output), and those that run something of their own (Effector). Blitz does
+not yet have plugins translate telemetry, or let them change the simulated environment.
+For a plugin that has such a capability, Blitz logs a warning that this part of it does
 nothing. `priority` and `datagen` are checked, but change nothing until then.
 
 A Blitz that is [embedded](embed.md) in another program does not run plugins. It
@@ -68,6 +68,37 @@ output:
 - **If a plugin fails for good**, Blitz logs an error and goes on without it. If the run
   has a count that nothing else can reach, Blitz stops with an error that says how many
   records were delivered. With `onFinish: idle` it logs the error and stays idle.
+
+## Telemetry to plugins
+
+A plugin that delivers telemetry is an output like the built-in ones. It gets what the
+generators and other plugins make, as far as it is of a type that the plugin takes:
+
+```yaml
+plugins:
+  - name: pager
+generator:
+  type: json
+```
+
+- **Without `output`**, or with `output` of type `nop`, the plugins are the only outputs.
+  To have a `nop` output that discards telemetry next to them, put it into `outputs:`.
+- **Next to other outputs**, the rules for [several outputs](configuration.md#output-configuration)
+  hold. Each output has a queue of 100 batches, a full queue drops records for that
+  output alone, and one that is slow or down does not slow the others. A single
+  built-in output gets such a queue too, and is `outputs[0]` in logs and metrics.
+- **As the only output**, a plugin with a full queue makes the generators and the other
+  plugins wait. Nothing is dropped, except when a write waits for more than 5 seconds.
+- **If a plugin is unavailable**, it gets the same batch up to three times, so records can
+  arrive twice. While it restarts, Blitz waits.
+- **If a plugin fails for good**, Blitz logs an error, and records only go to the other
+  outputs. With a count, a record counts once every output has it. If the failure
+  leaves the count out of reach, the run ends as described above.
+- **When Blitz stops**, it first hands over the records in the queue, for up to half of
+  the 30 seconds that a stop may take. If that is not enough, Blitz reports how many
+  records are lost and returns an error.
+- **A plugin that would get nothing**, because nothing makes a type that it takes, is an
+  error at startup. If it has other capabilities, it is only a warning.
 
 ## Where Blitz looks
 

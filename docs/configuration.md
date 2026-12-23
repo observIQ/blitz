@@ -280,6 +280,9 @@ Notes:
   250 ms after it when the deadline had already passed. Records still queued
   when shutdown cancels writes are logged once at Warn as abandoned, not
   counted as write errors.
+- [Plugins](plugins.md#telemetry-to-plugins) can be outputs too, under the same rules.
+  With one of those, a singular `output` that is left out or of type `nop` means that
+  there is no built-in output.
 - A field a list entry leaves unset (workers, and so on) gets that output
   type's default. Any value you write on the entry is kept as written,
   including `0` and `false`. Entries never take values from the singular

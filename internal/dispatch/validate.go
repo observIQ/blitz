@@ -14,6 +14,9 @@ import (
 type OutputSignals struct {
 	Name    string
 	Signals []telemetry.Type
+	// Plugin marks a plugin, which can also take types that are no signal. Whether it
+	// gets anything is for internal/routing to check.
+	Plugin bool
 }
 
 // ValidateSignalCompat checks that the configured generators and outputs are
@@ -69,7 +72,7 @@ func ValidateSignalCompat(genTypes []config.GeneratorType, outputs []OutputSigna
 
 	// Orphan outputs: accept no signal any generator emits.
 	for _, o := range outputs {
-		orphan := true
+		orphan := !o.Plugin
 		for _, s := range o.Signals {
 			if emitted[s] {
 				orphan = false
