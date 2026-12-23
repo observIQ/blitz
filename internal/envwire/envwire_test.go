@@ -2,6 +2,7 @@ package envwire
 
 import (
 	"math"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -195,6 +196,27 @@ func TestDecodedEnvironmentKeepsTheSameSecurity(t *testing.T) {
 	assert.Equal(t, want.AccessPolicies, got.AccessPolicies)
 }
 
+// Processes that share an environment agree on what a failure affects.
+func TestDecodedEnvironmentKeepsTheSameRelationships(t *testing.T) {
+	want := generated(t)
+	require.NotEmpty(t, want.Relationships)
+	got := fromBytes(t, toBytes(t, want))
+	assert.Equal(t, want.Relationships, got.Relationships)
+	sender, err := datagen.NewRelationshipGraph(want)
+	require.NoError(t, err)
+	reader, err := datagen.NewRelationshipGraph(got)
+	require.NoError(t, err)
+	assert.Equal(t, slices.Collect(sender.All()), slices.Collect(reader.All()))
+	affected := 0
+	for _, m := range want.Machines() {
+		failed := datagen.Endpoint{MachineID: m.ID}
+		impacts := sender.Affected(failed)
+		assert.Equal(t, impacts, reader.Affected(failed))
+		affected += len(impacts)
+	}
+	assert.Positive(t, affected)
+}
+
 // Generators look hosts up while a snapshot is taken. Run with -race.
 func TestToProtoWhileHostsAreSelected(t *testing.T) {
 	env := generated(t)
@@ -289,6 +311,7 @@ func TestToProtoRejects(t *testing.T) {
 		return &datagen.Environment{Users: users, StorageSystems: []*datagen.StorageSystemIdentity{{AdminUserRef: admin}}}
 	}
 	unnamed := &datagen.UserIdentity{}
+	nutanix := &datagen.HCINodeIdentity{ClusterName: "big", OS: &datagen.ApplianceOS{Vendor: "Nutanix", Family: "AOS"}, Hypervisor: datagen.OSInfo{Type: "esxi"}}
 	for name, tc := range map[string]struct {
 		env  *datagen.Environment
 		want string
@@ -310,6 +333,10 @@ func TestToProtoRejects(t *testing.T) {
 		"nil computer account": {&datagen.Environment{Directory: &datagen.Directory{ComputerAccounts: []*datagen.ComputerAccount{nil}}}, "computer_accounts[0] is nil"},
 		"credential time":      {&datagen.Environment{Credentials: []*datagen.Credential{{DueAt: year10000}}}, "credentials.due_at"},
 		"account on no system": {&datagen.Environment{ServiceAccounts: []*datagen.ServiceAccount{{Name: "svc-web", Hosts: []string{"nowhere"}}}}, `"nowhere"`},
+		"nil relationship":     {&datagen.Environment{Relationships: []*datagen.Relationship{nil}}, "relationships[0] is nil"},
+		"related to nobody":    {&datagen.Environment{Relationships: []*datagen.Relationship{{Type: datagen.TalksTo, From: datagen.Endpoint{MachineID: "system/nobody"}}}}, `"system/nobody"`},
+		"endless cluster":      {&datagen.Environment{HCINodes: slices.Repeat([]*datagen.HCINodeIdentity{nutanix}, 49)}, `"big" has more than 48 nodes`},
+		"unknown cluster":      {&datagen.Environment{HCINodes: []*datagen.HCINodeIdentity{{ClusterName: "big"}}}, `"big" has the type "no software with no hypervisor"`},
 		"network device admin": {&datagen.Environment{NetworkSystems: []*datagen.NetworkSystemIdentity{{AdminUserRef: alice}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -321,6 +348,7 @@ func TestToProtoRejects(t *testing.T) {
 }
 
 func TestFromProtoRejects(t *testing.T) {
+	nutanix := &environmentv1.HciNode{ClusterName: "big", Os: &environmentv1.ApplianceOs{Vendor: "Nutanix", Family: "AOS"}, Hypervisor: &environmentv1.OsInfo{Type: "esxi"}}
 	for name, tc := range map[string]struct {
 		pb   *environmentv1.Environment
 		want string
@@ -335,6 +363,10 @@ func TestFromProtoRejects(t *testing.T) {
 		"nil role":          {&environmentv1.Environment{AccessRoles: []*environmentv1.AccessRole{nil}}, "access_roles[0] is nil"},
 		"credential time":   {&environmentv1.Environment{Credentials: []*environmentv1.Credential{{SetAt: &timestamppb.Timestamp{Nanos: -1}}}}, "credentials.set_at"},
 		"role of nobody":    {&environmentv1.Environment{ObjectStores: []*environmentv1.ObjectStore{{Hostname: "s"}}, AccessRoles: []*environmentv1.AccessRole{{ObjectStore: "s", Members: []string{"nobody"}}}}, `"nobody"`},
+		"nil relationship":  {&environmentv1.Environment{Relationships: []*environmentv1.Relationship{nil}}, "relationships[0] is nil"},
+		"related to nobody": {&environmentv1.Environment{Relationships: []*environmentv1.Relationship{{Type: "talks_to", From: &environmentv1.RelationshipEndpoint{MachineId: "system/nobody"}}}}, `"system/nobody"`},
+		"endless cluster":   {&environmentv1.Environment{HciNodes: slices.Repeat([]*environmentv1.HciNode{nutanix}, 100_000)}, `"big" has more than 48 nodes`},
+		"unknown cluster":   {&environmentv1.Environment{HciNodes: []*environmentv1.HciNode{{ClusterName: "big"}}}, `"big" has the type "no software with no hypervisor"`},
 		"unknown admin":     {&environmentv1.Environment{NetworkSystems: []*environmentv1.NetworkSystem{{AdminUsername: "alice"}}}, `"alice"`},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/observiq/blitz/internal/config"
@@ -26,8 +27,8 @@ func locationsOf(t *testing.T, env *datagen.Environment) map[string]datagen.Phys
 }
 
 // TestSharedEnvironmentPlacesEveryMachine pins that the hosts and devices a
-// provider adds for other instances have a location and an account, and that
-// those instances get the same answers about them.
+// provider adds for other instances have a location, an account and
+// relationships, and that those instances get the same answers about them.
 func TestSharedEnvironmentPlacesEveryMachine(t *testing.T) {
 	roles := map[datagen.SystemRole]bool{}
 	oses := map[datagen.OSType]bool{}
@@ -45,6 +46,17 @@ func TestSharedEnvironmentPlacesEveryMachine(t *testing.T) {
 			require.NotEmpty(t, env.Directory.DomainControllers)
 			require.Equal(t, env.Directory, decoded.Directory)
 			require.Equal(t, env.ServiceAccounts, decoded.ServiceAccounts)
+
+			sent, err := datagen.NewRelationshipGraph(env)
+			require.NoError(t, err)
+			got, err := datagen.NewRelationshipGraph(decoded)
+			require.NoError(t, err)
+			require.NotEmpty(t, env.Relationships)
+			require.Equal(t, slices.Collect(sent.All()), slices.Collect(got.All()))
+			for _, m := range env.Machines() {
+				failed := datagen.Endpoint{MachineID: m.ID}
+				require.Equal(t, sent.Affected(failed), got.Affected(failed))
+			}
 
 			for _, s := range env.Systems {
 				roles[s.Role], oses[s.OSInfo.Type] = true, true
