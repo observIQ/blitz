@@ -1,0 +1,11 @@
+version: v2
+modules:
+  - path: proto
+lint:
+  use:
+    - STANDARD
+    # Programs in other languages have only the .proto as documentation.
+    - COMMENTS
+breaking:
+  use:
+    - FILE

@@ -1,0 +1,7 @@
+version: v2
+plugins:
+  # Keep this version at or below google.golang.org/protobuf in go.mod:
+  # generated code needs a runtime at least as new as its generator.
+  - local: ["go", "run", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12"]
+    out: proto
+    opt: paths=source_relative

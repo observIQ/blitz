@@ -63,6 +63,8 @@ jobs:
               - 'package/**'
               - 'config/**'
               - 'weaver/**'
+              - 'proto/**'
+              - 'buf*.yaml'
               - 'generator/**/data_library/**'
             scripts:
               - 'scripts/**'
@@ -415,3 +417,31 @@ jobs:
       - name: Generate and verify metric code
         run: |
           make generate-o11y-check
+
+  proto-check:
+    name: Protobuf schema
+    runs-on: ubuntu-latest
+    needs: [optimize_ci, detect-changes, setup]
+    if: ${{ needs.optimize_ci.outputs.skip != 'true' && needs.detect-changes.outputs.go == 'true' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # The breaking-change check reads the parent commit.
+          fetch-depth: 2
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Lint the schema and verify the generated code
+        run: |
+          bash .github/scripts/retry.sh make proto-check
+
+      # The parent of the commit under test is the tip of the PR's base branch,
+      # so a stacked PR is compared with the PR below it.
+      - name: Check for breaking schema changes
+        run: |
+          make proto-breaking PROTO_BASE=HEAD^

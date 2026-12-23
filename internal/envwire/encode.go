@@ -1,0 +1,304 @@
+package envwire
+
+import (
+	"fmt"
+
+	"github.com/observiq/blitz/internal/datagen"
+	environmentv1 "github.com/observiq/blitz/proto/blitz/environment/v1"
+)
+
+type encoder struct {
+	converter
+	users map[string]*datagen.UserIdentity
+}
+
+// username is the wire reference to a user of the environment. A reference the
+// reader could not resolve to the same user is an error, not a silent loss.
+func (e *encoder) username(name string, u *datagen.UserIdentity) string {
+	if u == nil {
+		return ""
+	}
+	if u.Username == "" || e.users[u.Username] != u {
+		e.fail(fmt.Errorf("%s: %q does not name a user in this environment", name, u.Username))
+	}
+	return u.Username
+}
+
+func (e *encoder) environment(env *datagen.Environment) *environmentv1.Environment {
+	c := &e.converter
+	return &environmentv1.Environment{
+		SchemaVersion:  SchemaVersion,
+		Domain:         optional(env.Domain, e.domain),
+		Networks:       pointers(c, "networks", env.Networks, encodeNetwork),
+		Users:          pointers(c, "users", env.Users, encodeUser),
+		Groups:         pointers(c, "groups", env.Groups, encodeGroup),
+		Systems:        pointers(c, "systems", env.Systems, e.system),
+		StorageSystems: pointers(c, "storage_systems", env.StorageSystems, e.storageSystem),
+		NetworkSystems: pointers(c, "network_systems", env.NetworkSystems, e.networkSystem),
+	}
+}
+
+func (e *encoder) domain(d *datagen.DomainIdentity) *environmentv1.Domain {
+	return &environmentv1.Domain{
+		Name:            d.Name,
+		NetbiosName:     d.NetBIOSName,
+		ForestName:      d.ForestName,
+		DomainSid:       d.DomainSID,
+		FunctionalLevel: d.FunctionalLevel,
+		Sites:           texts(d.Sites),
+		Ca:              optional(d.CA, e.certAuthority),
+	}
+}
+
+func (e *encoder) certAuthority(ca *datagen.CertAuthority) *environmentv1.CertAuthority {
+	return &environmentv1.CertAuthority{
+		CommonName:   ca.CommonName,
+		Thumbprint:   ca.Thumbprint,
+		SerialNumber: ca.SerialNumber,
+		ValidFrom:    e.timestamp("ca.valid_from", ca.ValidFrom),
+		ValidTo:      e.timestamp("ca.valid_to", ca.ValidTo),
+		CrlDistPoint: ca.CRLDistPoint,
+	}
+}
+
+func encodeNetwork(n *datagen.NetworkIdentity) *environmentv1.Network {
+	return &environmentv1.Network{
+		Id:          n.ID,
+		Name:        n.Name,
+		Cidr:        n.CIDR,
+		Ipv6Cidr:    n.IPv6CIDR,
+		Gateway:     n.Gateway,
+		Vlan:        int64(n.VLAN),
+		DnsServers:  texts(n.DNSServers),
+		DhcpEnabled: n.DHCPEnabled,
+		Zone:        n.Zone,
+	}
+}
+
+func encodeUser(u *datagen.UserIdentity) *environmentv1.User {
+	return &environmentv1.User{
+		FirstName:   u.FirstName,
+		LastName:    u.LastName,
+		Username:    u.Username,
+		Upn:         u.UPN,
+		DisplayName: u.DisplayName,
+		Email:       u.Email,
+		Sid:         u.SID,
+		Department:  u.Department,
+		Title:       u.Title,
+		Dn:          u.DN,
+		GroupSids:   texts(u.GroupSIDs),
+	}
+}
+
+func encodeGroup(g *datagen.GroupIdentity) *environmentv1.Group {
+	return &environmentv1.Group{
+		Name:        g.Name,
+		Sid:         g.SID,
+		Dn:          g.DN,
+		Scope:       string(g.Scope),
+		Type:        string(g.Type),
+		MemberSids:  texts(g.MemberSIDs),
+		Description: g.Description,
+	}
+}
+
+func (e *encoder) system(s *datagen.SystemIdentity) *environmentv1.System {
+	c := &e.converter
+	return &environmentv1.System{
+		Hostname:     s.Hostname,
+		Fqdn:         s.FQDN,
+		OsInfo:       encodeOSInfo(&s.OSInfo),
+		HostId:       s.HostID,
+		Arch:         string(s.Arch),
+		Role:         string(s.Role),
+		Tier:         string(s.Tier),
+		Domain:       s.Domain,
+		OuPath:       s.OUPath,
+		CpuCores:     int64(s.CPUCores),
+		MemoryMb:     int64(s.MemoryMB),
+		DiskGb:       int64(s.DiskGB),
+		Interfaces:   values(s.Interfaces, encodeInterface),
+		Cert:         optional(s.Cert, e.certificate),
+		Image:        optional(s.Image, encodeHostImage),
+		Services:     pointers(c, "services", s.Services, encodeService),
+		Applications: pointers(c, "applications", s.Applications, encodeApplication),
+	}
+}
+
+func encodeOSInfo(o *datagen.OSInfo) *environmentv1.OsInfo {
+	return &environmentv1.OsInfo{
+		Type:        string(o.Type),
+		Name:        o.Name,
+		Version:     o.Version,
+		BuildId:     o.BuildID,
+		Description: o.Description,
+	}
+}
+
+func encodeInterface(i *datagen.NetworkInterface) *environmentv1.NetworkInterface {
+	return &environmentv1.NetworkInterface{
+		Name:       i.Name,
+		Ipv4:       i.IPv4,
+		Ipv6:       i.IPv6,
+		MacAddress: i.MACAddress,
+		SubnetId:   i.SubnetID,
+		Vlan:       int64(i.VLAN),
+	}
+}
+
+func (e *encoder) certificate(c *datagen.CertInfo) *environmentv1.Certificate {
+	return &environmentv1.Certificate{
+		SubjectCn:    c.SubjectCN,
+		Issuer:       c.Issuer,
+		SerialNumber: c.SerialNumber,
+		Thumbprint:   c.Thumbprint,
+		ValidFrom:    e.timestamp("cert.valid_from", c.ValidFrom),
+		ValidTo:      e.timestamp("cert.valid_to", c.ValidTo),
+		Sans:         texts(c.SANs),
+	}
+}
+
+func encodeHostImage(i *datagen.HostImage) *environmentv1.HostImage {
+	return &environmentv1.HostImage{Id: i.ID, Name: i.Name, Version: i.Version}
+}
+
+func encodeService(s *datagen.ServiceIdentity) *environmentv1.Service {
+	return &environmentv1.Service{
+		Name:        s.Name,
+		DisplayName: s.DisplayName,
+		BinaryPath:  s.BinaryPath,
+		StartType:   string(s.StartType),
+		Account:     s.Account,
+		SystemRef:   s.SystemRef,
+	}
+}
+
+func encodeApplication(a *datagen.ApplicationIdentity) *environmentv1.Application {
+	return &environmentv1.Application{
+		Name:        a.Name,
+		Version:     a.Version,
+		Vendor:      a.Vendor,
+		InstallPath: a.InstallPath,
+		InstallDate: a.InstallDate,
+		SystemRef:   a.SystemRef,
+	}
+}
+
+func encodeApplianceOS(o *datagen.ApplianceOS) *environmentv1.ApplianceOs {
+	return &environmentv1.ApplianceOs{Vendor: string(o.Vendor), Family: string(o.Family), Version: o.Version}
+}
+
+func (e *encoder) storageSystem(s *datagen.StorageSystemIdentity) *environmentv1.StorageSystem {
+	return &environmentv1.StorageSystem{
+		Vendor: string(s.Vendor),
+		Model:  s.Model,
+		Serial: s.Serial,
+		Os:     optional(s.OS, encodeApplianceOS),
+		Wwn:    s.WWN,
+		Iqn:    s.IQN,
+		Wwpn:   texts(s.WWPN),
+		Naa:    s.NAA,
+		Capacity: &environmentv1.StorageCapacity{
+			RawCapacityTb:       s.Capacity.RawCapacityTB,
+			UsableCapacityTb:    s.Capacity.UsableCapacityTB,
+			EffectiveCapacityTb: s.Capacity.EffectiveCapacityTB,
+			DataReductionRatio:  s.Capacity.DataReductionRatio,
+		},
+		Controllers:         values(s.Controllers, encodeStorageController),
+		Shelves:             values(s.Shelves, encodeStorageShelf),
+		Drives:              values(s.Drives, encodeStorageDrive),
+		AdminUsername:       e.username("storage_systems.admin_username", s.AdminUserRef),
+		ManagementInterface: optional(s.ManagementInterface, encodeInterface),
+	}
+}
+
+func encodeStorageController(c *datagen.StorageController) *environmentv1.StorageController {
+	return &environmentv1.StorageController{
+		Id:              c.ID,
+		Serial:          c.Serial,
+		Role:            c.Role,
+		FirmwareVersion: c.FirmwareVersion,
+	}
+}
+
+func encodeStorageShelf(s *datagen.StorageShelf) *environmentv1.StorageShelf {
+	return &environmentv1.StorageShelf{
+		Id:        s.ID,
+		Model:     s.Model,
+		DriveBays: int64(s.DriveBays),
+		Drives:    values(s.Drives, encodeStorageDrive),
+	}
+}
+
+func encodeStorageDrive(d *datagen.StorageDrive) *environmentv1.StorageDrive {
+	return &environmentv1.StorageDrive{
+		Slot:       d.Slot,
+		Type:       d.Type,
+		CapacityTb: d.CapacityTB,
+		Model:      d.Model,
+		Serial:     d.Serial,
+	}
+}
+
+func (e *encoder) networkSystem(n *datagen.NetworkSystemIdentity) *environmentv1.NetworkSystem {
+	return &environmentv1.NetworkSystem{
+		Hostname:            n.Hostname,
+		Fqdn:                n.FQDN,
+		Vendor:              string(n.Vendor),
+		Model:               n.Model,
+		Serial:              n.Serial,
+		Os:                  optional(n.OS, encodeApplianceOS),
+		Interfaces:          values(n.Interfaces, encodeInterface),
+		ManagementInterface: optional(n.ManagementInterface, encodeInterface),
+		L2Switching:         optional(n.L2Switching, encodeL2Switching),
+		L3Routing:           optional(n.L3Routing, encodeL3Routing),
+		Firewall:            optional(n.Firewall, encodeFirewall),
+		LoadBalancing:       optional(n.LoadBalancing, encodeLoadBalancing),
+		Wireless:            optional(n.Wireless, encodeWireless),
+		AdminUsername:       e.username("network_systems.admin_username", n.AdminUserRef),
+	}
+}
+
+func encodeL2Switching(l *datagen.L2SwitchingCapability) *environmentv1.L2Switching {
+	return &environmentv1.L2Switching{
+		VlanCount:    int64(l.VLANCount),
+		MacTableSize: int64(l.MACTableSize),
+		StpMode:      l.STPMode,
+	}
+}
+
+func encodeL3Routing(l *datagen.L3RoutingCapability) *environmentv1.L3Routing {
+	return &environmentv1.L3Routing{
+		Protocols:   texts(l.Protocols),
+		FibSize:     int64(l.FIBSize),
+		BgpEnabled:  l.BGPEnabled,
+		OspfEnabled: l.OSPFEnabled,
+	}
+}
+
+func encodeFirewall(f *datagen.FirewallCapability) *environmentv1.Firewall {
+	return &environmentv1.Firewall{
+		RuleCount:          int64(f.RuleCount),
+		Nat:                f.NAT,
+		VpnTermination:     f.VPNTermination,
+		StatefulInspection: f.StatefulInspection,
+	}
+}
+
+func encodeLoadBalancing(l *datagen.LoadBalancingCapability) *environmentv1.LoadBalancing {
+	return &environmentv1.LoadBalancing{
+		VirtualServers: int64(l.VirtualServers),
+		PoolMembers:    int64(l.PoolMembers),
+		Persistence:    l.Persistence,
+		SslOffload:     l.SSLOffload,
+	}
+}
+
+func encodeWireless(w *datagen.WirelessCapability) *environmentv1.Wireless {
+	return &environmentv1.Wireless{
+		RadioCount:     int64(w.RadioCount),
+		ControllerMode: w.ControllerMode,
+		MaxAps:         int64(w.MaxAPs),
+	}
+}

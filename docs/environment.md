@@ -11,7 +11,8 @@ This page covers the user-facing surface: how to configure the environment, how
 generators are mapped to simulated hosts, and which resource attributes get
 projected. For the low-level identity model (the identity hierarchy, seed
 contract, hostname pools, appliance taxonomy), see
-[datagen.md](datagen.md).
+[datagen.md](datagen.md). For the protobuf form that carries an environment to
+another process, see [environment-schema.md](environment-schema.md).
 
 ## Configuration
 
