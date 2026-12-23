@@ -110,7 +110,7 @@ var metricPointFields = map[string]string{
 	"HistogramBucketBounds": histogram + "explicit_bounds",
 	"HistogramBucketCounts": histogram + "bucket_counts",
 	"Metadata.Timestamp":    number + "time_unix_nano",
-	// Only sums and counters have one.
+	// A gauge has none.
 	"Metadata.StartTime":  metric + "sum.data_points.start_time_unix_nano",
 	"Metadata.Attributes": number + "attributes",
 	"Metadata.Resource":   "resource.attributes",

@@ -14,6 +14,7 @@ import (
 	"github.com/observiq/blitz/internal/config"
 	"github.com/observiq/blitz/internal/dispatch"
 	"github.com/observiq/blitz/internal/envwire"
+	"github.com/observiq/blitz/internal/pluginhost"
 	"github.com/observiq/blitz/internal/plugins"
 	"github.com/observiq/blitz/internal/plugintest"
 	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
@@ -26,6 +27,7 @@ import (
 
 func TestMain(m *testing.M) {
 	if os.Getenv(runMainEnv) != "" {
+		pluginRestarts = pluginhost.RestartPolicy{MaxRestarts: 1, InitialDelay: time.Millisecond, MaxDelay: time.Millisecond}
 		main()
 		return
 	}
@@ -41,9 +43,12 @@ type pluginRun struct {
 	plugin  plugintest.Plugin
 	entry   string // more lines for the plugin's entry
 	more    string // more YAML
-	output  string // the YAML of the output, a file without it
+	source  string // the YAML of the generators, one with a count of 5 without it
+	output  string // the YAML of the output, a file without it, or the outputs: list
 	journal string
 	log     string
+	out     string // the file of the default output
+	config  string
 }
 
 // start runs the blitz command and returns its error.
@@ -69,7 +74,15 @@ func (r *pluginRun) prepare(t *testing.T) {
 
 	port := freePort(t)
 	if r.output == "" {
-		r.output = fmt.Sprintf("{type: file, file: {path: '%s'}}", filepath.Join(dir, "out.log"))
+		r.out = filepath.Join(dir, "out.log")
+		r.output = fmt.Sprintf("{type: file, file: {path: '%s'}}", r.out)
+	}
+	if r.source == "" {
+		r.source = "generator: {type: json, count: 5, json: {workers: 1, rate: 1ms}}"
+	}
+	output := r.output
+	if !strings.HasPrefix(output, "outputs:") {
+		output = "output: " + output
 	}
 	path := filepath.Join(dir, "blitz.yaml")
 	require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, `
@@ -77,15 +90,15 @@ plugins:
   - name: acme
     args: ['%s', '%s']
 %s
-generator: {type: json, count: 5, json: {workers: 1, rate: 1ms}}
-output: %s
+%s
+%s
 metrics: {port: %d}
 logging: {type: file, level: debug, file: {path: '%s'}}
 %s
-`, args[0], strings.ReplaceAll(args[1], "'", "''"), r.entry, r.output, port, r.log, r.more), 0o600))
+`, args[0], strings.ReplaceAll(args[1], "'", "''"), r.entry, r.source, output, port, r.log, r.more), 0o600))
 	origFile := configFile
 	t.Cleanup(func() { configFile = origFile })
-	configFile = path
+	configFile, r.config = path, path
 }
 
 func (r *pluginRun) logged(t *testing.T) string {

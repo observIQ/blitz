@@ -136,6 +136,23 @@ func TestMap_Histogram(t *testing.T) {
 	assert.Equal(t, 10.0, find(t, fam, "request_duration_count").Value)
 }
 
+// A histogram may come without buckets, as OTLP allows. The one that Prometheus
+// requires holds every observation.
+func TestMap_Histogram_WithoutBuckets(t *testing.T) {
+	fam, err := Map(embed.MetricPoint{
+		Name: "request.duration", Type: embed.MetricTypeHistogram,
+		HistogramCount: 7, HistogramSum: 3.3, HistogramMin: 0.1, HistogramMax: 2,
+		Metadata: embed.MetricPointMetadata{Timestamp: ts()},
+	})
+	require.NoError(t, err)
+	at := ts().UnixMilli()
+	assert.Equal(t, []Sample{
+		{Name: "request_duration_bucket", Labels: []Label{{Name: "le", Value: "+Inf"}}, Value: 7, TimestampMS: at},
+		{Name: "request_duration_sum", Value: 3.3, TimestampMS: at},
+		{Name: "request_duration_count", Value: 7, TimestampMS: at},
+	}, fam.Samples)
+}
+
 func TestMap_Histogram_BucketLengthMismatch(t *testing.T) {
 	_, err := Map(embed.MetricPoint{
 		Name:                  "bad",
@@ -145,6 +162,8 @@ func TestMap_Histogram_BucketLengthMismatch(t *testing.T) {
 		Metadata:              embed.MetricPointMetadata{Timestamp: ts()},
 	})
 	require.Error(t, err)
+	_, err = Map(embed.MetricPoint{Name: "bad", Type: embed.MetricTypeHistogram, HistogramBucketBounds: []float64{0.1}})
+	require.ErrorContains(t, err, "bucket counts", "bounds need counts")
 }
 
 func TestMap_NameAndLabelSanitization(t *testing.T) {

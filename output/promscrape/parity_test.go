@@ -129,6 +129,22 @@ func TestHistogramExposition(t *testing.T) {
 	}
 }
 
+// A histogram without buckets is valid OTLP. It gets the one that Prometheus requires.
+func TestHistogramWithoutBuckets(t *testing.T) {
+	o := newTestOutput(t)
+	require.NoError(t, o.WriteMetric(context.Background(), output.MetricRecord{
+		Name: "rpc.duration", Unit: "s", Type: embed.MetricTypeHistogram,
+		HistogramCount: 6, HistogramSum: 2.5, HistogramMin: 0.1, HistogramMax: 1,
+		Metadata: output.MetricPointMetadata{Timestamp: time.Unix(1700000000, 0)},
+	}))
+	body := scrape(t, o)
+	scope := `otel_scope_name="",otel_scope_schema_url="",otel_scope_version=""`
+	require.Equal(t, 1, strings.Count(body, "rpc_duration_seconds_bucket{"))
+	require.Contains(t, body, `rpc_duration_seconds_bucket{`+scope+`,le="+Inf"} 6`+"\n")
+	require.Contains(t, body, `rpc_duration_seconds_sum{`+scope+`} 2.5`+"\n")
+	require.Contains(t, body, `rpc_duration_seconds_count{`+scope+`} 6`+"\n")
+}
+
 // emitTimestamps appends each point's millisecond timestamp, as the
 // exporter's send_timestamps does.
 func TestEmitTimestamps(t *testing.T) {

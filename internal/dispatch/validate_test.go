@@ -102,3 +102,17 @@ func TestValidateSignalCompat_Flows(t *testing.T) {
 	err := ValidateSignalCompat(flows, []OutputSignals{{Name: "tcp", Signals: []telemetry.Type{telemetry.Logs}}})
 	require.Error(t, err, "a flow generator into a logs-only output has no sink")
 }
+
+// TestValidateSignalCompat_Plugins pins that the records of plugins keep an output
+// busy as those of generators do. That none of them has an output is no error here,
+// since a plugin can make more than a run needs.
+func TestValidateSignalCompat_Plugins(t *testing.T) {
+	logs, metrics := OutputSignals{"file", []telemetry.Type{telemetry.Logs}}, OutputSignals{"scrape", []telemetry.Type{telemetry.Metrics}}
+	generators := []config.GeneratorType{config.GeneratorTypeHostMetrics}
+	nop := []config.GeneratorType{config.GeneratorTypeNop}
+
+	require.NoError(t, ValidateSignalCompat(generators, []OutputSignals{logs, metrics}, telemetry.Logs))
+	require.NoError(t, ValidateSignalCompat(nop, []OutputSignals{logs}, telemetry.Logs, telemetry.Traces))
+	require.ErrorContains(t, ValidateSignalCompat(nop, []OutputSignals{logs, metrics}, telemetry.Logs), `"scrape" accepts no generated signal`)
+	require.ErrorContains(t, ValidateSignalCompat(generators, []OutputSignals{logs}, telemetry.Metrics), "no output accepts metrics")
+}

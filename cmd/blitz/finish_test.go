@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -210,4 +211,97 @@ func TestWaitForFinishIdlesOnALostRun(t *testing.T) {
 	require.Eventually(t, func() bool { return logs.FilterMessageSnippet("idling (SIGUSR1").Len() == 1 }, 5*time.Second, 5*time.Millisecond)
 	cancel()
 	require.NoError(t, <-done)
+}
+
+// TestWaitForFinishWhenTheCountIsOutOfReach pins what a run does once nothing makes
+// records for its count anymore: it waits for those on their way, and if they are not
+// enough, it fails or, in idle mode, says so and idles.
+func TestWaitForFinishWhenTheCountIsOutOfReach(t *testing.T) {
+	t.Parallel()
+	errLost := errors.New("the plugin is gone")
+	for _, onFinish := range []string{"exit", "idle"} {
+		for name, arrive := range map[string]bool{"fails": false, "arrives": true} {
+			t.Run(onFinish+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				tracker := count.NewTracker(2)
+				deliver(t, tracker, 1)
+				last, _, _ := tracker.Acquire()
+				clock := clockwork.NewFakeClock()
+				sources := &count.Sources{}
+				sources.Add(func() error { return errLost })
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				core, logs := observer.New(zap.InfoLevel)
+				ended := make(chan error, 1)
+				go func() { ended <- waitForFinish(ctx, zap.New(core), clock, tracker, sources, onFinish, nil) }()
+				later := func(done func() bool) func() bool {
+					return func() bool { clock.Advance(time.Second); return done() }
+				}
+				ends := func() bool { return len(ended) > 0 }
+				end := func() error {
+					require.Eventually(t, later(ends), 5*time.Second, time.Millisecond, "the wait never ends")
+					return <-ended
+				}
+				require.Never(t, later(ends), 30*time.Millisecond, time.Millisecond, "a record is on its way")
+				_, _, more := tracker.Acquire()
+				require.False(t, more, "no record can start anymore")
+				idles := func(message, records string) {
+					t.Helper()
+					require.Eventually(t, later(func() bool { return logs.FilterMessageSnippet(message).Len() == 1 }), 5*time.Second, time.Millisecond)
+					entry := logs.FilterMessageSnippet(message).All()[0]
+					if records != "" {
+						require.Equal(t, zap.ErrorLevel, entry.Level)
+						require.Contains(t, entry.ContextMap()["error"], records)
+						require.Contains(t, entry.ContextMap()["error"], errLost.Error())
+					}
+					require.Never(t, later(ends), 20*time.Millisecond, time.Millisecond)
+				}
+				if !arrive && onFinish == "idle" {
+					last.Release()
+					idles("can never be reached, idling", "1 of 2 records")
+					cancel()
+					require.NoError(t, end(), "a stop is no failure")
+					return
+				}
+				if !arrive {
+					last.Release()
+					err := end()
+					require.ErrorIs(t, err, errLost)
+					require.ErrorContains(t, err, "1 of 2 records")
+					return
+				}
+				last.Commit()
+				if onFinish == "exit" {
+					require.NoError(t, end())
+					return
+				}
+				idles("count reached, idling", "")
+				tracker.Reset() // Nobody can deliver another round.
+				idles("can never be reached, idling", "0 of 2 records")
+				cancel()
+				require.NoError(t, end())
+			})
+		}
+	}
+}
+
+// TestWaitForFinishPrefersTheCount has the count reached and out of reach at the
+// same time, often enough for select to pick each order.
+func TestWaitForFinishPrefersTheCount(t *testing.T) {
+	t.Parallel()
+	for range 100 {
+		clock := clockwork.NewFakeClock()
+		tracker := count.NewTracker(1)
+		last, _, _ := tracker.Acquire()
+		var asked atomic.Bool
+		sources := &count.Sources{}
+		sources.Add(func() error { asked.Store(true); return errors.New("the plugin is gone") })
+		ended := make(chan error, 1)
+		go func() {
+			ended <- waitForFinish(context.Background(), zap.NewNop(), clock, tracker, sources, "exit", nil)
+		}()
+		require.Eventually(t, func() bool { clock.Advance(time.Second); return asked.Load() }, 5*time.Second, 100*time.Microsecond)
+		last.Commit() // Closes Done and, right after it, the channel of Drain.
+		require.NoError(t, <-ended)
+	}
 }

@@ -321,7 +321,7 @@ func TestCapabilitiesThatDoNothingYetAreReported(t *testing.T) {
 		require.Equal(t, "acme", e.ContextMap()["plugin"])
 		got = append(got, e.ContextMap()["capability"].(string))
 	}
-	require.Equal(t, []string{"Producer", "Output", "Translator", "DatagenProvider"}, got)
+	require.Equal(t, []string{"Output", "Translator", "DatagenProvider"}, got)
 }
 
 // TestSettingsStayOutOfTheLog runs a plugin through every step, a failing one

@@ -125,24 +125,29 @@ metrics:
 	return hosts
 }
 
+// downForGood takes every machine down at a time, and none comes back.
+func downForGood(t *testing.T, from time.Time) {
+	before := dispatch.EffectsOf
+	t.Cleanup(func() { dispatch.EffectsOf = before })
+	dispatch.EffectsOf = func(env *datagen.Environment) []condition.Effect {
+		var out []condition.Effect
+		for _, m := range env.Machines() {
+			out = append(out, condition.Effect{Target: datagen.Endpoint{MachineID: m.ID}, From: from, Absent: true})
+		}
+		return out
+	}
+}
+
 // TestRunEndsWhenEveryMachineIsDownForGood runs the CLI with machines that go
 // down and never come back: the run ends with an error, not in a hang, and what
 // was sent before is delivered.
 func TestRunEndsWhenEveryMachineIsDownForGood(t *testing.T) {
-	before := dispatch.EffectsOf
-	t.Cleanup(func() { dispatch.EffectsOf = before })
 	origFile := configFile
 	t.Cleanup(func() { configFile = origFile })
 	// The machines need to send something first, and how long that takes depends on the
 	// computer.
 	for up := 300 * time.Millisecond; ; up *= 4 {
-		dispatch.EffectsOf = func(env *datagen.Environment) []condition.Effect {
-			var out []condition.Effect
-			for _, m := range env.Machines() {
-				out = append(out, condition.Effect{Target: datagen.Endpoint{MachineID: m.ID}, From: time.Now().Add(up), Absent: true})
-			}
-			return out
-		}
+		downForGood(t, time.Now().Add(up))
 		outPath := filepath.Join(t.TempDir(), "out.log")
 		configFile = writeConfig(t, fmt.Sprintf(`generator: {type: json, count: 1000000, json: {workers: 1, rate: 1ms}}
 output: {type: file, file: {path: %s}}

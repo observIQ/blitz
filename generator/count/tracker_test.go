@@ -574,3 +574,49 @@ func TestForgo_IgnoresWhatStillCounts(t *testing.T) {
 	twice.Forgo()
 	assert.False(t, isClosed(tracker.Done()), "a second Forgo on one permit")
 }
+
+// TestDrain pins that draining grants nothing more, ends with the last permit, and
+// lasts until a Reset.
+func TestDrain(t *testing.T) {
+	tracker := NewTracker(3)
+	acquire(t, tracker).Commit()
+	first, second := acquire(t, tracker), acquire(t, tracker)
+	drained := tracker.Drain()
+	first.Release()
+	assert.False(t, isClosed(drained), "one is on its way")
+	_, _, ok := tracker.Acquire()
+	assert.False(t, ok, "a permit that came back is not granted again")
+	again := tracker.Drain()
+	sent := Hold(WithPermit(context.Background(), second))
+	second.Commit()
+	assert.False(t, isClosed(drained), "an output still has it")
+	sent(nil)
+	assert.True(t, isClosed(drained))
+	assert.True(t, isClosed(again))
+	assert.True(t, isClosed(tracker.Drain()), "there is nothing to wait for")
+	assert.False(t, isClosed(tracker.Done()))
+
+	tracker.Reset()
+	stale := acquire(t, tracker)
+	drained = tracker.Drain()
+	_, wait, _ := tracker.Acquire()
+	tracker.Reset()
+	assert.True(t, isClosed(drained), "the round it was about is over")
+	assert.True(t, isClosed(wait))
+	fresh := acquire(t, tracker)
+	drained = tracker.Drain()
+	stale.Commit()
+	assert.False(t, isClosed(drained), "a permit of an earlier round does not matter")
+	fresh.Commit()
+	assert.True(t, isClosed(drained))
+}
+
+// TestDrainWithTheLastRecord pins that the count wins.
+func TestDrainWithTheLastRecord(t *testing.T) {
+	tracker := NewTracker(1)
+	last := acquire(t, tracker)
+	drained := tracker.Drain()
+	last.Commit()
+	assert.True(t, isClosed(drained))
+	assert.True(t, isClosed(tracker.Done()))
+}

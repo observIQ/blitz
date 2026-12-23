@@ -21,7 +21,7 @@ import (
 )
 
 // runMainEnv makes the test binary behave as blitz itself, so a test can start
-// real instances: each needs a process of its own.
+// real instances: each needs a process of its own. Plugins do not inherit it.
 const runMainEnv = "TEST_RUN_BLITZ_MAIN"
 
 const (

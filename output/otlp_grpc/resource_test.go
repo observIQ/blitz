@@ -247,6 +247,7 @@ func TestSameAndDifferentResources(t *testing.T) {
 		"lists cut in other places":  {x([]string{"ab", "c"}), x([]string{"a", "bc"}), false},
 		"list and text":              {x([]string{"a"}), x("[a]"), false},
 		"list of one and its member": {x([]string{"a"}), x("a"), false},
+		"bytes and text":             {x([]byte("a")), x("a"), false},
 		"what is sent as text":       {x(time.Second), x("1s"), true},
 		"another key":                {map[string]any{"a": "1"}, map[string]any{"b": "1"}, false},
 		"key and value cut elsewhere": {

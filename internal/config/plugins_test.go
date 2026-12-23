@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
@@ -36,6 +37,7 @@ plugins:
     path: /opt/acme/runner
     args: [--script, /opt/acme/a.lua, --port, 8080]
     seed: -9223372036854775808
+    rate: 250ms
     priority: -2147483648
     datagen: [naming.hostname, seed.users]
     config:
@@ -44,6 +46,7 @@ plugins:
     path:
     args:
     seed:
+    rate:
     priority:
     datagen:
     config:
@@ -61,6 +64,7 @@ plugins:
 		Path:     "/opt/acme/runner",
 		Args:     []string{"--script", "/opt/acme/a.lua", "--port", "8080"},
 		Seed:     ptr(int64(-9223372036854775808)),
+		Rate:     ptr(250 * time.Millisecond),
 		Priority: ptr(int32(-2147483648)),
 		Datagen:  []string{"naming.hostname", "seed.users"},
 	}, full)
@@ -159,6 +163,9 @@ func TestApplyPluginsRefuses(t *testing.T) {
 		"text for a seed":       {entry("seed: random"), "plugins[0].seed must be an integer"},
 		"fraction for a seed":   {entry("seed: 1.5"), "plugins[0].seed must be an integer"},
 		"seed out of range":     {entry("seed: 9223372036854775808"), "plugins[0].seed must be an integer"},
+		"rate without a unit":   {entry("rate: 5"), "plugins[0].rate must be a duration such as 500ms"},
+		"rate that is no time":  {entry("rate: often"), "plugins[0].rate must be a duration such as 500ms"},
+		"rate that is a list":   {entry("rate: [1s]"), "plugins[0].rate must be a duration such as 500ms"},
 		"priority out of range": {entry("priority: 2147483648"), "plugins[0].priority must be an integer"},
 		"text for datagen":      {entry("datagen: naming.hostname"), "plugins[0].datagen must be a list"},
 		"list for config":       {entry("config: [a]"), "plugins[0].config must be a map"},
@@ -204,6 +211,11 @@ func TestValidatePlugins(t *testing.T) {
 	for _, path := range []string{"acme", "./acme", "../acme", "~/acme", "$HOME/acme"} {
 		require.ErrorContains(t, validatePlugins([]Plugin{{Name: "acme", Path: path}}), "has to be absolute")
 	}
+
+	for _, rate := range []time.Duration{0, -time.Second} {
+		require.ErrorContains(t, validatePlugins([]Plugin{{Name: "acme"}, {Name: "b", Rate: &rate}}), "plugins[1]: rate must be positive, got "+rate.String())
+	}
+	require.NoError(t, validatePlugins([]Plugin{{Name: "acme", Rate: ptr(time.Nanosecond)}}))
 
 	err = validatePlugins([]Plugin{{Name: "acme", Path: "x"}, {Name: "B"}, {Name: "acme"}, {Name: "acme"}})
 	require.ErrorContains(t, err, `plugins[0]: path "x" has to be absolute`)

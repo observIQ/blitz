@@ -216,4 +216,19 @@ func TestConvertMetricRecordStartTime(t *testing.T) {
 		rec.Metadata.StartTime = start
 		assert.Equal(t, uint64(start.UnixNano()), convertMetricRecord(rec).GetSum().DataPoints[0].StartTimeUnixNano)
 	}
+	rec := output.MetricRecord{Name: "m", Type: output.MetricTypeHistogram, Metadata: output.MetricPointMetadata{Timestamp: time.Now()}}
+	assert.Zero(t, convertMetricRecord(rec).GetHistogram().DataPoints[0].StartTimeUnixNano)
+	rec.Metadata.StartTime = start
+	assert.Equal(t, uint64(start.UnixNano()), convertMetricRecord(rec).GetHistogram().DataPoints[0].StartTimeUnixNano)
+}
+
+// TestUnknownTimes pins that a record without a time is sent as OTLP has it, with
+// 0. The nanoseconds of a zero time.Time are not defined.
+func TestUnknownTimes(t *testing.T) {
+	span := convertTraceRecord(output.TraceRecord{})
+	assert.Zero(t, span.StartTimeUnixNano)
+	assert.Zero(t, span.EndTimeUnixNano)
+	assert.Zero(t, convertMetricRecord(output.MetricRecord{Type: output.MetricTypeGauge}).GetGauge().DataPoints[0].TimeUnixNano)
+	assert.Zero(t, convertMetricRecord(output.MetricRecord{Type: output.MetricTypeCounter}).GetSum().DataPoints[0].TimeUnixNano)
+	assert.Zero(t, convertMetricRecord(output.MetricRecord{Type: output.MetricTypeHistogram}).GetHistogram().DataPoints[0].TimeUnixNano)
 }

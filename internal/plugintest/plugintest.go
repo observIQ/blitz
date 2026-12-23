@@ -48,6 +48,8 @@ type Plugin struct {
 	Hang string
 	// Environment is a file to which it writes the environment that it gets.
 	Environment string
+	// Records is what it makes, if its Description has a Producer.
+	Records Records
 }
 
 type wire struct {
@@ -57,6 +59,7 @@ type wire struct {
 	Refuse      map[string]string
 	Hang        string
 	Environment string
+	Records     Records
 }
 
 // Main runs the tests, or a plugin when Blitz has started the test binary as one.
@@ -84,7 +87,7 @@ func Args(t *testing.T, p Plugin) []string {
 		restarted, err = protojson.Marshal(p.Restarted)
 		require.NoError(t, err)
 	}
-	arg, err := json.Marshal(wire{description, restarted, p.Journal, p.Refuse, p.Hang, p.Environment})
+	arg, err := json.Marshal(wire{description, restarted, p.Journal, p.Refuse, p.Hang, p.Environment, p.Records})
 	require.NoError(t, err)
 	return []string{marker, string(arg)}
 }
@@ -132,14 +135,15 @@ type server struct {
 
 	wire
 	description *pluginv1.DescribeResponse
+	first       bool // whether this is the first process
 }
 
 func serve(arg string) {
-	s := &server{description: &pluginv1.DescribeResponse{}}
+	s := &server{description: &pluginv1.DescribeResponse{}, first: true}
 	must(json.Unmarshal([]byte(arg), &s.wire))
 	description := s.Description
 	if _, err := os.Stat(s.Journal); err == nil {
-		description = s.Restarted
+		description, s.first = s.Restarted, false
 	}
 	must(protojson.Unmarshal(description, s.description))
 	go func() {
