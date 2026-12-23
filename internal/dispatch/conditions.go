@@ -6,30 +6,41 @@ import (
 	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/config"
 	"github.com/observiq/blitz/internal/datagen"
+	"github.com/observiq/blitz/internal/traffic"
 	"go.uber.org/zap"
 )
 
 // Conditions gives every generator the hooks into the state of what it
 // describes: its host or the program there that it speaks for, its device, and
-// the servers its program uses. A nil Conditions says that nothing ever happens.
+// the servers its program uses. It also gives them the connections between the
+// machines, when the environment has traffic. A nil Conditions says that nothing
+// ever happens.
 type Conditions struct {
 	set   *condition.Set
+	clock clockwork.Clock
 	env   *datagen.Environment
 	graph *datagen.RelationshipGraph
+
+	traffic *traffic.Model // nil when it is off
+	rates   *traffic.Rates
 }
 
 // NewConditions returns the conditions that effects cause in env, or nil when
-// there are none. The clock decides when they begin and end.
+// there are none and env has no traffic. The clock decides when they begin and end.
 func NewConditions(logger *zap.Logger, clock clockwork.Clock, env *datagen.Environment, effects []condition.Effect) (*Conditions, error) {
 	set := condition.NewSet(logger, clock, effects)
-	if set == nil {
+	if set == nil && env.Traffic == nil {
 		return nil, nil
 	}
 	graph, err := env.RelationshipGraph()
 	if err != nil {
 		return nil, err
 	}
-	return &Conditions{set: set, env: env, graph: graph}, nil
+	c := &Conditions{set: set, clock: clock, env: env, graph: graph}
+	if err := c.startTraffic(clock.Now); err != nil {
+		return nil, err // safety net: it takes the same graph
+	}
+	return c, nil
 }
 
 // EffectsOf returns what happens to the machines of env while Blitz runs. It is a

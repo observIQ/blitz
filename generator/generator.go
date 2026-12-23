@@ -5,6 +5,7 @@ import (
 
 	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/datagen"
+	"github.com/observiq/blitz/internal/traffic"
 )
 
 // Option configures a log generator at construction.
@@ -25,6 +26,12 @@ type Options struct {
 	// Launched is when Blitz was launched, which is when a machine booted that has
 	// not rebooted since.
 	Launched time.Time
+	// Flows are the connections that go through Appliance, Requests the ones that
+	// a web server answers, and Sessions the ones that a database has. Nil means
+	// that the generator makes them up.
+	Flows    *traffic.Exporter
+	Requests *traffic.Requests
+	Sessions *traffic.Sessions
 }
 
 // WithIdentity sets the simulated host identity. A generator resolves its one
@@ -55,6 +62,21 @@ func WithApplianceHook(h *condition.Hook) Option {
 // generator was made.
 func WithLaunched(t time.Time) Option {
 	return func(o *Options) { o.Launched = t }
+}
+
+// WithFlows sets the connections that go through the appliance.
+func WithFlows(x *traffic.Exporter) Option {
+	return func(o *Options) { o.Flows = x }
+}
+
+// WithRequests sets the requests that a web server answers.
+func WithRequests(q *traffic.Requests) Option {
+	return func(o *Options) { o.Requests = q }
+}
+
+// WithSessions sets the connections that a database has.
+func WithSessions(s *traffic.Sessions) Option {
+	return func(o *Options) { o.Sessions = s }
 }
 
 // NewOptions applies opts over the zero Options.

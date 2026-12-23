@@ -16,7 +16,9 @@ type Load struct {
 	node  *coordination.Node
 	loads *loads
 	done  chan struct{} // closed when a later load has taken over
-	work  []func()
+	// prepare runs while the load takes over, and work afterwards.
+	prepare []func() error
+	work    []func()
 }
 
 // loads is what all loads for one node have in common. It must not refer to the
@@ -24,8 +26,8 @@ type Load struct {
 type loads struct {
 	building sync.Mutex // held while the provider looks for the environment and builds it
 
-	mu      sync.Mutex // guards current
-	current chan struct{}
+	mu      sync.Mutex    // guards current, and is held while a load takes over
+	current chan struct{} // done of the latest one
 }
 
 // byNode holds the *loads of each node that is still in use, by its weak pointer.
@@ -47,6 +49,10 @@ func NewLoad(node *coordination.Node) *Load {
 // Node returns the node that the load is for.
 func (l *Load) Node() *coordination.Node { return l.node }
 
+// Prepare has f run while the load takes over, before the work of the one before it
+// ends. When f fails, that one goes on, so f must not have changed anything then.
+func (l *Load) Prepare(f func() error) { l.prepare = append(l.prepare, f) }
+
 // Go has f run on a goroutine of its own once the load has taken over. f has to
 // return when Done is closed or the node stops.
 func (l *Load) Go(f func()) { l.work = append(l.work, f) }
@@ -54,14 +60,31 @@ func (l *Load) Go(f func()) { l.work = append(l.work, f) }
 // Done returns a channel that is closed when a later load has taken over.
 func (l *Load) Done() <-chan struct{} { return l.done }
 
+// IfCurrent runs f and returns true, but only while the load is the latest one that
+// has taken over. No other one does so meanwhile.
+func (l *Load) IfCurrent(f func()) bool {
+	l.loads.mu.Lock()
+	defer l.loads.mu.Unlock()
+	if l.loads.current != l.done {
+		return false
+	}
+	f()
+	return true
+}
+
 // TakeOver ends the work of the load before this one and begins that of this one.
-// Call it once, when nothing can fail any more.
-func (l *Load) TakeOver() {
+// An error is one of Prepare. Call it once, when nothing else can fail any more.
+func (l *Load) TakeOver() error {
 	if l == nil {
-		return
+		return nil
 	}
 	l.loads.mu.Lock()
 	defer l.loads.mu.Unlock()
+	for _, f := range l.prepare {
+		if err := f(); err != nil {
+			return err
+		}
+	}
 	if l.loads.current != nil {
 		close(l.loads.current)
 	}
@@ -69,4 +92,5 @@ func (l *Load) TakeOver() {
 	for _, f := range l.work {
 		go f()
 	}
+	return nil
 }

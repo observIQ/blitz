@@ -2,6 +2,7 @@ package useragent
 
 import (
 	"math/rand"
+	"strings"
 )
 
 // UserAgent represents a user agent string with its relative weight/frequency
@@ -213,4 +214,21 @@ func UserAgents() []UserAgent {
 // TotalWeight returns the sum of all user agent weights
 func TotalWeight() int {
 	return totalWeight
+}
+
+// platforms is how browsers name the systems that machines of the environment have, by
+// the value of os.type.
+var platforms = map[string]string{
+	"windows": "(Windows NT ",
+	"darwin":  "(Macintosh; ",
+	"linux":   "(X11; Linux ",
+}
+
+// On returns userAgent if a browser on a machine with this os.type can have it, and
+// another one if not. With a type that no browser here has, it can be any.
+func On(r *rand.Rand, osType, userAgent string) string {
+	for !strings.Contains(userAgent, platforms[osType]) {
+		userAgent = RandomUserAgent(r)
+	}
+	return userAgent
 }

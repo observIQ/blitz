@@ -34,6 +34,7 @@ func (c Count) share(part, whole time.Duration) Count {
 type End struct {
 	datagen.Endpoint
 	Host string // the machine's hostname
+	OS   string // its os.type, empty for a device
 	IP   net.IP
 	Port uint16
 }

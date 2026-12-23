@@ -6,6 +6,7 @@ package flow
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"math/rand"
 	"net"
@@ -21,6 +22,7 @@ import (
 	"github.com/observiq/blitz/generator/resource"
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/generator/pacing"
+	"github.com/observiq/blitz/internal/traffic"
 	"github.com/observiq/blitz/telemetry"
 	"go.uber.org/zap"
 )
@@ -45,6 +47,9 @@ type Generator struct {
 	exporter net.IP
 	// simulated is whether that is a machine of the simulated environment.
 	simulated bool
+	// flows are the connections that go through that device, or nil to make up
+	// every record.
+	flows *traffic.Exporter
 	// launched is when the exporter booted, unless its hook says otherwise.
 	launched time.Time
 	// victim is the ddos-target scenario's destination, drawn at Start.
@@ -104,6 +109,7 @@ func New(logger *zap.Logger, workers int, rate time.Duration, scenario Scenario,
 		static:    resource.FromAppliance(dev, componentName).Under(o.ApplianceHook),
 		exporter:  exporter,
 		simulated: dev != nil,
+		flows:     o.Flows,
 		launched:  o.Launched,
 		stopCh:    make(chan struct{}),
 		clock:     clockwork.NewRealClock(),
@@ -137,6 +143,7 @@ func (g *Generator) Start(_ context.Context) error {
 	g.logger.Info("Starting flow generator",
 		zap.Int("workers", g.workers), zap.Duration("rate", g.rate), zap.String("scenario", string(g.scenario)),
 		zap.Int64("seed", g.seed), zap.Stringer("exporter", g.exporter))
+	g.logTraffic()
 	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), int64(g.workers), componentName)
 	for i := 0; i < g.workers; i++ {
 		g.wg.Add(1)
@@ -216,11 +223,44 @@ func (g *Generator) generateAndWrite(ctx context.Context, r *rand.Rand) error {
 	return nil
 }
 
-// next returns a made-up flow. None began before the exporter booted.
+// logTraffic says when the records can not show all the traffic between the
+// simulated machines.
+func (g *Generator) logTraffic() {
+	if g.flows == nil {
+		return
+	}
+	if !g.flows.OnPath() {
+		g.logger.Info("no traffic of the simulated machines goes through this device, so its flows are all with other addresses")
+		return
+	}
+	rate := float64(g.workers) / g.rate.Seconds()
+	if needed := g.flows.Needed(); needed > rate {
+		g.logger.Warn("the flow generator is too slow for all the connections that go through its device, so its flows cover only a part of them",
+			zap.Float64("records_per_second", rate), zap.Float64("needed_records_per_second", needed))
+	}
+}
+
+// next returns a connection of the simulated machines, or a made-up flow when there
+// is none. None began before the exporter booted.
 func (g *Generator) next(r *rand.Rand) embed.FlowRecord {
 	now := g.clock.Now()
 	booted := g.static.Hook().Booted(now, g.launched)
-	return g.since(booted, generateFlow(r, g.scenario, now, g.victim))
+	if g.flows == nil {
+		return g.since(booted, generateFlow(r, g.scenario, now, g.victim))
+	}
+	for rec, ok := g.flows.Next(); ok; rec, ok = g.flows.Next() {
+		if rec.EndTime.Before(booted) {
+			continue // the exporter had it in its memory, and that is lost
+		}
+		rec.Metadata.Timestamp = now
+		return g.since(booted, rec)
+	}
+	rec := generateFlow(r, g.scenario, now, g.victim)
+	rec.SrcIP, rec.DstIP = g.unused(rec.SrcIP), g.unused(rec.DstIP)
+	// A device samples all its flows alike, and the connections are not sampled.
+	rec.SamplingRate = 0
+	rec.StartTime = now.Add(-min(time.Duration(rec.Packets-1)*5*time.Millisecond, activeTimeout)) // #nosec G115 -- at most 10,000
+	return g.since(booted, rec)
 }
 
 // since makes rec one of an exporter that has booted.
@@ -235,6 +275,22 @@ func (g *Generator) since(booted time.Time, rec embed.FlowRecord) embed.FlowReco
 		}
 	}
 	return rec
+}
+
+// unused returns ip, or the next address that no simulated machine has. Another draw
+// would not do, since the victim of a scenario stays the same.
+func (g *Generator) unused(ip net.IP) net.IP {
+	if !g.flows.Simulated(ip) {
+		return ip
+	}
+	n := binary.BigEndian.Uint32(ip.To4())
+	for {
+		n++
+		next := binary.BigEndian.AppendUint32(nil, n)
+		if last := next[3]; last != 0 && last != 255 && !g.flows.Simulated(next) {
+			return next
+		}
+	}
 }
 
 // newWriteBackoff paces a worker: rate between sends, growing exponentially

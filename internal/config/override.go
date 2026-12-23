@@ -475,9 +475,11 @@ func environmentSeedOverrides() []*Override {
 	return overrides
 }
 
-// environmentChangeOverrides creates the overrides for the change events.
+// environmentChangeOverrides creates the overrides for the change events and the
+// traffic.
 func environmentChangeOverrides() []*Override {
 	overrides := []*Override{
+		NewOverride("environment.traffic.enabled", "let the generators show the traffic between the simulated machines", false),
 		NewOverride("environment.change_events.enabled", "simulate deploys, patches, incidents and other changes during the run", false),
 		NewOverride("environment.change_events.duration", "time in which all change events happen, from the start on (0 = 10m)", time.Duration(0)),
 		NewOverride("environment.change_events.period", "time that the change events would take in a real fleet (0 = 720h, or the duration when that is longer)", time.Duration(0)),

@@ -16,6 +16,7 @@ import (
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/generator/pacing"
 	"github.com/observiq/blitz/internal/generator/workload"
+	"github.com/observiq/blitz/internal/traffic"
 	"github.com/observiq/blitz/telemetry"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -62,6 +63,9 @@ type Config struct {
 	// Launched is when Blitz was launched, which is when a host booted that has not
 	// rebooted since. Zero means now.
 	Launched time.Time
+	// Traffic tells what the host sends to other machines and gets from them. Nil
+	// makes the network scraper make its values up.
+	Traffic *traffic.Host
 	// ScraperNames restricts emission to a named subset. Empty selects every
 	// scraper except process, which has to be named.
 	ScraperNames []string
@@ -164,7 +168,7 @@ func New(cfg Config) (*Generator, error) {
 		osType:   sys.OSInfo.Type.SemconvOSType(),
 		hostname: sys.Hostname,
 		static:   static,
-		scrapers: buildScrapers(cfg.ScraperNames, m),
+		scrapers: buildScrapers(cfg.ScraperNames, m, newNetworkScraper(cfg, sys, m)),
 		consumer: cfg.Consumer,
 		seed:     cfg.Seed,
 		metrics:  metrics,
@@ -388,8 +392,8 @@ func strain(points []embed.MetricPoint, latency float64, drawn bool) {
 // buildScrapers creates the scrapers based on the provided names.
 // If names is empty, all scrapers are enabled but process, which needs a
 // machine m. With one, the cpu, memory and processes scrapers report on it.
-func buildScrapers(names []string, m *machine) []Scraper {
-	all := allScrapers(m)
+func buildScrapers(names []string, m *machine, network *networkScraper) []Scraper {
+	all := allScrapers(m, network)
 
 	if len(names) == 0 {
 		return all
@@ -409,12 +413,12 @@ func buildScrapers(names []string, m *machine) []Scraper {
 	return result
 }
 
-func allScrapers(m *machine) []Scraper {
+func allScrapers(m *machine, network *networkScraper) []Scraper {
 	all := []Scraper{
 		&cpuScraper{machine: m},
 		&memoryScraper{machine: m},
 		&diskScraper{},
-		&networkScraper{},
+		network,
 		&filesystemScraper{},
 		&loadScraper{},
 		&pagingScraper{},

@@ -18,6 +18,7 @@ import (
 	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/generator/pacing"
+	"github.com/observiq/blitz/internal/traffic"
 	"github.com/observiq/blitz/telemetry"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -35,6 +36,13 @@ const (
 	// up to 8 times. Incidents that overlap multiply, and can take longer.
 	stopDrainTimeout = 20 * time.Second
 )
+
+// Traffic is what a program has to do with others in the environment. Each part is
+// nil when it has nothing of the kind.
+type Traffic struct {
+	Requests        *traffic.Requests // the ones it answers
+	Database, Cache *traffic.Sessions // its connections to these
+}
 
 // Config configures the traces generator.
 type Config struct {
@@ -65,6 +73,9 @@ type Config struct {
 	// calls. Nil means that nothing happens to them.
 	Hook            *condition.Hook
 	Database, Cache condition.Peers
+	// Traffic are the connections of the program. With the zero value it calls
+	// made-up servers, and nothing says who calls it.
+	Traffic Traffic
 	// Consumer receives each emitted span individually as it "completes"
 	// (its EndTime is reached on wall-clock). Required.
 	Consumer embed.TraceConsumer
@@ -114,6 +125,7 @@ type Generator struct {
 	hostname string
 	static   *resource.StaticResources
 	database condition.Peers
+	traffic  Traffic
 	cache    condition.Peers
 	hooked   bool // something can happen to the host or the servers it uses
 	consumer embed.TraceConsumer
@@ -175,6 +187,7 @@ func New(cfg Config) (*Generator, error) {
 		consumer: cfg.Consumer,
 		seed:     cfg.Seed,
 		database: cfg.Database,
+		traffic:  cfg.Traffic,
 		cache:    cfg.Cache,
 		hooked:   cfg.Hook != nil,
 		metrics:  metrics,
@@ -391,6 +404,15 @@ func (g *Generator) startTrace(r *mathrand.Rand) {
 			},
 		},
 	}
+	if requests := g.traffic.Requests; requests != nil {
+		attributes := rootSpan.Metadata.Attributes
+		protocol, port := requests.Listens()
+		attributes["http.scheme"], attributes["net.host.port"] = protocol, int(port)
+		if request, _, ok := requests.Next(); ok {
+			attributes["http.scheme"], attributes["net.host.port"] = request.Protocol, int(request.Server.Port)
+			attributes["net.sock.peer.addr"], attributes["net.sock.peer.port"] = request.Client.IP.String(), int(request.Client.Port)
+		}
+	}
 	// Pick 1-4 child kinds (random subset, no duplicates) → total 2-5 spans.
 	childCount := r.Intn(4) + 1 // #nosec G404
 	shuffled := make([]childKind, len(allChildKinds))
@@ -436,6 +458,31 @@ func call(r *mathrand.Rand, sp *embed.Span, server condition.Peers) {
 	}
 }
 
+// databases are the values of db.system for the protocols of databases and caches, in
+// version 1.20 of the semantic conventions.
+var databases = map[string]string{
+	"postgresql": "postgresql", "mysql": "mysql", "tds": "mssql", "tns": "oracle", "drda": "db2", "resp": "redis",
+}
+
+// name writes into sp, a call, which server it goes to on which of the program's
+// connections.
+func name(r *mathrand.Rand, sp *embed.Span, connections *traffic.Sessions) {
+	if connections == nil {
+		return
+	}
+	c, remote := connections.Open(r.Uint64()) // #nosec G404
+	attributes := sp.Metadata.Attributes
+	attributes["db.system"] = databases[c.Protocol]
+	attributes["net.peer.name"], attributes["net.peer.port"] = c.Server.Host, int(c.Server.Port)
+	if !remote {
+		return
+	}
+	attributes["net.sock.peer.addr"] = c.Server.IP.String()
+	if c.Client.Port != 0 {
+		attributes["net.sock.host.addr"], attributes["net.sock.host.port"] = c.Client.IP.String(), int(c.Client.Port)
+	}
+}
+
 func (g *Generator) buildChildSpan(r *mathrand.Rand, kind childKind, traceID, parentID string, earliestStart time.Time, res map[string]any, state *condition.State) embed.Span {
 	spanID := generateSpanID()
 	startOffset := time.Duration(r.Intn(50)) * time.Millisecond // #nosec G404
@@ -465,6 +512,7 @@ func (g *Generator) buildChildSpan(r *mathrand.Rand, kind childKind, traceID, pa
 		sp.Metadata.Attributes["db.name"] = "production"
 		sp.Metadata.Attributes["net.peer.name"] = "db.internal"
 		sp.Metadata.Attributes["net.peer.port"] = 5432
+		name(r, &sp, g.traffic.Database)
 		call(r, &sp, g.database)
 	case childCacheLookup:
 		op := cacheOperations[r.Intn(len(cacheOperations))]   // #nosec G404
@@ -476,6 +524,7 @@ func (g *Generator) buildChildSpan(r *mathrand.Rand, kind childKind, traceID, pa
 		sp.Metadata.Attributes["db.operation"] = op
 		sp.Metadata.Attributes["net.peer.name"] = "cache.internal"
 		sp.Metadata.Attributes["net.peer.port"] = 6379
+		name(r, &sp, g.traffic.Cache)
 		call(r, &sp, g.cache)
 	case childInternalProcessing:
 		stage := processingStages[r.Intn(len(processingStages))] // #nosec G404

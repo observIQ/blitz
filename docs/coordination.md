@@ -105,6 +105,8 @@ coordination:
   `failures planned` log line says how many reach one of the instance
   (`reach_generators`). An instance added to the list leaves the machines alone,
   but brings a new timeline, with events at other times and on other machines.
+- **Both ends of a connection match.** With [traffic](traffic.md) on, the instance
+  that has the client and the one that has the server tell of the same connection.
 - **The list is fixed while the simulation runs.** An instance that is not in the
   list, or has another list than the running simulation, exits with an error. To
   change it, stop all instances and start them again.
@@ -181,6 +183,15 @@ On a server with permissions, an instance publishes and subscribes to
   instance can join after the provider has gone, and a restarted provider takes
   the running environment back instead of building another. A new one is built
   only after all instances have stopped.
+- **It says when the machines booted**: when the instance that built it was launched. So
+  every instance gives a machine the same uptime, also one that joins later or
+  starts again, the provider included. A simulated reboot sets it back to zero for all
+  of them. A new environment, after all instances have stopped, starts anew. An
+  environment from an older Blitz does not say it. Then an instance counts from the start
+  of the [traffic](traffic.md) or, without traffic, from its own launch, or from the first
+  change event or failure when it joins after that. The clock of an instance can be a
+  little behind, so that it joins before that moment by its own clock. Its machines then
+  count from when it joined.
 - **The same generator describes the same host**, unless the instances have
   [partitions](#partitions). Two instances that both run one `nginx` generator
   describe the same server, as the choice depends only on the environment and the
@@ -219,6 +230,7 @@ Instances run on different machines, so not everything can repeat exactly.
 |---------------|-------------------|
 | The environment: identical on every instance. | When an instance joins, and when others notice. |
 | Which instance speaks for each machine, and which host each generator describes, given the environment. | Whether an instance is a member at a given moment. |
+| The [traffic](traffic.md) between the machines, once an instance knows the rates of the others' generators. | When those rates arrive. |
 | The order of members and states in a snapshot: by name. | The order in which changes and events arrive. |
 | The order `CompareEvents` gives events: by tick, topic, instance, sequence. | Whether an event arrives. A subscriber learns how many it missed. |
 | The latest value of each state, once an instance has caught up. | Which intermediate values of a state an instance sees. |
@@ -264,7 +276,7 @@ that name is taken. Of two runs that claim it at once, the one
 with the lower `incarnation` stays: it answers the other with `Claimed`. With no
 answer at all, the instance repeats the claim until `memberTimeout` has passed,
 and then has the name. It then sends `Join`, and every other instance answers
-with a `Heartbeat` on its direct subject.
+with a `Heartbeat` on its direct subject. It sends `Join` again after each reconnect.
 
 **Two running instances of one name** also settle on the lower `incarnation`. An
 instance that hears a higher one sends `Claimed` to the direct subject. One that
@@ -278,6 +290,8 @@ that notices a gap, sends a `SyncRequest`. The owner answers with a `SyncState`
 for each state and then a `SyncEnd`. That has the sum of the states' revisions. If
 those that arrived add up to less, the instance asks again on the next heartbeat.
 
+**Events** are for programs that use the bus. Blitz itself sends none.
+
 **Documents.** Every holder subscribes in the queue group `offer`, so NATS picks
 one per request. The reader asks for the bytes from an offset on and gets as
 many as the holder chooses, never more than half of the server's message limit.
@@ -289,9 +303,49 @@ replaced by another.
 
 **The environment** is the document `environment`, of type
 `blitz.environment.v1.Environment` (see the
-[environment wire schema](environment-schema.md)). Each instance also has a state
-`environment`, of type `blitz.environment.digest`, with the SHA-256 digest of the
+[environment wire schema](environment-schema.md)). The version of the payload is the
+`schema_version` in it. Each instance also has a state `environment`, of type
+`blitz.environment.digest` and version 1, with the 32 bytes of the SHA-256 digest of the
 document it uses.
+
+**The rates of the generators** are the state `traffic-rates`, of type
+`blitz.traffic.rates` and version 1. Each instance has one when the environment has
+[traffic](traffic.md#several-instances). An instance that starts waits for that of every
+member, for up to 2 seconds. The data is JSON:
+
+```json
+{
+  "east-1": [
+    {
+      "from": -9223372036854775808,
+      "rates": [{"machine_id": "system/web-01", "software": "nginx", "micros_per_second": 2000000}]
+    },
+    {"from": 362, "rates": []}
+  ]
+}
+```
+
+- **Each key is an instance**, with its loads in order of `from`. An instance sends all
+  that it knows, also about instances that have left. A reader adds it to what it knows
+  and forgets nothing. When that was news, it sends its own state again.
+- **`from` is the first window in which a load holds**, until the next one of the same
+  instance. A window is 10 seconds long, and window 0 begins at the `start` of the
+  environment's `traffic`. The lowest 64-bit integer means for all time, which the first
+  load of an instance has. Loads that ended more than 12 windows ago may be missing.
+- **`rates` says how many records the generators write about a program**, in millionths
+  of a record per second, from 0 to 1000000000000. The list is in order of `machine_id`
+  and then `software`, both compared by their bytes, and has each pair once. It is empty
+  when no generator of the instance writes about a program. The names are those of the
+  environment's relationships. The rate of a program in a window is the sum over all
+  instances.
+- **Of two loads of an instance with the same `from`, the larger one counts.** Compare
+  the first entries by `machine_id`, `software` and `micros_per_second`, then the next
+  ones. When one list ends first, the longer one is larger.
+- **An instance changes its load only by adding one**, at least 2 windows ahead and later
+  than every other of its loads. It also does so when it learns of a later or larger load
+  under its name that differs from its own.
+- A reader that finds a rate out of range or out of order ignores the whole state and
+  warns.
 
 ### Versions
 

@@ -25,6 +25,8 @@ type EnvironmentConfig struct {
 	ChangeEvents EnvironmentChangeEvents `yaml:"change_events,omitempty" mapstructure:"change_events,omitempty"`
 	// Failures makes machines and programs fail during the run.
 	Failures EnvironmentFailures `yaml:"failures,omitempty" mapstructure:"failures,omitempty"`
+	// Traffic lets the generators show the traffic between the machines.
+	Traffic EnvironmentTraffic `yaml:"traffic,omitempty" mapstructure:"traffic,omitempty"`
 }
 
 // EnvironmentSeedConfig mirrors datagen.SeedConfig as optional YAML keys. An
@@ -50,6 +52,13 @@ type EnvironmentSeedConfig struct {
 	ChangeEvents      *int64 `yaml:"change_events,omitempty" mapstructure:"change_events,omitempty"`
 	Hardware          *int64 `yaml:"hardware,omitempty" mapstructure:"hardware,omitempty"`
 	Failures          *int64 `yaml:"failures,omitempty" mapstructure:"failures,omitempty"`
+	Traffic           *int64 `yaml:"traffic,omitempty" mapstructure:"traffic,omitempty"`
+}
+
+// EnvironmentTraffic configures the traffic between the machines. The zero value
+// turns it off.
+type EnvironmentTraffic struct {
+	Enabled bool `yaml:"enabled,omitempty" mapstructure:"enabled,omitempty"`
 }
 
 // EnvironmentChangeEvents configures the deploys, patches, incidents and other
@@ -274,6 +283,9 @@ func (e EnvironmentConfig) BuildFor(logger *zap.Logger, vendors []datagen.Applia
 	if sc.Failures != nil {
 		seeds.Failures = *sc.Failures
 	}
+	if sc.Traffic != nil {
+		seeds.Traffic = *sc.Traffic
+	}
 	seeds.Init(logger)
 
 	opts := &datagen.EnvironmentOpts{
@@ -295,6 +307,7 @@ func (e EnvironmentConfig) BuildFor(logger *zap.Logger, vendors []datagen.Applia
 		RequiredRouters:      routers,
 		Changes:              e.ChangeEvents.opts(),
 		Failures:             e.Failures.opts(e.ChangeEvents),
+		Traffic:              e.Traffic.Enabled,
 		Partitions:           partitions,
 		Logger:               logger,
 		Bind:                 bind,

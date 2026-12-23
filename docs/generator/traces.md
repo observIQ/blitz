@@ -22,6 +22,12 @@ Under it are 1 to 4 child spans, each of a different kind picked at random from:
 
 All spans within a trace share the same trace ID and have proper parent-child relationships.
 
+With [traffic](../traffic.md) on, the root span has the address and port of its client
+(`net.sock.peer.addr`, `net.sock.peer.port`). The database and cache calls name the
+server that the program uses in the simulated environment, with its `db.system`,
+address and port, and the program's own end of the connection. Until somebody has asked
+the program for something, the root span has no client, but the program's own port.
+
 ## Configuration
 
 | YAML Path                     | Flag Name                      | Environment Variable                | Default | Description                                         |

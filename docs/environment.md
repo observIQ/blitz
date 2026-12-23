@@ -48,6 +48,8 @@ environment:
     relationships: 113  # what depends on, talks to, replicates to and backs up to what
     change_events: 114  # what changes during the run, and when
     hardware: 115       # one power supply or two, and which feed one is on
+    failures: 116       # what breaks during the run, and when
+    traffic: 117        # the connections between the machines
 
   # Deploys, patches, incidents and other changes during the run. Off by default.
   change_events:
@@ -59,6 +61,10 @@ environment:
   failures:
     enabled: false
     count: 4            # without what fails in turn (default 4)
+
+  # Let the generators show the traffic between the machines. Off by default.
+  traffic:
+    enabled: false
 
   # How many of each identity type to generate. A zero (omitted) count uses the
   # datagen default shown below.
@@ -589,7 +595,9 @@ added to the fleet changes only the choices that now fall on it. Instances that
 share an environment agree on all relationships.
 
 > The `process` scraper of the [hostmetrics](generator/hostmetrics.md#processes)
-> generator uses the relationships, and so do the [failures](#failures).
+> generator uses the relationships, and so do the [failures](#failures). With
+> [traffic](traffic.md) on, `flow`, `nginx`, `apache-common`, `apache-combined`, `postgres`,
+> `traces` and the `network` scraper of `hostmetrics` use them too.
 
 In Go, a `datagen.RelationshipGraph` answers who relates to whom and what a
 failure affects. See [Machine relationships](datagen.md#machine-relationships).
@@ -913,6 +921,12 @@ a rack's uplink; that a second failure follows in one case out of three; how lon
 part announces its failure; that crashes, hangs and lack of memory are equally frequent, as are the kinds of power failure; the 30
 seconds for a failover and 5 minutes until memory runs out; and all latencies, error
 shares and rates on this page.
+
+## Traffic
+
+With `environment.traffic.enabled: true`, the `flow`, `nginx`, `apache-common`,
+`apache-combined`, `postgres`, `hostmetrics` and `traces` generators tell of the same
+connections between the machines. See [Traffic Between Machines](traffic.md).
 
 ## Projected resource attributes
 

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/datagen"
 )
 
@@ -23,6 +24,7 @@ type Request struct {
 type Requests struct {
 	model *Model
 	to    datagen.Endpoint
+	hook  *condition.Hook // of the program
 
 	mu     sync.Mutex // guards the fields below
 	cursor cursor
@@ -32,7 +34,7 @@ type Requests struct {
 
 // Requests returns the requests to a program, or nil when nothing sends it any.
 func (m *Model) Requests(to datagen.Endpoint) *Requests {
-	q := &Requests{model: m, to: to, cursor: cursor{model: m}}
+	q := &Requests{model: m, to: to, hook: m.hook(to), cursor: cursor{model: m}}
 	for _, r := range m.to[to.MachineID] {
 		if isWeb(r.protocol) && slices.Contains(r.targets, to) {
 			q.cursor.routes = append(q.cursor.routes, r)
@@ -46,7 +48,8 @@ func (m *Model) Requests(to datagen.Endpoint) *Requests {
 
 // Next returns the next request that is over. When there is none, again is true
 // and it is one more on the last connection, which has transferred nothing. ok is
-// false when there was none at all, as with a nil q.
+// false when there was none at all, as with a nil q. What was before the last restart
+// of the program does not count.
 func (q *Requests) Next() (request Request, again, ok bool) {
 	if q == nil {
 		return Request{}, false, false
@@ -61,6 +64,10 @@ func (q *Requests) Next() (request Request, again, ok bool) {
 		since = q.asked[1]
 	}
 	q.asked = [2]time.Time{now, q.asked[0]}
+	started := restarted(q.hook, now)
+	if q.last != nil && q.last.Start.Before(started) {
+		q.last = nil
+	}
 	q.advance(now, since)
 	for len(q.cursor.parts) > 0 {
 		p := q.cursor.parts[0]
@@ -68,7 +75,7 @@ func (q *Requests) Next() (request Request, again, ok bool) {
 			break
 		}
 		q.cursor.parts = q.cursor.parts[1:]
-		if !q.answered(&p) {
+		if !q.answered(&p) || p.start.Before(started) {
 			continue
 		}
 		q.last = &Request{Connection: *p.Connection, Response: p.response, Took: p.end.Sub(p.start)}
@@ -80,6 +87,11 @@ func (q *Requests) Next() (request Request, again, ok bool) {
 		return Request{}, false, false
 	}
 	return Request{Connection: q.last.Connection}, true, true
+}
+
+// restarted returns when a program last started again, or zero when it never has.
+func restarted(program *condition.Hook, now time.Time) time.Time {
+	return program.Booted(now, time.Time{})
 }
 
 // answered reports whether p is a request that the program has answered.
@@ -126,8 +138,16 @@ func (s *Session) Lasted() time.Duration { return s.end.Sub(s.Start) }
 // loopback is the address of a client on the server's own machine.
 const loopback = "127.0.0.1"
 
+// Listens returns the protocol and port that the program answers on, whether somebody has
+// asked yet or not.
+func (q *Requests) Listens() (protocol string, port uint16) {
+	r := q.cursor.routes[0]
+	return r.protocol, r.port
+}
+
 // Fill puts the next request into the fields of a line in an access log, and returns
-// how long it took. The line is the request line, such as "GET / HTTP/1.1".
+// the os.type of its client and how long it took. The line is the request line, such as
+// "GET / HTTP/1.1".
 //
 // When nothing in the environment has sent one yet, or none since the server started
 // again, it returns false and only names a client on the server's own machine. Nobody
@@ -139,13 +159,14 @@ const loopback = "127.0.0.1"
 //
 // The size is that of the connection. So an answer that has one is not to a HEAD, and
 // not a 204 or 304, which have no content (RFC 9110, 6.4.1).
-func (q *Requests) Fill(line, client *string, status *int, severity *string, size *int) (took time.Duration, ok bool) {
+func (q *Requests) Fill(line, client *string, status *int, severity *string, size *int) (osType string, took time.Duration, ok bool) {
 	request, again, ok := q.Next()
 	if !ok {
 		if q != nil {
 			*client = loopback
+			osType = q.model.nodes[q.to.MachineID].end(q.to, 0).OS
 		}
-		return 0, false
+		return osType, 0, false
 	}
 	*client, *size = request.Client.IP.String(), int(request.Response)
 	rest, head := strings.CutPrefix(*line, "HEAD ")
@@ -163,22 +184,26 @@ func (q *Requests) Fill(line, client *string, status *int, severity *string, siz
 			*status = 200
 		}
 	}
-	return request.Took, true
+	return request.Client.OS, request.Took, true
 }
 
 // Session is a connection to a database, and whether it has just begun or ended.
 type Session struct {
 	Connection
 	Opened, Closed bool
-	end            time.Time // of a closed one
+	// Replication means that the client is a standby, which copies the data, and
+	// Authorized that it has just logged in, right after Opened.
+	Replication, Authorized bool
+	end                     time.Time // of a closed one
 }
 
 // Sessions goes through the lasting connections of a program: those to a server, or
 // those that a client has. It is safe for concurrent use.
 type Sessions struct {
-	model  *Model
-	routes []*route
-	has    func(*Connection) bool
+	model   *Model
+	program *condition.Hook
+	routes  []*route
+	has     func(*Connection) bool
 
 	mu      sync.Mutex // guards the fields below
 	started bool
@@ -187,9 +212,10 @@ type Sessions struct {
 	events  []Session
 }
 
-// Sessions returns the connections to a database, or nil when nothing uses it.
+// Sessions returns the connections to a database. When no other machine uses it, there
+// are none, but it is not nil: that would mean that there is no traffic to know of.
 func (m *Model) Sessions(to datagen.Endpoint) *Sessions {
-	return m.sessions(m.to[to.MachineID], func(r *route) bool { return slices.Contains(r.targets, to) },
+	return m.sessions(to, m.to[to.MachineID], func(r *route) bool { return slices.Contains(r.targets, to) },
 		func(c *Connection) bool { return c.Server.Endpoint == to })
 }
 
@@ -202,26 +228,28 @@ func (m *Model) Calls(from datagen.Endpoint, requirement string) *Sessions {
 			servers[r.To] = true
 		}
 	}
-	return m.sessions(m.from[from.MachineID], func(r *route) bool { return r.from == from && servers[r.targets[0]] },
+	s := m.sessions(from, m.from[from.MachineID], func(r *route) bool { return r.from == from && servers[r.targets[0]] },
 		func(*Connection) bool { return true })
-}
-
-func (m *Model) sessions(routes []*route, uses func(*route) bool, has func(*Connection) bool) *Sessions {
-	s := &Sessions{model: m, has: has}
-	for _, r := range routes {
-		if r.shape.lasting > 0 && uses(r) {
-			s.routes = append(s.routes, r)
-		}
-	}
 	if len(s.routes) == 0 {
 		return nil
 	}
 	return s
 }
 
+func (m *Model) sessions(program datagen.Endpoint, routes []*route, uses func(*route) bool, has func(*Connection) bool) *Sessions {
+	s := &Sessions{model: m, program: m.hook(program), has: has}
+	for _, r := range routes {
+		if r.shape.lasting > 0 && uses(r) {
+			s.routes = append(s.routes, r)
+		}
+	}
+	return s
+}
+
 // Open returns a connection that is open, chosen by pick. When there is none, it is
 // an attempt to open one, without the client's port. ok is false when the server is
-// on the same machine, since nothing goes over the network then.
+// on the same machine, since nothing goes over the network then, and when there is
+// nothing to connect.
 func (s *Sessions) Open(pick uint64) (c Connection, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -229,6 +257,9 @@ func (s *Sessions) Open(pick uint64) (c Connection, ok bool) {
 	s.advance(now)
 	if c, ok := s.open(now, pick); ok {
 		return c, true
+	}
+	if len(s.routes) == 0 {
+		return Connection{}, false
 	}
 	r := s.routes[pick%uint64(len(s.routes))]
 	p := phaseAt(r.phases(), now)
@@ -241,12 +272,15 @@ func (s *Sessions) Open(pick uint64) (c Connection, ok bool) {
 
 // Next returns a connection that has opened or closed since the last call, or else
 // any that is open, chosen by pick. The ones that a standby copies the data on only
-// open and close: they carry no queries. ok is false when there is none.
+// open, log in and close: they carry no queries. What was before the last restart of the
+// program is left out. ok is false when there is none.
 func (s *Sessions) Next(pick uint64) (Session, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.model.now()
 	s.advance(now)
+	started := restarted(s.program, now)
+	s.events = slices.DeleteFunc(s.events, func(e Session) bool { return e.at().Before(started) })
 	if len(s.events) > 0 && !s.events[0].at().After(now) {
 		e := s.events[0]
 		s.events = s.events[1:]
@@ -276,11 +310,15 @@ func (s *Sessions) advance(now time.Time) {
 		}
 		s.parts = slices.DeleteFunc(s.parts, func(p part) bool { return p.Outcome != Connected || !s.has(p.Connection) })
 		for _, p := range s.parts {
+			replication := p.Client.Software == p.Server.Software
 			if p.first {
-				s.events = append(s.events, Session{Connection: *p.Connection, Opened: true})
+				s.events = append(s.events, Session{Connection: *p.Connection, Replication: replication, Opened: true})
+				if replication {
+					s.events = append(s.events, Session{Connection: *p.Connection, Replication: true, Authorized: true})
+				}
 			}
 			if p.last && !p.serverGone() {
-				s.events = append(s.events, Session{Connection: *p.Connection, Closed: true, end: p.end})
+				s.events = append(s.events, Session{Connection: *p.Connection, Replication: replication, Closed: true, end: p.end})
 			}
 		}
 		// The database has more to tell than its log has lines.

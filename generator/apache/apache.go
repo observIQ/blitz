@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/generator/pacing"
 	"github.com/observiq/blitz/internal/generator/security"
+	"github.com/observiq/blitz/internal/traffic"
 	"github.com/observiq/blitz/telemetry"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -45,6 +47,7 @@ type ApacheLogGenerator struct {
 	rate     time.Duration
 	consumer embed.LogConsumer
 	static   *resource.StaticResources
+	requests *traffic.Requests // nil to make every one up
 	wg       sync.WaitGroup
 	stopCh   chan struct{}
 	tracker  *count.Tracker
@@ -78,6 +81,7 @@ func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.Log
 		rate:     rate,
 		consumer: consumer,
 		static:   resource.FromIdentity(o.Identity, componentName, "apache.format", "common").Under(o.Hook),
+		requests: o.Requests,
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
 	}, nil
@@ -241,12 +245,14 @@ func (g *ApacheLogGenerator) generateApacheLogData() (*apacheLogData, error) {
 		data.statusCode, data.severity = datagen.Status5xx.Random(r), "ERROR"
 	}
 
-	// Generate response size (100 bytes to 10MB)
+	// Generate response size (100 bytes to 10MB, or nothing)
 	data.size = r.Intn(10000000) + 100 // #nosec G404
+	data.statusCode, data.size = datagen.FitResponse(data.request, data.statusCode, data.size)
 
 	// User ID is typically "-" in CLF
 	data.userID = "-"
 
+	g.requests.Fill(&data.request, &data.remoteHost, &data.statusCode, &data.severity, &data.size)
 	return data, nil
 }
 
@@ -324,29 +330,17 @@ func generateStatusAndSeverity(r *rand.Rand) (int, string) {
 // Example: 127.0.0.1 - - [10/Oct/2000:13:55:36 -0700] "GET /apache_pb.gif HTTP/1.0" 200 2326
 func formatAsApacheCLF(data *apacheLogData, static *resource.StaticResources) (embed.LogRecord, error) {
 	// Format timestamp as [dd/MMM/yyyy:HH:mm:ss -TZ]
-	// Use local timezone offset
-	loc := time.Now().Location()
-	localTime := data.timestamp.In(loc)
-	_, offset := localTime.Zone()
-	offsetHours := offset / 3600
-	offsetMins := (offset % 3600) / 60
-	offsetSign := "+"
-	if offsetHours < 0 {
-		offsetSign = "-"
-		offsetHours = -offsetHours
-		offsetMins = -offsetMins
-	}
-	timestampStr := localTime.Format(fmt.Sprintf("02/Jan/2006:15:04:05 %s%02d%02d", offsetSign, offsetHours, offsetMins))
+	timestampStr := data.timestamp.Format("02/Jan/2006:15:04:05 -0700")
 
 	// Build CLF line
-	clfLine := fmt.Sprintf(`%s %s %s [%s] "%s" %d %d`,
+	clfLine := fmt.Sprintf(`%s %s %s [%s] "%s" %d %s`,
 		data.remoteHost,
 		data.identity,
 		data.userID,
 		timestampStr,
 		data.request,
 		data.statusCode,
-		data.size,
+		datagen.CLFSize(data.size),
 	)
 
 	return embed.LogRecord{
@@ -362,52 +356,30 @@ func formatAsApacheCLF(data *apacheLogData, static *resource.StaticResources) (e
 	}, nil
 }
 
-// parseApacheCLF parses an Apache CLF line into a map
+// clfRe matches a line in Common Log Format. Apache escapes a quote in the request with
+// a backslash.
+var clfRe = regexp.MustCompile(`^(\S+) (\S+) (.+?) \[([^\]]+)\] "((?:[^"\\]|\\.)*)" (\d{3}) (\d+|-)$`)
+
+// parseApacheCLF parses an Apache CLF line into a map. The request stays as it is
+// written, escapes included.
 func parseApacheCLF(line string) (map[string]any, error) {
-	// Apache CLF format: remotehost rfc931 authuser [date] "request" status bytes
-	// This is a simplified parser - real CLF can be more complex
-	parts := strings.Fields(line)
-	if len(parts) < 7 {
-		return nil, fmt.Errorf("invalid CLF format: expected at least 7 fields, got %d", len(parts))
+	m := clfRe.FindStringSubmatch(line)
+	if m == nil {
+		return nil, fmt.Errorf("invalid CLF format: %q", line)
 	}
-
-	result := make(map[string]any)
-	result["remote_host"] = parts[0]
-	result["identity"] = parts[1]
-	result["user_id"] = parts[2]
-
-	// Parse timestamp [dd/MMM/yyyy:HH:mm:ss -TZ]
-	if len(parts) > 3 && strings.HasPrefix(parts[3], "[") {
-		timestampStr := strings.Trim(parts[3], "[]")
-		result["timestamp"] = timestampStr
-	}
-
-	// Parse request "METHOD PATH PROTOCOL"
-	if len(parts) > 4 && strings.HasPrefix(parts[4], `"`) {
-		requestStr := strings.Trim(parts[4], `"`)
-		requestParts := strings.Fields(requestStr)
-		if len(requestParts) >= 3 {
-			result["method"] = requestParts[0]
-			result["path"] = requestParts[1]
-			result["protocol"] = requestParts[2]
-		}
-		result["request"] = requestStr
-	}
-
-	// Parse status code
-	if len(parts) > 5 {
-		if status, err := strconv.Atoi(parts[5]); err == nil {
-			result["status"] = status
+	result := map[string]any{"remote_host": m[1], "identity": m[2], "user_id": m[3], "timestamp": m[4], "request": m[5]}
+	if method, rest, ok := strings.Cut(m[5], " "); ok {
+		if end := strings.LastIndexByte(rest, ' '); end >= 0 {
+			result["method"], result["path"], result["protocol"] = method, rest[:end], rest[end+1:]
 		}
 	}
-
-	// Parse size
-	if len(parts) > 6 {
-		if size, err := strconv.Atoi(parts[6]); err == nil {
-			result["size"] = size
+	for name, digits := range map[string]string{"status": m[6], "size": datagen.CLFBytes(m[7])} {
+		n, err := strconv.Atoi(digits)
+		if err != nil {
+			return nil, fmt.Errorf("invalid %s in CLF line: %w", name, err)
 		}
+		result[name] = n
 	}
-
 	return result, nil
 }
 
