@@ -67,6 +67,11 @@ func TestRoundTripGeneratedEnvironment(t *testing.T) {
 	require.NotZero(t, empty, "the fixture should hold an empty list")
 	require.NotEmpty(t, want.Systems)
 	assert.Equal(t, want, got)
+
+	require.NotEmpty(t, want.Machines())
+	for i, m := range got.Machines() {
+		assert.Equal(t, want.Machines()[i].ID, m.ID, "a reader names machines as the writer does")
+	}
 }
 
 func TestRoundTripEmptyEnvironment(t *testing.T) {

@@ -2,11 +2,14 @@ package config
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/observiq/blitz/internal/datagen"
+	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
@@ -105,6 +108,49 @@ func TestEnvironmentConfig_Build_Counts(t *testing.T) {
 	}
 }
 
+// Each machine type's count reaches datagen, and a negative one is refused.
+func TestEnvironmentConfig_MachineTypeCounts(t *testing.T) {
+	v := viper.New()
+	v.SetConfigType("yaml")
+	require.NoError(t, v.ReadConfig(strings.NewReader(`
+seed_config: {shared: 42, machine_types: 3}
+counts: {object_stores: 2, backup_appliances: 4, hci_nodes: 5, mainframes: 6, edge_gateways: 7}
+`)))
+	var cfg EnvironmentConfig
+	require.NoError(t, v.Unmarshal(&cfg))
+	require.NoError(t, cfg.Validate())
+	require.Equal(t, i64(3), cfg.SeedConfig.MachineTypes)
+	env, err := cfg.Build(zap.NewNop(), nil, nil, 0)
+	require.NoError(t, err)
+	require.Len(t, env.ObjectStores, 2)
+	require.Len(t, env.BackupAppliances, 4)
+	require.Len(t, env.HCINodes, 5)
+	require.Len(t, env.Mainframes, 6)
+	require.Len(t, env.EdgeGateways, 7)
+
+	for name, counts := range map[string]EnvironmentCounts{
+		"object_stores":     {ObjectStores: -1},
+		"backup_appliances": {BackupAppliances: -1},
+		"hci_nodes":         {HCINodes: -1},
+		"mainframes":        {Mainframes: -1},
+		"edge_gateways":     {EdgeGateways: -1},
+	} {
+		require.ErrorContains(t, EnvironmentConfig{Counts: counts}.Validate(), name)
+	}
+}
+
+// A hyperconverged cluster has 3 nodes or more, and 0 is the default.
+func TestEnvironmentConfig_SmallestHCICluster(t *testing.T) {
+	for count, ok := range map[int]bool{0: true, 1: false, 2: false, 3: true, 4: true} {
+		err := EnvironmentConfig{Counts: EnvironmentCounts{HCINodes: count}}.Validate()
+		if ok {
+			require.NoError(t, err, count)
+			continue
+		}
+		require.ErrorContains(t, err, fmt.Sprintf(`environment count "hci_nodes" must be at least 3, the smallest cluster, got %d`, count))
+	}
+}
+
 func TestEnvironmentConfig_Build_DeterministicIncludingSeedZero(t *testing.T) {
 	// Every per-type seed set (covers all hydration branches), and shared:0
 	// must be deterministic rather than randomized.
@@ -152,6 +198,27 @@ func TestEnvironmentConfig_Validate(t *testing.T) {
 	if err := (EnvironmentConfig{Counts: EnvironmentCounts{StorageSystems: -3}}).Validate(); err == nil {
 		t.Error("negative storage-systems count should fail validation")
 	}
+}
+
+// There is an environment with as many networks as the setting allows, and one more is
+// refused by the name of the setting. The document gives the same number.
+func TestEnvironmentConfig_MostNetworks(t *testing.T) {
+	most := EnvironmentConfig{Counts: EnvironmentCounts{Networks: 57860}}
+	require.NoError(t, most.Validate())
+	env, err := most.Build(zap.NewNop(), nil, nil, 0)
+	require.NoError(t, err)
+	subnets := map[string]bool{}
+	for _, n := range env.Networks {
+		subnets[n.CIDR] = true
+	}
+	require.GreaterOrEqual(t, len(subnets), 57860)
+	require.True(t, subnets["10.255.255.0/24"])
+
+	most.Counts.Networks++
+	require.EqualError(t, most.Validate(), `environment count "networks" must be at most 57860, got 57861`)
+	doc, err := os.ReadFile("../../docs/environment.md")
+	require.NoError(t, err)
+	require.Contains(t, string(doc), "at most 57860")
 }
 
 // TestEnvironmentConfig_Build_UsesEverySeedKey pins that each seed_config key

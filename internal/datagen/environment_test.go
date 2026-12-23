@@ -265,6 +265,29 @@ func TestGenerateEnvironmentExtendsNetworks(t *testing.T) {
 	}
 }
 
+// The numbers go up to 4094, then on with the free ones from 2. When none is left, all
+// are used once more before one is used a third time.
+func TestNetworksHaveAValidVLAN(t *testing.T) {
+	const vlans = 4093 // from 2 to 4094
+	networks := generateNetworksList(5, MaxNetworks)
+	uses := map[int]int{}
+	for i, n := range networks {
+		if n.VLAN < 2 || n.VLAN > 4094 {
+			t.Fatalf("network %d of %d has VLAN %d", i+1, len(networks), n.VLAN)
+		}
+		if extra := i - defaultNetworks; extra >= 0 && extra <= 3094 && n.VLAN != 1000+extra {
+			t.Fatalf("extra network %d has VLAN %d", extra, n.VLAN)
+		}
+		if uses[n.VLAN] != i/vlans {
+			t.Fatalf("network %d has VLAN %d, which %d others have", i+1, n.VLAN, uses[n.VLAN])
+		}
+		uses[n.VLAN]++
+	}
+	if got := networks[defaultNetworks+3095].VLAN; got != 2 {
+		t.Errorf("the network after VLAN 4094 has %d, want 2", got)
+	}
+}
+
 func TestGenerateEnvironmentPerTypeSeedsIndependent(t *testing.T) {
 	// Changing IdentityServices should re-randomize service assignments but
 	// leave hostnames, domain, users untouched. Confirms IdentityServices is

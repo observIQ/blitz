@@ -58,7 +58,10 @@ func TestSeedConfigResolveSeed(t *testing.T) {
 	})
 
 	t.Run("appliance seeds resolve", func(t *testing.T) {
-		sc := &SeedConfig{Shared: 100, StorageSystems: 7, NetworkSystems: -1}
+		sc := &SeedConfig{Shared: 100, StorageSystems: 7, NetworkSystems: -1, MachineTypes: 8}
+		if got := sc.ResolveSeed(IdentityMachineTypes); got != 8 {
+			t.Errorf("ResolveSeed(IdentityMachineTypes) = %d, want 8", got)
+		}
 		if got := sc.ResolveSeed(IdentityStorageSystems); got != 7 {
 			t.Errorf("ResolveSeed(IdentityStorageSystems) = %d, want 7", got)
 		}
@@ -131,7 +134,7 @@ func TestNewSeedConfig(t *testing.T) {
 		t.Errorf("NewSeedConfig().Shared = %d, want -1", sc.Shared)
 	}
 	if sc.Systems != -1 || sc.Users != -1 || sc.Groups != -1 ||
-		sc.Services != -1 || sc.Applications != -1 || sc.Networks != -1 {
+		sc.Services != -1 || sc.Applications != -1 || sc.Networks != -1 || sc.MachineTypes != -1 {
 		t.Errorf("NewSeedConfig() did not initialize all per-type fields to -1: %+v", sc)
 	}
 }
