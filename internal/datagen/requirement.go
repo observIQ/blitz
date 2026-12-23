@@ -140,3 +140,7 @@ func (r HostRequirement) accepts(s *SystemIdentity) bool {
 func (s *SystemIdentity) runs(application string) bool {
 	return slices.ContainsFunc(s.Applications, func(a *ApplicationIdentity) bool { return a.Name == application })
 }
+
+func (s *SystemIdentity) runsService(name string) bool {
+	return slices.ContainsFunc(s.Services, func(v *ServiceIdentity) bool { return v.Name == name })
+}

@@ -67,9 +67,22 @@ type Environment struct {
 	// The places the machines' locations refer to.
 	Sites []*Site `protobuf:"bytes,25,rep,name=sites,proto3" json:"sites,omitempty"`
 	// The NTP servers the machines' clocks follow.
-	TimeServers   []*TimeServer `protobuf:"bytes,30,rep,name=time_servers,json=timeServers,proto3" json:"time_servers,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	TimeServers []*TimeServer `protobuf:"bytes,30,rep,name=time_servers,json=timeServers,proto3" json:"time_servers,omitempty"`
+	// What the domain's directory holds besides users and groups. Not set when
+	// it is not known.
+	Directory *Directory `protobuf:"bytes,35,opt,name=directory,proto3" json:"directory,omitempty"`
+	// Accounts that software runs as, or signs in to an object store with.
+	ServiceAccounts []*ServiceAccount `protobuf:"bytes,36,rep,name=service_accounts,json=serviceAccounts,proto3" json:"service_accounts,omitempty"`
+	// Passwords and keys, without their values.
+	Credentials []*Credential `protobuf:"bytes,37,rep,name=credentials,proto3" json:"credentials,omitempty"`
+	// Certificates of software on a machine. A System's own is in its cert.
+	Certificates []*ServerCertificate `protobuf:"bytes,38,rep,name=certificates,proto3" json:"certificates,omitempty"`
+	// Administrative roles on the object stores.
+	AccessRoles []*AccessRole `protobuf:"bytes,39,rep,name=access_roles,json=accessRoles,proto3" json:"access_roles,omitempty"`
+	// Who can use which vault of the object stores.
+	AccessPolicies []*AccessPolicy `protobuf:"bytes,40,rep,name=access_policies,json=accessPolicies,proto3" json:"access_policies,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Environment) Reset() {
@@ -214,6 +227,869 @@ func (x *Environment) GetTimeServers() []*TimeServer {
 	return nil
 }
 
+func (x *Environment) GetDirectory() *Directory {
+	if x != nil {
+		return x.Directory
+	}
+	return nil
+}
+
+func (x *Environment) GetServiceAccounts() []*ServiceAccount {
+	if x != nil {
+		return x.ServiceAccounts
+	}
+	return nil
+}
+
+func (x *Environment) GetCredentials() []*Credential {
+	if x != nil {
+		return x.Credentials
+	}
+	return nil
+}
+
+func (x *Environment) GetCertificates() []*ServerCertificate {
+	if x != nil {
+		return x.Certificates
+	}
+	return nil
+}
+
+func (x *Environment) GetAccessRoles() []*AccessRole {
+	if x != nil {
+		return x.AccessRoles
+	}
+	return nil
+}
+
+func (x *Environment) GetAccessPolicies() []*AccessPolicy {
+	if x != nil {
+		return x.AccessPolicies
+	}
+	return nil
+}
+
+// Directory is what an Active Directory domain holds besides users and groups.
+type Directory struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The organizational units that the distinguished names of users, groups and
+	// machines refer to.
+	OrganizationalUnits []*OrganizationalUnit `protobuf:"bytes,1,rep,name=organizational_units,json=organizationalUnits,proto3" json:"organizational_units,omitempty"`
+	// The domain controllers, in the order of the Environment's systems.
+	DomainControllers []*DomainController `protobuf:"bytes,2,rep,name=domain_controllers,json=domainControllers,proto3" json:"domain_controllers,omitempty"`
+	// One account for each System.
+	ComputerAccounts []*ComputerAccount `protobuf:"bytes,3,rep,name=computer_accounts,json=computerAccounts,proto3" json:"computer_accounts,omitempty"`
+	// The hostname of the System that runs the domain's CA. Empty when none does.
+	CaHost        string `protobuf:"bytes,4,opt,name=ca_host,json=caHost,proto3" json:"ca_host,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Directory) Reset() {
+	*x = Directory{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Directory) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Directory) ProtoMessage() {}
+
+func (x *Directory) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Directory.ProtoReflect.Descriptor instead.
+func (*Directory) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Directory) GetOrganizationalUnits() []*OrganizationalUnit {
+	if x != nil {
+		return x.OrganizationalUnits
+	}
+	return nil
+}
+
+func (x *Directory) GetDomainControllers() []*DomainController {
+	if x != nil {
+		return x.DomainControllers
+	}
+	return nil
+}
+
+func (x *Directory) GetComputerAccounts() []*ComputerAccount {
+	if x != nil {
+		return x.ComputerAccounts
+	}
+	return nil
+}
+
+func (x *Directory) GetCaHost() string {
+	if x != nil {
+		return x.CaHost
+	}
+	return ""
+}
+
+// OrganizationalUnit is an organizational unit of the domain.
+type OrganizationalUnit struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name, such as "Servers".
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Distinguished name.
+	Dn            string `protobuf:"bytes,2,opt,name=dn,proto3" json:"dn,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OrganizationalUnit) Reset() {
+	*x = OrganizationalUnit{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OrganizationalUnit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OrganizationalUnit) ProtoMessage() {}
+
+func (x *OrganizationalUnit) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OrganizationalUnit.ProtoReflect.Descriptor instead.
+func (*OrganizationalUnit) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *OrganizationalUnit) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *OrganizationalUnit) GetDn() string {
+	if x != nil {
+		return x.Dn
+	}
+	return ""
+}
+
+// DomainController is what a System with the role "dc" is to the directory.
+type DomainController struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The hostname of the System.
+	Hostname string `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	// The Active Directory site it is in, one of the Domain's sites.
+	Site string `protobuf:"bytes,2,opt,name=site,proto3" json:"site,omitempty"`
+	// Whether it holds the global catalog.
+	GlobalCatalog bool `protobuf:"varint,3,opt,name=global_catalog,json=globalCatalog,proto3" json:"global_catalog,omitempty"`
+	// The operations master roles it holds: "schema_master",
+	// "domain_naming_master", "rid_master", "pdc_emulator" or
+	// "infrastructure_master".
+	FsmoRoles []string `protobuf:"bytes,4,rep,name=fsmo_roles,json=fsmoRoles,proto3" json:"fsmo_roles,omitempty"`
+	// GUID of its directory service agent.
+	DsaGuid       string `protobuf:"bytes,5,opt,name=dsa_guid,json=dsaGuid,proto3" json:"dsa_guid,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DomainController) Reset() {
+	*x = DomainController{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DomainController) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DomainController) ProtoMessage() {}
+
+func (x *DomainController) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DomainController.ProtoReflect.Descriptor instead.
+func (*DomainController) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *DomainController) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *DomainController) GetSite() string {
+	if x != nil {
+		return x.Site
+	}
+	return ""
+}
+
+func (x *DomainController) GetGlobalCatalog() bool {
+	if x != nil {
+		return x.GlobalCatalog
+	}
+	return false
+}
+
+func (x *DomainController) GetFsmoRoles() []string {
+	if x != nil {
+		return x.FsmoRoles
+	}
+	return nil
+}
+
+func (x *DomainController) GetDsaGuid() string {
+	if x != nil {
+		return x.DsaGuid
+	}
+	return ""
+}
+
+// ComputerAccount is a machine's account in the domain.
+type ComputerAccount struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The hostname of the System.
+	Hostname string `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	// Account name, such as "MARS-WEB01$".
+	SamAccountName string `protobuf:"bytes,2,opt,name=sam_account_name,json=samAccountName,proto3" json:"sam_account_name,omitempty"`
+	// Security identifier.
+	Sid string `protobuf:"bytes,3,opt,name=sid,proto3" json:"sid,omitempty"`
+	// Distinguished name.
+	Dn string `protobuf:"bytes,4,opt,name=dn,proto3" json:"dn,omitempty"`
+	// The flags of the userAccountControl attribute.
+	UserAccountControl int64 `protobuf:"varint,5,opt,name=user_account_control,json=userAccountControl,proto3" json:"user_account_control,omitempty"`
+	// RID of the primary group: 515 (Domain Computers) or 516 (Domain
+	// Controllers).
+	PrimaryGroupId int64 `protobuf:"varint,6,opt,name=primary_group_id,json=primaryGroupId,proto3" json:"primary_group_id,omitempty"`
+	// Service principal names.
+	ServicePrincipalNames []string `protobuf:"bytes,7,rep,name=service_principal_names,json=servicePrincipalNames,proto3" json:"service_principal_names,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *ComputerAccount) Reset() {
+	*x = ComputerAccount{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComputerAccount) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComputerAccount) ProtoMessage() {}
+
+func (x *ComputerAccount) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComputerAccount.ProtoReflect.Descriptor instead.
+func (*ComputerAccount) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ComputerAccount) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *ComputerAccount) GetSamAccountName() string {
+	if x != nil {
+		return x.SamAccountName
+	}
+	return ""
+}
+
+func (x *ComputerAccount) GetSid() string {
+	if x != nil {
+		return x.Sid
+	}
+	return ""
+}
+
+func (x *ComputerAccount) GetDn() string {
+	if x != nil {
+		return x.Dn
+	}
+	return ""
+}
+
+func (x *ComputerAccount) GetUserAccountControl() int64 {
+	if x != nil {
+		return x.UserAccountControl
+	}
+	return 0
+}
+
+func (x *ComputerAccount) GetPrimaryGroupId() int64 {
+	if x != nil {
+		return x.PrimaryGroupId
+	}
+	return 0
+}
+
+func (x *ComputerAccount) GetServicePrincipalNames() []string {
+	if x != nil {
+		return x.ServicePrincipalNames
+	}
+	return nil
+}
+
+// ServiceAccount is an account that software runs as, or signs in to an object
+// store with. Accounts every machine of an operating system has, such as root,
+// are not listed.
+type ServiceAccount struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name, such as "svc-iis-prod$". A virtual or local account exists once on
+	// each machine, so only name and hosts together identify it.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// "domain_user", "group_managed", "virtual", "local" or "object_store".
+	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	// The hostname of each System that uses the account.
+	Hosts []string `protobuf:"bytes,3,rep,name=hosts,proto3" json:"hosts,omitempty"`
+	// The name of each Service that uses the account, on every one of the hosts.
+	Services []string `protobuf:"bytes,4,rep,name=services,proto3" json:"services,omitempty"`
+	// The name of each Application that uses the account, on every one of the
+	// hosts.
+	Applications []string `protobuf:"bytes,5,rep,name=applications,proto3" json:"applications,omitempty"`
+	// The username of the User responsible for the account. Empty for one that
+	// software creates.
+	Owner string `protobuf:"bytes,6,opt,name=owner,proto3" json:"owner,omitempty"`
+	// Security identifier. Empty for local and object store accounts.
+	Sid string `protobuf:"bytes,7,opt,name=sid,proto3" json:"sid,omitempty"`
+	// Distinguished name. Set for domain accounts only.
+	Dn string `protobuf:"bytes,8,opt,name=dn,proto3" json:"dn,omitempty"`
+	// The flags of the userAccountControl attribute. Set for domain accounts
+	// only.
+	UserAccountControl int64 `protobuf:"varint,9,opt,name=user_account_control,json=userAccountControl,proto3" json:"user_account_control,omitempty"`
+	// Service principal names. Set for domain accounts only.
+	ServicePrincipalNames []string `protobuf:"bytes,10,rep,name=service_principal_names,json=servicePrincipalNames,proto3" json:"service_principal_names,omitempty"`
+	// The hostname of the ObjectStore that an "object_store" account is on.
+	ObjectStore   string `protobuf:"bytes,11,opt,name=object_store,json=objectStore,proto3" json:"object_store,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServiceAccount) Reset() {
+	*x = ServiceAccount{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServiceAccount) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServiceAccount) ProtoMessage() {}
+
+func (x *ServiceAccount) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServiceAccount.ProtoReflect.Descriptor instead.
+func (*ServiceAccount) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ServiceAccount) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ServiceAccount) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ServiceAccount) GetHosts() []string {
+	if x != nil {
+		return x.Hosts
+	}
+	return nil
+}
+
+func (x *ServiceAccount) GetServices() []string {
+	if x != nil {
+		return x.Services
+	}
+	return nil
+}
+
+func (x *ServiceAccount) GetApplications() []string {
+	if x != nil {
+		return x.Applications
+	}
+	return nil
+}
+
+func (x *ServiceAccount) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *ServiceAccount) GetSid() string {
+	if x != nil {
+		return x.Sid
+	}
+	return ""
+}
+
+func (x *ServiceAccount) GetDn() string {
+	if x != nil {
+		return x.Dn
+	}
+	return ""
+}
+
+func (x *ServiceAccount) GetUserAccountControl() int64 {
+	if x != nil {
+		return x.UserAccountControl
+	}
+	return 0
+}
+
+func (x *ServiceAccount) GetServicePrincipalNames() []string {
+	if x != nil {
+		return x.ServicePrincipalNames
+	}
+	return nil
+}
+
+func (x *ServiceAccount) GetObjectStore() string {
+	if x != nil {
+		return x.ObjectStore
+	}
+	return ""
+}
+
+// Credential describes a password or key. It never carries the value.
+type Credential struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Identifier, unique in the environment. For an access key, the access key ID
+	// that requests carry.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// What it is, and so what account refers to: "user_password" (the username of
+	// a User), "computer_password" (the sam_account_name of a ComputerAccount),
+	// "service_account_password" or "access_key" (the name of a ServiceAccount).
+	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	// The account it belongs to.
+	Account string `protobuf:"bytes,3,opt,name=account,proto3" json:"account,omitempty"`
+	// When the current value was set.
+	SetAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=set_at,json=setAt,proto3" json:"set_at,omitempty"`
+	// When the value expires or is replaced automatically. Not set when nothing
+	// schedules that.
+	DueAt         *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=due_at,json=dueAt,proto3" json:"due_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Credential) Reset() {
+	*x = Credential{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Credential) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Credential) ProtoMessage() {}
+
+func (x *Credential) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Credential.ProtoReflect.Descriptor instead.
+func (*Credential) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Credential) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Credential) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *Credential) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+func (x *Credential) GetSetAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SetAt
+	}
+	return nil
+}
+
+func (x *Credential) GetDueAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DueAt
+	}
+	return nil
+}
+
+// ServerCertificate is a certificate that the domain's CA issued to software on
+// a machine.
+type ServerCertificate struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The machine: its list's name in the singular, a slash, and its hostname,
+	// such as "object_store/ibm-obj-01". A storage system has no hostname, so its
+	// serial stands there. A machine whose name comes up before it in its list has
+	// "#2", "#3" and so on at the end.
+	MachineId string `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	// The name of the Service that uses it. Empty when it is not for one.
+	Service string `protobuf:"bytes,2,opt,name=service,proto3" json:"service,omitempty"`
+	// The name of the Application that uses it. Empty when it is not for one.
+	Application string `protobuf:"bytes,3,opt,name=application,proto3" json:"application,omitempty"`
+	// The certificate template, such as "Web Server".
+	Template string `protobuf:"bytes,4,opt,name=template,proto3" json:"template,omitempty"`
+	// The username of the User who renews it.
+	Owner string `protobuf:"bytes,5,opt,name=owner,proto3" json:"owner,omitempty"`
+	// The certificate.
+	Cert          *Certificate `protobuf:"bytes,6,opt,name=cert,proto3" json:"cert,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServerCertificate) Reset() {
+	*x = ServerCertificate{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServerCertificate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServerCertificate) ProtoMessage() {}
+
+func (x *ServerCertificate) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServerCertificate.ProtoReflect.Descriptor instead.
+func (*ServerCertificate) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ServerCertificate) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *ServerCertificate) GetService() string {
+	if x != nil {
+		return x.Service
+	}
+	return ""
+}
+
+func (x *ServerCertificate) GetApplication() string {
+	if x != nil {
+		return x.Application
+	}
+	return ""
+}
+
+func (x *ServerCertificate) GetTemplate() string {
+	if x != nil {
+		return x.Template
+	}
+	return ""
+}
+
+func (x *ServerCertificate) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *ServerCertificate) GetCert() *Certificate {
+	if x != nil {
+		return x.Cert
+	}
+	return nil
+}
+
+// AccessRole is an administrative role on an object store.
+type AccessRole struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The hostname of the ObjectStore.
+	ObjectStore string `protobuf:"bytes,1,opt,name=object_store,json=objectStore,proto3" json:"object_store,omitempty"`
+	// Role name, such as "Vault Provisioner".
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The username of each User who has the role.
+	Members       []string `protobuf:"bytes,3,rep,name=members,proto3" json:"members,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccessRole) Reset() {
+	*x = AccessRole{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccessRole) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccessRole) ProtoMessage() {}
+
+func (x *AccessRole) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccessRole.ProtoReflect.Descriptor instead.
+func (*AccessRole) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *AccessRole) GetObjectStore() string {
+	if x != nil {
+		return x.ObjectStore
+	}
+	return ""
+}
+
+func (x *AccessRole) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AccessRole) GetMembers() []string {
+	if x != nil {
+		return x.Members
+	}
+	return nil
+}
+
+// AccessPolicy tells which accounts can use a vault, which is a bucket. The
+// others have no access.
+type AccessPolicy struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The hostname of the ObjectStore.
+	ObjectStore string `protobuf:"bytes,1,opt,name=object_store,json=objectStore,proto3" json:"object_store,omitempty"`
+	// Vault name, unique on its store.
+	Vault string `protobuf:"bytes,2,opt,name=vault,proto3" json:"vault,omitempty"`
+	// Who has access.
+	Grants        []*AccessGrant `protobuf:"bytes,3,rep,name=grants,proto3" json:"grants,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccessPolicy) Reset() {
+	*x = AccessPolicy{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccessPolicy) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccessPolicy) ProtoMessage() {}
+
+func (x *AccessPolicy) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccessPolicy.ProtoReflect.Descriptor instead.
+func (*AccessPolicy) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *AccessPolicy) GetObjectStore() string {
+	if x != nil {
+		return x.ObjectStore
+	}
+	return ""
+}
+
+func (x *AccessPolicy) GetVault() string {
+	if x != nil {
+		return x.Vault
+	}
+	return ""
+}
+
+func (x *AccessPolicy) GetGrants() []*AccessGrant {
+	if x != nil {
+		return x.Grants
+	}
+	return nil
+}
+
+// AccessGrant gives an account access to a vault.
+type AccessGrant struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name of a ServiceAccount of the kind "object_store".
+	Account string `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
+	// "read_write" or "read_only".
+	Permission    string `protobuf:"bytes,2,opt,name=permission,proto3" json:"permission,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccessGrant) Reset() {
+	*x = AccessGrant{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccessGrant) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccessGrant) ProtoMessage() {}
+
+func (x *AccessGrant) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccessGrant.ProtoReflect.Descriptor instead.
+func (*AccessGrant) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *AccessGrant) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+func (x *AccessGrant) GetPermission() string {
+	if x != nil {
+		return x.Permission
+	}
+	return ""
+}
+
 // PhysicalLocation is where a machine physically is, from the site down to the
 // rack units it fills. It goes only as deep as the machine does: a workstation
 // has only a site. The names are those of the Environment's sites and what is
@@ -242,7 +1118,7 @@ type PhysicalLocation struct {
 
 func (x *PhysicalLocation) Reset() {
 	*x = PhysicalLocation{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[1]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -254,7 +1130,7 @@ func (x *PhysicalLocation) String() string {
 func (*PhysicalLocation) ProtoMessage() {}
 
 func (x *PhysicalLocation) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[1]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -267,7 +1143,7 @@ func (x *PhysicalLocation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PhysicalLocation.ProtoReflect.Descriptor instead.
 func (*PhysicalLocation) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{1}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *PhysicalLocation) GetSite() string {
@@ -334,7 +1210,7 @@ type Site struct {
 
 func (x *Site) Reset() {
 	*x = Site{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[2]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -346,7 +1222,7 @@ func (x *Site) String() string {
 func (*Site) ProtoMessage() {}
 
 func (x *Site) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[2]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -359,7 +1235,7 @@ func (x *Site) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Site.ProtoReflect.Descriptor instead.
 func (*Site) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{2}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Site) GetName() string {
@@ -396,7 +1272,7 @@ type Datacenter struct {
 
 func (x *Datacenter) Reset() {
 	*x = Datacenter{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[3]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -408,7 +1284,7 @@ func (x *Datacenter) String() string {
 func (*Datacenter) ProtoMessage() {}
 
 func (x *Datacenter) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[3]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -421,7 +1297,7 @@ func (x *Datacenter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Datacenter.ProtoReflect.Descriptor instead.
 func (*Datacenter) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{3}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Datacenter) GetName() string {
@@ -451,7 +1327,7 @@ type Room struct {
 
 func (x *Room) Reset() {
 	*x = Room{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[4]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -463,7 +1339,7 @@ func (x *Room) String() string {
 func (*Room) ProtoMessage() {}
 
 func (x *Room) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[4]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -476,7 +1352,7 @@ func (x *Room) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Room.ProtoReflect.Descriptor instead.
 func (*Room) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{4}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Room) GetName() string {
@@ -506,7 +1382,7 @@ type Row struct {
 
 func (x *Row) Reset() {
 	*x = Row{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[5]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -518,7 +1394,7 @@ func (x *Row) String() string {
 func (*Row) ProtoMessage() {}
 
 func (x *Row) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[5]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -531,7 +1407,7 @@ func (x *Row) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Row.ProtoReflect.Descriptor instead.
 func (*Row) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{5}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Row) GetName() string {
@@ -564,7 +1440,7 @@ type Rack struct {
 
 func (x *Rack) Reset() {
 	*x = Rack{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[6]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -576,7 +1452,7 @@ func (x *Rack) String() string {
 func (*Rack) ProtoMessage() {}
 
 func (x *Rack) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[6]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -589,7 +1465,7 @@ func (x *Rack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Rack.ProtoReflect.Descriptor instead.
 func (*Rack) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{6}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Rack) GetName() string {
@@ -629,7 +1505,7 @@ type TraceContext struct {
 
 func (x *TraceContext) Reset() {
 	*x = TraceContext{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[7]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -641,7 +1517,7 @@ func (x *TraceContext) String() string {
 func (*TraceContext) ProtoMessage() {}
 
 func (x *TraceContext) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[7]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -654,7 +1530,7 @@ func (x *TraceContext) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TraceContext.ProtoReflect.Descriptor instead.
 func (*TraceContext) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{7}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *TraceContext) GetTraceparent() string {
@@ -694,7 +1570,7 @@ type Domain struct {
 
 func (x *Domain) Reset() {
 	*x = Domain{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[8]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -706,7 +1582,7 @@ func (x *Domain) String() string {
 func (*Domain) ProtoMessage() {}
 
 func (x *Domain) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[8]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -719,7 +1595,7 @@ func (x *Domain) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Domain.ProtoReflect.Descriptor instead.
 func (*Domain) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{8}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Domain) GetName() string {
@@ -792,7 +1668,7 @@ type CertAuthority struct {
 
 func (x *CertAuthority) Reset() {
 	*x = CertAuthority{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[9]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -804,7 +1680,7 @@ func (x *CertAuthority) String() string {
 func (*CertAuthority) ProtoMessage() {}
 
 func (x *CertAuthority) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[9]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -817,7 +1693,7 @@ func (x *CertAuthority) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertAuthority.ProtoReflect.Descriptor instead.
 func (*CertAuthority) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{9}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CertAuthority) GetCommonName() string {
@@ -889,7 +1765,7 @@ type Network struct {
 
 func (x *Network) Reset() {
 	*x = Network{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[10]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -901,7 +1777,7 @@ func (x *Network) String() string {
 func (*Network) ProtoMessage() {}
 
 func (x *Network) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[10]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -914,7 +1790,7 @@ func (x *Network) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Network.ProtoReflect.Descriptor instead.
 func (*Network) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{10}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Network) GetId() string {
@@ -1012,7 +1888,7 @@ type User struct {
 
 func (x *User) Reset() {
 	*x = User{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[11]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1024,7 +1900,7 @@ func (x *User) String() string {
 func (*User) ProtoMessage() {}
 
 func (x *User) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[11]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1037,7 +1913,7 @@ func (x *User) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use User.ProtoReflect.Descriptor instead.
 func (*User) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{11}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *User) GetFirstName() string {
@@ -1130,7 +2006,7 @@ type Group struct {
 	Scope string `protobuf:"bytes,4,opt,name=scope,proto3" json:"scope,omitempty"`
 	// "Security" or "Distribution".
 	Type string `protobuf:"bytes,5,opt,name=type,proto3" json:"type,omitempty"`
-	// The sid of each User in the group.
+	// The sid of each User or ComputerAccount in the group.
 	MemberSids []string `protobuf:"bytes,6,rep,name=member_sids,json=memberSids,proto3" json:"member_sids,omitempty"`
 	// What the group is for.
 	Description   string `protobuf:"bytes,7,opt,name=description,proto3" json:"description,omitempty"`
@@ -1140,7 +2016,7 @@ type Group struct {
 
 func (x *Group) Reset() {
 	*x = Group{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[12]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1152,7 +2028,7 @@ func (x *Group) String() string {
 func (*Group) ProtoMessage() {}
 
 func (x *Group) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[12]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1165,7 +2041,7 @@ func (x *Group) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Group.ProtoReflect.Descriptor instead.
 func (*Group) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{12}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *Group) GetName() string {
@@ -1269,7 +2145,7 @@ type System struct {
 
 func (x *System) Reset() {
 	*x = System{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[13]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1281,7 +2157,7 @@ func (x *System) String() string {
 func (*System) ProtoMessage() {}
 
 func (x *System) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[13]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1294,7 +2170,7 @@ func (x *System) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use System.ProtoReflect.Descriptor instead.
 func (*System) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{13}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *System) GetHostname() string {
@@ -1451,7 +2327,7 @@ type TimeServer struct {
 
 func (x *TimeServer) Reset() {
 	*x = TimeServer{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[14]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1463,7 +2339,7 @@ func (x *TimeServer) String() string {
 func (*TimeServer) ProtoMessage() {}
 
 func (x *TimeServer) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[14]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1476,7 +2352,7 @@ func (x *TimeServer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TimeServer.ProtoReflect.Descriptor instead.
 func (*TimeServer) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{14}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *TimeServer) GetHostname() string {
@@ -1526,7 +2402,7 @@ type MachineClock struct {
 
 func (x *MachineClock) Reset() {
 	*x = MachineClock{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[15]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1538,7 +2414,7 @@ func (x *MachineClock) String() string {
 func (*MachineClock) ProtoMessage() {}
 
 func (x *MachineClock) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[15]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1551,7 +2427,7 @@ func (x *MachineClock) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MachineClock.ProtoReflect.Descriptor instead.
 func (*MachineClock) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{15}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *MachineClock) GetUpstream() string {
@@ -1631,7 +2507,7 @@ type OsInfo struct {
 
 func (x *OsInfo) Reset() {
 	*x = OsInfo{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[16]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1643,7 +2519,7 @@ func (x *OsInfo) String() string {
 func (*OsInfo) ProtoMessage() {}
 
 func (x *OsInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[16]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1656,7 +2532,7 @@ func (x *OsInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OsInfo.ProtoReflect.Descriptor instead.
 func (*OsInfo) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{16}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *OsInfo) GetType() string {
@@ -1715,7 +2591,7 @@ type NetworkInterface struct {
 
 func (x *NetworkInterface) Reset() {
 	*x = NetworkInterface{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[17]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1727,7 +2603,7 @@ func (x *NetworkInterface) String() string {
 func (*NetworkInterface) ProtoMessage() {}
 
 func (x *NetworkInterface) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[17]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1740,7 +2616,7 @@ func (x *NetworkInterface) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkInterface.ProtoReflect.Descriptor instead.
 func (*NetworkInterface) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{17}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *NetworkInterface) GetName() string {
@@ -1808,7 +2684,7 @@ type Certificate struct {
 
 func (x *Certificate) Reset() {
 	*x = Certificate{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[18]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1820,7 +2696,7 @@ func (x *Certificate) String() string {
 func (*Certificate) ProtoMessage() {}
 
 func (x *Certificate) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[18]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1833,7 +2709,7 @@ func (x *Certificate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Certificate.ProtoReflect.Descriptor instead.
 func (*Certificate) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{18}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *Certificate) GetSubjectCn() string {
@@ -1900,7 +2776,7 @@ type HostImage struct {
 
 func (x *HostImage) Reset() {
 	*x = HostImage{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[19]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1912,7 +2788,7 @@ func (x *HostImage) String() string {
 func (*HostImage) ProtoMessage() {}
 
 func (x *HostImage) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[19]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1925,7 +2801,7 @@ func (x *HostImage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostImage.ProtoReflect.Descriptor instead.
 func (*HostImage) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{19}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *HostImage) GetId() string {
@@ -1970,7 +2846,7 @@ type Service struct {
 
 func (x *Service) Reset() {
 	*x = Service{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[20]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1982,7 +2858,7 @@ func (x *Service) String() string {
 func (*Service) ProtoMessage() {}
 
 func (x *Service) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[20]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1995,7 +2871,7 @@ func (x *Service) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Service.ProtoReflect.Descriptor instead.
 func (*Service) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{20}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Service) GetName() string {
@@ -2061,7 +2937,7 @@ type Application struct {
 
 func (x *Application) Reset() {
 	*x = Application{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[21]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2073,7 +2949,7 @@ func (x *Application) String() string {
 func (*Application) ProtoMessage() {}
 
 func (x *Application) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[21]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2086,7 +2962,7 @@ func (x *Application) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Application.ProtoReflect.Descriptor instead.
 func (*Application) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{21}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *Application) GetName() string {
@@ -2146,7 +3022,7 @@ type ApplianceOs struct {
 
 func (x *ApplianceOs) Reset() {
 	*x = ApplianceOs{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[22]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2158,7 +3034,7 @@ func (x *ApplianceOs) String() string {
 func (*ApplianceOs) ProtoMessage() {}
 
 func (x *ApplianceOs) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[22]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2171,7 +3047,7 @@ func (x *ApplianceOs) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplianceOs.ProtoReflect.Descriptor instead.
 func (*ApplianceOs) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{22}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ApplianceOs) GetVendor() string {
@@ -2237,7 +3113,7 @@ type StorageSystem struct {
 
 func (x *StorageSystem) Reset() {
 	*x = StorageSystem{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[23]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2249,7 +3125,7 @@ func (x *StorageSystem) String() string {
 func (*StorageSystem) ProtoMessage() {}
 
 func (x *StorageSystem) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[23]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2262,7 +3138,7 @@ func (x *StorageSystem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageSystem.ProtoReflect.Descriptor instead.
 func (*StorageSystem) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{23}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *StorageSystem) GetVendor() string {
@@ -2394,7 +3270,7 @@ type StorageCapacity struct {
 
 func (x *StorageCapacity) Reset() {
 	*x = StorageCapacity{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[24]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2406,7 +3282,7 @@ func (x *StorageCapacity) String() string {
 func (*StorageCapacity) ProtoMessage() {}
 
 func (x *StorageCapacity) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[24]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2419,7 +3295,7 @@ func (x *StorageCapacity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageCapacity.ProtoReflect.Descriptor instead.
 func (*StorageCapacity) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{24}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *StorageCapacity) GetRawCapacityTb() float64 {
@@ -2467,7 +3343,7 @@ type StorageController struct {
 
 func (x *StorageController) Reset() {
 	*x = StorageController{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[25]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2479,7 +3355,7 @@ func (x *StorageController) String() string {
 func (*StorageController) ProtoMessage() {}
 
 func (x *StorageController) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[25]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2492,7 +3368,7 @@ func (x *StorageController) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageController.ProtoReflect.Descriptor instead.
 func (*StorageController) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{25}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *StorageController) GetId() string {
@@ -2540,7 +3416,7 @@ type StorageShelf struct {
 
 func (x *StorageShelf) Reset() {
 	*x = StorageShelf{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[26]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2552,7 +3428,7 @@ func (x *StorageShelf) String() string {
 func (*StorageShelf) ProtoMessage() {}
 
 func (x *StorageShelf) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[26]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2565,7 +3441,7 @@ func (x *StorageShelf) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageShelf.ProtoReflect.Descriptor instead.
 func (*StorageShelf) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{26}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *StorageShelf) GetId() string {
@@ -2615,7 +3491,7 @@ type StorageDrive struct {
 
 func (x *StorageDrive) Reset() {
 	*x = StorageDrive{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[27]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2627,7 +3503,7 @@ func (x *StorageDrive) String() string {
 func (*StorageDrive) ProtoMessage() {}
 
 func (x *StorageDrive) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[27]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2640,7 +3516,7 @@ func (x *StorageDrive) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageDrive.ProtoReflect.Descriptor instead.
 func (*StorageDrive) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{27}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *StorageDrive) GetSlot() string {
@@ -2730,7 +3606,7 @@ type NetworkSystem struct {
 
 func (x *NetworkSystem) Reset() {
 	*x = NetworkSystem{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[28]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2742,7 +3618,7 @@ func (x *NetworkSystem) String() string {
 func (*NetworkSystem) ProtoMessage() {}
 
 func (x *NetworkSystem) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[28]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2755,7 +3631,7 @@ func (x *NetworkSystem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkSystem.ProtoReflect.Descriptor instead.
 func (*NetworkSystem) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{28}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *NetworkSystem) GetHostname() string {
@@ -2913,7 +3789,7 @@ type L2Switching struct {
 
 func (x *L2Switching) Reset() {
 	*x = L2Switching{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[29]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2925,7 +3801,7 @@ func (x *L2Switching) String() string {
 func (*L2Switching) ProtoMessage() {}
 
 func (x *L2Switching) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[29]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2938,7 +3814,7 @@ func (x *L2Switching) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use L2Switching.ProtoReflect.Descriptor instead.
 func (*L2Switching) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{29}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *L2Switching) GetVlanCount() int64 {
@@ -2979,7 +3855,7 @@ type L3Routing struct {
 
 func (x *L3Routing) Reset() {
 	*x = L3Routing{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[30]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2991,7 +3867,7 @@ func (x *L3Routing) String() string {
 func (*L3Routing) ProtoMessage() {}
 
 func (x *L3Routing) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[30]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3004,7 +3880,7 @@ func (x *L3Routing) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use L3Routing.ProtoReflect.Descriptor instead.
 func (*L3Routing) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{30}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *L3Routing) GetProtocols() []string {
@@ -3052,7 +3928,7 @@ type Firewall struct {
 
 func (x *Firewall) Reset() {
 	*x = Firewall{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[31]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3064,7 +3940,7 @@ func (x *Firewall) String() string {
 func (*Firewall) ProtoMessage() {}
 
 func (x *Firewall) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[31]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3077,7 +3953,7 @@ func (x *Firewall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Firewall.ProtoReflect.Descriptor instead.
 func (*Firewall) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{31}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *Firewall) GetRuleCount() int64 {
@@ -3125,7 +4001,7 @@ type LoadBalancing struct {
 
 func (x *LoadBalancing) Reset() {
 	*x = LoadBalancing{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[32]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3137,7 +4013,7 @@ func (x *LoadBalancing) String() string {
 func (*LoadBalancing) ProtoMessage() {}
 
 func (x *LoadBalancing) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[32]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3150,7 +4026,7 @@ func (x *LoadBalancing) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoadBalancing.ProtoReflect.Descriptor instead.
 func (*LoadBalancing) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{32}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *LoadBalancing) GetVirtualServers() int64 {
@@ -3196,7 +4072,7 @@ type Wireless struct {
 
 func (x *Wireless) Reset() {
 	*x = Wireless{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[33]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3208,7 +4084,7 @@ func (x *Wireless) String() string {
 func (*Wireless) ProtoMessage() {}
 
 func (x *Wireless) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[33]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3221,7 +4097,7 @@ func (x *Wireless) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Wireless.ProtoReflect.Descriptor instead.
 func (*Wireless) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{33}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *Wireless) GetRadioCount() int64 {
@@ -3263,7 +4139,7 @@ type VpnTermination struct {
 
 func (x *VpnTermination) Reset() {
 	*x = VpnTermination{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[34]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3275,7 +4151,7 @@ func (x *VpnTermination) String() string {
 func (*VpnTermination) ProtoMessage() {}
 
 func (x *VpnTermination) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[34]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3288,7 +4164,7 @@ func (x *VpnTermination) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VpnTermination.ProtoReflect.Descriptor instead.
 func (*VpnTermination) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{34}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *VpnTermination) GetProtocols() []string {
@@ -3326,7 +4202,7 @@ type WanOptimization struct {
 
 func (x *WanOptimization) Reset() {
 	*x = WanOptimization{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[35]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3338,7 +4214,7 @@ func (x *WanOptimization) String() string {
 func (*WanOptimization) ProtoMessage() {}
 
 func (x *WanOptimization) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[35]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3351,7 +4227,7 @@ func (x *WanOptimization) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WanOptimization.ProtoReflect.Descriptor instead.
 func (*WanOptimization) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{35}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *WanOptimization) GetCompression() bool {
@@ -3381,7 +4257,7 @@ type Proxy struct {
 
 func (x *Proxy) Reset() {
 	*x = Proxy{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[36]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3393,7 +4269,7 @@ func (x *Proxy) String() string {
 func (*Proxy) ProtoMessage() {}
 
 func (x *Proxy) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[36]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3406,7 +4282,7 @@ func (x *Proxy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Proxy.ProtoReflect.Descriptor instead.
 func (*Proxy) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{36}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *Proxy) GetForward() bool {
@@ -3435,7 +4311,7 @@ type Dpi struct {
 
 func (x *Dpi) Reset() {
 	*x = Dpi{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[37]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3447,7 +4323,7 @@ func (x *Dpi) String() string {
 func (*Dpi) ProtoMessage() {}
 
 func (x *Dpi) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[37]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3460,7 +4336,7 @@ func (x *Dpi) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Dpi.ProtoReflect.Descriptor instead.
 func (*Dpi) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{37}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *Dpi) GetEngine() string {
@@ -3505,7 +4381,7 @@ type ObjectStore struct {
 
 func (x *ObjectStore) Reset() {
 	*x = ObjectStore{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[38]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3517,7 +4393,7 @@ func (x *ObjectStore) String() string {
 func (*ObjectStore) ProtoMessage() {}
 
 func (x *ObjectStore) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[38]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3530,7 +4406,7 @@ func (x *ObjectStore) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObjectStore.ProtoReflect.Descriptor instead.
 func (*ObjectStore) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{38}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ObjectStore) GetHostname() string {
@@ -3632,7 +4508,7 @@ type ObjectStoreNode struct {
 
 func (x *ObjectStoreNode) Reset() {
 	*x = ObjectStoreNode{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[39]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3644,7 +4520,7 @@ func (x *ObjectStoreNode) String() string {
 func (*ObjectStoreNode) ProtoMessage() {}
 
 func (x *ObjectStoreNode) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[39]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3657,7 +4533,7 @@ func (x *ObjectStoreNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObjectStoreNode.ProtoReflect.Descriptor instead.
 func (*ObjectStoreNode) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{39}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ObjectStoreNode) GetName() string {
@@ -3712,7 +4588,7 @@ type BackupAppliance struct {
 
 func (x *BackupAppliance) Reset() {
 	*x = BackupAppliance{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[40]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3724,7 +4600,7 @@ func (x *BackupAppliance) String() string {
 func (*BackupAppliance) ProtoMessage() {}
 
 func (x *BackupAppliance) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[40]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3737,7 +4613,7 @@ func (x *BackupAppliance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackupAppliance.ProtoReflect.Descriptor instead.
 func (*BackupAppliance) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{40}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *BackupAppliance) GetHostname() string {
@@ -3854,7 +4730,7 @@ type HciNode struct {
 
 func (x *HciNode) Reset() {
 	*x = HciNode{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[41]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3866,7 +4742,7 @@ func (x *HciNode) String() string {
 func (*HciNode) ProtoMessage() {}
 
 func (x *HciNode) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[41]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3879,7 +4755,7 @@ func (x *HciNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HciNode.ProtoReflect.Descriptor instead.
 func (*HciNode) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{41}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *HciNode) GetHostname() string {
@@ -4021,7 +4897,7 @@ type Mainframe struct {
 
 func (x *Mainframe) Reset() {
 	*x = Mainframe{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[42]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4033,7 +4909,7 @@ func (x *Mainframe) String() string {
 func (*Mainframe) ProtoMessage() {}
 
 func (x *Mainframe) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[42]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4046,7 +4922,7 @@ func (x *Mainframe) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Mainframe.ProtoReflect.Descriptor instead.
 func (*Mainframe) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{42}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *Mainframe) GetHostname() string {
@@ -4178,7 +5054,7 @@ type Lpar struct {
 
 func (x *Lpar) Reset() {
 	*x = Lpar{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[43]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4190,7 +5066,7 @@ func (x *Lpar) String() string {
 func (*Lpar) ProtoMessage() {}
 
 func (x *Lpar) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[43]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4203,7 +5079,7 @@ func (x *Lpar) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Lpar.ProtoReflect.Descriptor instead.
 func (*Lpar) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{43}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *Lpar) GetName() string {
@@ -4266,7 +5142,7 @@ type EdgeGateway struct {
 
 func (x *EdgeGateway) Reset() {
 	*x = EdgeGateway{}
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[44]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4278,7 +5154,7 @@ func (x *EdgeGateway) String() string {
 func (*EdgeGateway) ProtoMessage() {}
 
 func (x *EdgeGateway) ProtoReflect() protoreflect.Message {
-	mi := &file_blitz_environment_v1_environment_proto_msgTypes[44]
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4291,7 +5167,7 @@ func (x *EdgeGateway) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EdgeGateway.ProtoReflect.Descriptor instead.
 func (*EdgeGateway) Descriptor() ([]byte, []int) {
-	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{44}
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *EdgeGateway) GetHostname() string {
@@ -4375,7 +5251,7 @@ var File_blitz_environment_v1_environment_proto protoreflect.FileDescriptor
 
 const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"\n" +
-	"&blitz/environment/v1/environment.proto\x12\x14blitz.environment.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x81\b\n" +
+	"&blitz/environment/v1/environment.proto\x12\x14blitz.environment.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb4\v\n" +
 	"\vEnvironment\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\rR\rschemaVersion\x12G\n" +
 	"\rtrace_context\x18\x02 \x01(\v2\".blitz.environment.v1.TraceContextR\ftraceContext\x124\n" +
@@ -4395,7 +5271,78 @@ const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"mainframes\x12F\n" +
 	"\redge_gateways\x18\x18 \x03(\v2!.blitz.environment.v1.EdgeGatewayR\fedgeGateways\x120\n" +
 	"\x05sites\x18\x19 \x03(\v2\x1a.blitz.environment.v1.SiteR\x05sites\x12C\n" +
-	"\ftime_servers\x18\x1e \x03(\v2 .blitz.environment.v1.TimeServerR\vtimeServers\"\xaa\x01\n" +
+	"\ftime_servers\x18\x1e \x03(\v2 .blitz.environment.v1.TimeServerR\vtimeServers\x12=\n" +
+	"\tdirectory\x18# \x01(\v2\x1f.blitz.environment.v1.DirectoryR\tdirectory\x12O\n" +
+	"\x10service_accounts\x18$ \x03(\v2$.blitz.environment.v1.ServiceAccountR\x0fserviceAccounts\x12B\n" +
+	"\vcredentials\x18% \x03(\v2 .blitz.environment.v1.CredentialR\vcredentials\x12K\n" +
+	"\fcertificates\x18& \x03(\v2'.blitz.environment.v1.ServerCertificateR\fcertificates\x12C\n" +
+	"\faccess_roles\x18' \x03(\v2 .blitz.environment.v1.AccessRoleR\vaccessRoles\x12K\n" +
+	"\x0faccess_policies\x18( \x03(\v2\".blitz.environment.v1.AccessPolicyR\x0eaccessPolicies\"\xac\x02\n" +
+	"\tDirectory\x12[\n" +
+	"\x14organizational_units\x18\x01 \x03(\v2(.blitz.environment.v1.OrganizationalUnitR\x13organizationalUnits\x12U\n" +
+	"\x12domain_controllers\x18\x02 \x03(\v2&.blitz.environment.v1.DomainControllerR\x11domainControllers\x12R\n" +
+	"\x11computer_accounts\x18\x03 \x03(\v2%.blitz.environment.v1.ComputerAccountR\x10computerAccounts\x12\x17\n" +
+	"\aca_host\x18\x04 \x01(\tR\x06caHost\"8\n" +
+	"\x12OrganizationalUnit\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x0e\n" +
+	"\x02dn\x18\x02 \x01(\tR\x02dn\"\xa3\x01\n" +
+	"\x10DomainController\x12\x1a\n" +
+	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x12\n" +
+	"\x04site\x18\x02 \x01(\tR\x04site\x12%\n" +
+	"\x0eglobal_catalog\x18\x03 \x01(\bR\rglobalCatalog\x12\x1d\n" +
+	"\n" +
+	"fsmo_roles\x18\x04 \x03(\tR\tfsmoRoles\x12\x19\n" +
+	"\bdsa_guid\x18\x05 \x01(\tR\adsaGuid\"\x8d\x02\n" +
+	"\x0fComputerAccount\x12\x1a\n" +
+	"\bhostname\x18\x01 \x01(\tR\bhostname\x12(\n" +
+	"\x10sam_account_name\x18\x02 \x01(\tR\x0esamAccountName\x12\x10\n" +
+	"\x03sid\x18\x03 \x01(\tR\x03sid\x12\x0e\n" +
+	"\x02dn\x18\x04 \x01(\tR\x02dn\x120\n" +
+	"\x14user_account_control\x18\x05 \x01(\x03R\x12userAccountControl\x12(\n" +
+	"\x10primary_group_id\x18\x06 \x01(\x03R\x0eprimaryGroupId\x126\n" +
+	"\x17service_principal_names\x18\a \x03(\tR\x15servicePrincipalNames\"\xd3\x02\n" +
+	"\x0eServiceAccount\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05hosts\x18\x03 \x03(\tR\x05hosts\x12\x1a\n" +
+	"\bservices\x18\x04 \x03(\tR\bservices\x12\"\n" +
+	"\fapplications\x18\x05 \x03(\tR\fapplications\x12\x14\n" +
+	"\x05owner\x18\x06 \x01(\tR\x05owner\x12\x10\n" +
+	"\x03sid\x18\a \x01(\tR\x03sid\x12\x0e\n" +
+	"\x02dn\x18\b \x01(\tR\x02dn\x120\n" +
+	"\x14user_account_control\x18\t \x01(\x03R\x12userAccountControl\x126\n" +
+	"\x17service_principal_names\x18\n" +
+	" \x03(\tR\x15servicePrincipalNames\x12!\n" +
+	"\fobject_store\x18\v \x01(\tR\vobjectStore\"\xb0\x01\n" +
+	"\n" +
+	"Credential\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x18\n" +
+	"\aaccount\x18\x03 \x01(\tR\aaccount\x121\n" +
+	"\x06set_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x05setAt\x121\n" +
+	"\x06due_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x05dueAt\"\xd7\x01\n" +
+	"\x11ServerCertificate\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x18\n" +
+	"\aservice\x18\x02 \x01(\tR\aservice\x12 \n" +
+	"\vapplication\x18\x03 \x01(\tR\vapplication\x12\x1a\n" +
+	"\btemplate\x18\x04 \x01(\tR\btemplate\x12\x14\n" +
+	"\x05owner\x18\x05 \x01(\tR\x05owner\x125\n" +
+	"\x04cert\x18\x06 \x01(\v2!.blitz.environment.v1.CertificateR\x04cert\"]\n" +
+	"\n" +
+	"AccessRole\x12!\n" +
+	"\fobject_store\x18\x01 \x01(\tR\vobjectStore\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
+	"\amembers\x18\x03 \x03(\tR\amembers\"\x82\x01\n" +
+	"\fAccessPolicy\x12!\n" +
+	"\fobject_store\x18\x01 \x01(\tR\vobjectStore\x12\x14\n" +
+	"\x05vault\x18\x02 \x01(\tR\x05vault\x129\n" +
+	"\x06grants\x18\x03 \x03(\v2!.blitz.environment.v1.AccessGrantR\x06grants\"G\n" +
+	"\vAccessGrant\x12\x18\n" +
+	"\aaccount\x18\x01 \x01(\tR\aaccount\x12\x1e\n" +
+	"\n" +
+	"permission\x18\x02 \x01(\tR\n" +
+	"permission\"\xaa\x01\n" +
 	"\x10PhysicalLocation\x12\x12\n" +
 	"\x04site\x18\x01 \x01(\tR\x04site\x12\x1e\n" +
 	"\n" +
@@ -4782,145 +5729,168 @@ func file_blitz_environment_v1_environment_proto_rawDescGZIP() []byte {
 	return file_blitz_environment_v1_environment_proto_rawDescData
 }
 
-var file_blitz_environment_v1_environment_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
+var file_blitz_environment_v1_environment_proto_msgTypes = make([]protoimpl.MessageInfo, 55)
 var file_blitz_environment_v1_environment_proto_goTypes = []any{
 	(*Environment)(nil),           // 0: blitz.environment.v1.Environment
-	(*PhysicalLocation)(nil),      // 1: blitz.environment.v1.PhysicalLocation
-	(*Site)(nil),                  // 2: blitz.environment.v1.Site
-	(*Datacenter)(nil),            // 3: blitz.environment.v1.Datacenter
-	(*Room)(nil),                  // 4: blitz.environment.v1.Room
-	(*Row)(nil),                   // 5: blitz.environment.v1.Row
-	(*Rack)(nil),                  // 6: blitz.environment.v1.Rack
-	(*TraceContext)(nil),          // 7: blitz.environment.v1.TraceContext
-	(*Domain)(nil),                // 8: blitz.environment.v1.Domain
-	(*CertAuthority)(nil),         // 9: blitz.environment.v1.CertAuthority
-	(*Network)(nil),               // 10: blitz.environment.v1.Network
-	(*User)(nil),                  // 11: blitz.environment.v1.User
-	(*Group)(nil),                 // 12: blitz.environment.v1.Group
-	(*System)(nil),                // 13: blitz.environment.v1.System
-	(*TimeServer)(nil),            // 14: blitz.environment.v1.TimeServer
-	(*MachineClock)(nil),          // 15: blitz.environment.v1.MachineClock
-	(*OsInfo)(nil),                // 16: blitz.environment.v1.OsInfo
-	(*NetworkInterface)(nil),      // 17: blitz.environment.v1.NetworkInterface
-	(*Certificate)(nil),           // 18: blitz.environment.v1.Certificate
-	(*HostImage)(nil),             // 19: blitz.environment.v1.HostImage
-	(*Service)(nil),               // 20: blitz.environment.v1.Service
-	(*Application)(nil),           // 21: blitz.environment.v1.Application
-	(*ApplianceOs)(nil),           // 22: blitz.environment.v1.ApplianceOs
-	(*StorageSystem)(nil),         // 23: blitz.environment.v1.StorageSystem
-	(*StorageCapacity)(nil),       // 24: blitz.environment.v1.StorageCapacity
-	(*StorageController)(nil),     // 25: blitz.environment.v1.StorageController
-	(*StorageShelf)(nil),          // 26: blitz.environment.v1.StorageShelf
-	(*StorageDrive)(nil),          // 27: blitz.environment.v1.StorageDrive
-	(*NetworkSystem)(nil),         // 28: blitz.environment.v1.NetworkSystem
-	(*L2Switching)(nil),           // 29: blitz.environment.v1.L2Switching
-	(*L3Routing)(nil),             // 30: blitz.environment.v1.L3Routing
-	(*Firewall)(nil),              // 31: blitz.environment.v1.Firewall
-	(*LoadBalancing)(nil),         // 32: blitz.environment.v1.LoadBalancing
-	(*Wireless)(nil),              // 33: blitz.environment.v1.Wireless
-	(*VpnTermination)(nil),        // 34: blitz.environment.v1.VpnTermination
-	(*WanOptimization)(nil),       // 35: blitz.environment.v1.WanOptimization
-	(*Proxy)(nil),                 // 36: blitz.environment.v1.Proxy
-	(*Dpi)(nil),                   // 37: blitz.environment.v1.Dpi
-	(*ObjectStore)(nil),           // 38: blitz.environment.v1.ObjectStore
-	(*ObjectStoreNode)(nil),       // 39: blitz.environment.v1.ObjectStoreNode
-	(*BackupAppliance)(nil),       // 40: blitz.environment.v1.BackupAppliance
-	(*HciNode)(nil),               // 41: blitz.environment.v1.HciNode
-	(*Mainframe)(nil),             // 42: blitz.environment.v1.Mainframe
-	(*Lpar)(nil),                  // 43: blitz.environment.v1.Lpar
-	(*EdgeGateway)(nil),           // 44: blitz.environment.v1.EdgeGateway
-	(*timestamppb.Timestamp)(nil), // 45: google.protobuf.Timestamp
+	(*Directory)(nil),             // 1: blitz.environment.v1.Directory
+	(*OrganizationalUnit)(nil),    // 2: blitz.environment.v1.OrganizationalUnit
+	(*DomainController)(nil),      // 3: blitz.environment.v1.DomainController
+	(*ComputerAccount)(nil),       // 4: blitz.environment.v1.ComputerAccount
+	(*ServiceAccount)(nil),        // 5: blitz.environment.v1.ServiceAccount
+	(*Credential)(nil),            // 6: blitz.environment.v1.Credential
+	(*ServerCertificate)(nil),     // 7: blitz.environment.v1.ServerCertificate
+	(*AccessRole)(nil),            // 8: blitz.environment.v1.AccessRole
+	(*AccessPolicy)(nil),          // 9: blitz.environment.v1.AccessPolicy
+	(*AccessGrant)(nil),           // 10: blitz.environment.v1.AccessGrant
+	(*PhysicalLocation)(nil),      // 11: blitz.environment.v1.PhysicalLocation
+	(*Site)(nil),                  // 12: blitz.environment.v1.Site
+	(*Datacenter)(nil),            // 13: blitz.environment.v1.Datacenter
+	(*Room)(nil),                  // 14: blitz.environment.v1.Room
+	(*Row)(nil),                   // 15: blitz.environment.v1.Row
+	(*Rack)(nil),                  // 16: blitz.environment.v1.Rack
+	(*TraceContext)(nil),          // 17: blitz.environment.v1.TraceContext
+	(*Domain)(nil),                // 18: blitz.environment.v1.Domain
+	(*CertAuthority)(nil),         // 19: blitz.environment.v1.CertAuthority
+	(*Network)(nil),               // 20: blitz.environment.v1.Network
+	(*User)(nil),                  // 21: blitz.environment.v1.User
+	(*Group)(nil),                 // 22: blitz.environment.v1.Group
+	(*System)(nil),                // 23: blitz.environment.v1.System
+	(*TimeServer)(nil),            // 24: blitz.environment.v1.TimeServer
+	(*MachineClock)(nil),          // 25: blitz.environment.v1.MachineClock
+	(*OsInfo)(nil),                // 26: blitz.environment.v1.OsInfo
+	(*NetworkInterface)(nil),      // 27: blitz.environment.v1.NetworkInterface
+	(*Certificate)(nil),           // 28: blitz.environment.v1.Certificate
+	(*HostImage)(nil),             // 29: blitz.environment.v1.HostImage
+	(*Service)(nil),               // 30: blitz.environment.v1.Service
+	(*Application)(nil),           // 31: blitz.environment.v1.Application
+	(*ApplianceOs)(nil),           // 32: blitz.environment.v1.ApplianceOs
+	(*StorageSystem)(nil),         // 33: blitz.environment.v1.StorageSystem
+	(*StorageCapacity)(nil),       // 34: blitz.environment.v1.StorageCapacity
+	(*StorageController)(nil),     // 35: blitz.environment.v1.StorageController
+	(*StorageShelf)(nil),          // 36: blitz.environment.v1.StorageShelf
+	(*StorageDrive)(nil),          // 37: blitz.environment.v1.StorageDrive
+	(*NetworkSystem)(nil),         // 38: blitz.environment.v1.NetworkSystem
+	(*L2Switching)(nil),           // 39: blitz.environment.v1.L2Switching
+	(*L3Routing)(nil),             // 40: blitz.environment.v1.L3Routing
+	(*Firewall)(nil),              // 41: blitz.environment.v1.Firewall
+	(*LoadBalancing)(nil),         // 42: blitz.environment.v1.LoadBalancing
+	(*Wireless)(nil),              // 43: blitz.environment.v1.Wireless
+	(*VpnTermination)(nil),        // 44: blitz.environment.v1.VpnTermination
+	(*WanOptimization)(nil),       // 45: blitz.environment.v1.WanOptimization
+	(*Proxy)(nil),                 // 46: blitz.environment.v1.Proxy
+	(*Dpi)(nil),                   // 47: blitz.environment.v1.Dpi
+	(*ObjectStore)(nil),           // 48: blitz.environment.v1.ObjectStore
+	(*ObjectStoreNode)(nil),       // 49: blitz.environment.v1.ObjectStoreNode
+	(*BackupAppliance)(nil),       // 50: blitz.environment.v1.BackupAppliance
+	(*HciNode)(nil),               // 51: blitz.environment.v1.HciNode
+	(*Mainframe)(nil),             // 52: blitz.environment.v1.Mainframe
+	(*Lpar)(nil),                  // 53: blitz.environment.v1.Lpar
+	(*EdgeGateway)(nil),           // 54: blitz.environment.v1.EdgeGateway
+	(*timestamppb.Timestamp)(nil), // 55: google.protobuf.Timestamp
 }
 var file_blitz_environment_v1_environment_proto_depIdxs = []int32{
-	7,  // 0: blitz.environment.v1.Environment.trace_context:type_name -> blitz.environment.v1.TraceContext
-	8,  // 1: blitz.environment.v1.Environment.domain:type_name -> blitz.environment.v1.Domain
-	10, // 2: blitz.environment.v1.Environment.networks:type_name -> blitz.environment.v1.Network
-	11, // 3: blitz.environment.v1.Environment.users:type_name -> blitz.environment.v1.User
-	12, // 4: blitz.environment.v1.Environment.groups:type_name -> blitz.environment.v1.Group
-	13, // 5: blitz.environment.v1.Environment.systems:type_name -> blitz.environment.v1.System
-	23, // 6: blitz.environment.v1.Environment.storage_systems:type_name -> blitz.environment.v1.StorageSystem
-	28, // 7: blitz.environment.v1.Environment.network_systems:type_name -> blitz.environment.v1.NetworkSystem
-	38, // 8: blitz.environment.v1.Environment.object_stores:type_name -> blitz.environment.v1.ObjectStore
-	40, // 9: blitz.environment.v1.Environment.backup_appliances:type_name -> blitz.environment.v1.BackupAppliance
-	41, // 10: blitz.environment.v1.Environment.hci_nodes:type_name -> blitz.environment.v1.HciNode
-	42, // 11: blitz.environment.v1.Environment.mainframes:type_name -> blitz.environment.v1.Mainframe
-	44, // 12: blitz.environment.v1.Environment.edge_gateways:type_name -> blitz.environment.v1.EdgeGateway
-	2,  // 13: blitz.environment.v1.Environment.sites:type_name -> blitz.environment.v1.Site
-	14, // 14: blitz.environment.v1.Environment.time_servers:type_name -> blitz.environment.v1.TimeServer
-	3,  // 15: blitz.environment.v1.Site.datacenters:type_name -> blitz.environment.v1.Datacenter
-	4,  // 16: blitz.environment.v1.Site.rooms:type_name -> blitz.environment.v1.Room
-	4,  // 17: blitz.environment.v1.Datacenter.rooms:type_name -> blitz.environment.v1.Room
-	5,  // 18: blitz.environment.v1.Room.rows:type_name -> blitz.environment.v1.Row
-	6,  // 19: blitz.environment.v1.Row.racks:type_name -> blitz.environment.v1.Rack
-	9,  // 20: blitz.environment.v1.Domain.ca:type_name -> blitz.environment.v1.CertAuthority
-	45, // 21: blitz.environment.v1.CertAuthority.valid_from:type_name -> google.protobuf.Timestamp
-	45, // 22: blitz.environment.v1.CertAuthority.valid_to:type_name -> google.protobuf.Timestamp
-	16, // 23: blitz.environment.v1.System.os_info:type_name -> blitz.environment.v1.OsInfo
-	17, // 24: blitz.environment.v1.System.interfaces:type_name -> blitz.environment.v1.NetworkInterface
-	18, // 25: blitz.environment.v1.System.cert:type_name -> blitz.environment.v1.Certificate
-	19, // 26: blitz.environment.v1.System.image:type_name -> blitz.environment.v1.HostImage
-	20, // 27: blitz.environment.v1.System.services:type_name -> blitz.environment.v1.Service
-	21, // 28: blitz.environment.v1.System.applications:type_name -> blitz.environment.v1.Application
-	1,  // 29: blitz.environment.v1.System.location:type_name -> blitz.environment.v1.PhysicalLocation
-	15, // 30: blitz.environment.v1.System.clock:type_name -> blitz.environment.v1.MachineClock
-	15, // 31: blitz.environment.v1.TimeServer.clock:type_name -> blitz.environment.v1.MachineClock
-	45, // 32: blitz.environment.v1.Certificate.valid_from:type_name -> google.protobuf.Timestamp
-	45, // 33: blitz.environment.v1.Certificate.valid_to:type_name -> google.protobuf.Timestamp
-	22, // 34: blitz.environment.v1.StorageSystem.os:type_name -> blitz.environment.v1.ApplianceOs
-	24, // 35: blitz.environment.v1.StorageSystem.capacity:type_name -> blitz.environment.v1.StorageCapacity
-	25, // 36: blitz.environment.v1.StorageSystem.controllers:type_name -> blitz.environment.v1.StorageController
-	26, // 37: blitz.environment.v1.StorageSystem.shelves:type_name -> blitz.environment.v1.StorageShelf
-	27, // 38: blitz.environment.v1.StorageSystem.drives:type_name -> blitz.environment.v1.StorageDrive
-	17, // 39: blitz.environment.v1.StorageSystem.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	1,  // 40: blitz.environment.v1.StorageSystem.location:type_name -> blitz.environment.v1.PhysicalLocation
-	15, // 41: blitz.environment.v1.StorageSystem.clock:type_name -> blitz.environment.v1.MachineClock
-	27, // 42: blitz.environment.v1.StorageShelf.drives:type_name -> blitz.environment.v1.StorageDrive
-	22, // 43: blitz.environment.v1.NetworkSystem.os:type_name -> blitz.environment.v1.ApplianceOs
-	17, // 44: blitz.environment.v1.NetworkSystem.interfaces:type_name -> blitz.environment.v1.NetworkInterface
-	17, // 45: blitz.environment.v1.NetworkSystem.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	29, // 46: blitz.environment.v1.NetworkSystem.l2_switching:type_name -> blitz.environment.v1.L2Switching
-	30, // 47: blitz.environment.v1.NetworkSystem.l3_routing:type_name -> blitz.environment.v1.L3Routing
-	31, // 48: blitz.environment.v1.NetworkSystem.firewall:type_name -> blitz.environment.v1.Firewall
-	32, // 49: blitz.environment.v1.NetworkSystem.load_balancing:type_name -> blitz.environment.v1.LoadBalancing
-	33, // 50: blitz.environment.v1.NetworkSystem.wireless:type_name -> blitz.environment.v1.Wireless
-	34, // 51: blitz.environment.v1.NetworkSystem.vpn_termination:type_name -> blitz.environment.v1.VpnTermination
-	35, // 52: blitz.environment.v1.NetworkSystem.wan_optimization:type_name -> blitz.environment.v1.WanOptimization
-	36, // 53: blitz.environment.v1.NetworkSystem.proxy:type_name -> blitz.environment.v1.Proxy
-	37, // 54: blitz.environment.v1.NetworkSystem.dpi:type_name -> blitz.environment.v1.Dpi
-	1,  // 55: blitz.environment.v1.NetworkSystem.location:type_name -> blitz.environment.v1.PhysicalLocation
-	15, // 56: blitz.environment.v1.NetworkSystem.clock:type_name -> blitz.environment.v1.MachineClock
-	22, // 57: blitz.environment.v1.ObjectStore.os:type_name -> blitz.environment.v1.ApplianceOs
-	24, // 58: blitz.environment.v1.ObjectStore.capacity:type_name -> blitz.environment.v1.StorageCapacity
-	39, // 59: blitz.environment.v1.ObjectStore.nodes:type_name -> blitz.environment.v1.ObjectStoreNode
-	17, // 60: blitz.environment.v1.ObjectStore.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	1,  // 61: blitz.environment.v1.ObjectStore.location:type_name -> blitz.environment.v1.PhysicalLocation
-	15, // 62: blitz.environment.v1.ObjectStore.clock:type_name -> blitz.environment.v1.MachineClock
-	1,  // 63: blitz.environment.v1.ObjectStoreNode.location:type_name -> blitz.environment.v1.PhysicalLocation
-	22, // 64: blitz.environment.v1.BackupAppliance.os:type_name -> blitz.environment.v1.ApplianceOs
-	24, // 65: blitz.environment.v1.BackupAppliance.capacity:type_name -> blitz.environment.v1.StorageCapacity
-	17, // 66: blitz.environment.v1.BackupAppliance.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	1,  // 67: blitz.environment.v1.BackupAppliance.location:type_name -> blitz.environment.v1.PhysicalLocation
-	15, // 68: blitz.environment.v1.BackupAppliance.clock:type_name -> blitz.environment.v1.MachineClock
-	22, // 69: blitz.environment.v1.HciNode.os:type_name -> blitz.environment.v1.ApplianceOs
-	16, // 70: blitz.environment.v1.HciNode.hypervisor:type_name -> blitz.environment.v1.OsInfo
-	27, // 71: blitz.environment.v1.HciNode.drives:type_name -> blitz.environment.v1.StorageDrive
-	17, // 72: blitz.environment.v1.HciNode.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	1,  // 73: blitz.environment.v1.HciNode.location:type_name -> blitz.environment.v1.PhysicalLocation
-	15, // 74: blitz.environment.v1.HciNode.clock:type_name -> blitz.environment.v1.MachineClock
-	43, // 75: blitz.environment.v1.Mainframe.lpars:type_name -> blitz.environment.v1.Lpar
-	17, // 76: blitz.environment.v1.Mainframe.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	1,  // 77: blitz.environment.v1.Mainframe.location:type_name -> blitz.environment.v1.PhysicalLocation
-	15, // 78: blitz.environment.v1.Mainframe.clock:type_name -> blitz.environment.v1.MachineClock
-	22, // 79: blitz.environment.v1.Lpar.os:type_name -> blitz.environment.v1.ApplianceOs
-	22, // 80: blitz.environment.v1.EdgeGateway.os:type_name -> blitz.environment.v1.ApplianceOs
-	17, // 81: blitz.environment.v1.EdgeGateway.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	1,  // 82: blitz.environment.v1.EdgeGateway.location:type_name -> blitz.environment.v1.PhysicalLocation
-	15, // 83: blitz.environment.v1.EdgeGateway.clock:type_name -> blitz.environment.v1.MachineClock
-	84, // [84:84] is the sub-list for method output_type
-	84, // [84:84] is the sub-list for method input_type
-	84, // [84:84] is the sub-list for extension type_name
-	84, // [84:84] is the sub-list for extension extendee
-	0,  // [0:84] is the sub-list for field type_name
+	17, // 0: blitz.environment.v1.Environment.trace_context:type_name -> blitz.environment.v1.TraceContext
+	18, // 1: blitz.environment.v1.Environment.domain:type_name -> blitz.environment.v1.Domain
+	20, // 2: blitz.environment.v1.Environment.networks:type_name -> blitz.environment.v1.Network
+	21, // 3: blitz.environment.v1.Environment.users:type_name -> blitz.environment.v1.User
+	22, // 4: blitz.environment.v1.Environment.groups:type_name -> blitz.environment.v1.Group
+	23, // 5: blitz.environment.v1.Environment.systems:type_name -> blitz.environment.v1.System
+	33, // 6: blitz.environment.v1.Environment.storage_systems:type_name -> blitz.environment.v1.StorageSystem
+	38, // 7: blitz.environment.v1.Environment.network_systems:type_name -> blitz.environment.v1.NetworkSystem
+	48, // 8: blitz.environment.v1.Environment.object_stores:type_name -> blitz.environment.v1.ObjectStore
+	50, // 9: blitz.environment.v1.Environment.backup_appliances:type_name -> blitz.environment.v1.BackupAppliance
+	51, // 10: blitz.environment.v1.Environment.hci_nodes:type_name -> blitz.environment.v1.HciNode
+	52, // 11: blitz.environment.v1.Environment.mainframes:type_name -> blitz.environment.v1.Mainframe
+	54, // 12: blitz.environment.v1.Environment.edge_gateways:type_name -> blitz.environment.v1.EdgeGateway
+	12, // 13: blitz.environment.v1.Environment.sites:type_name -> blitz.environment.v1.Site
+	24, // 14: blitz.environment.v1.Environment.time_servers:type_name -> blitz.environment.v1.TimeServer
+	1,  // 15: blitz.environment.v1.Environment.directory:type_name -> blitz.environment.v1.Directory
+	5,  // 16: blitz.environment.v1.Environment.service_accounts:type_name -> blitz.environment.v1.ServiceAccount
+	6,  // 17: blitz.environment.v1.Environment.credentials:type_name -> blitz.environment.v1.Credential
+	7,  // 18: blitz.environment.v1.Environment.certificates:type_name -> blitz.environment.v1.ServerCertificate
+	8,  // 19: blitz.environment.v1.Environment.access_roles:type_name -> blitz.environment.v1.AccessRole
+	9,  // 20: blitz.environment.v1.Environment.access_policies:type_name -> blitz.environment.v1.AccessPolicy
+	2,  // 21: blitz.environment.v1.Directory.organizational_units:type_name -> blitz.environment.v1.OrganizationalUnit
+	3,  // 22: blitz.environment.v1.Directory.domain_controllers:type_name -> blitz.environment.v1.DomainController
+	4,  // 23: blitz.environment.v1.Directory.computer_accounts:type_name -> blitz.environment.v1.ComputerAccount
+	55, // 24: blitz.environment.v1.Credential.set_at:type_name -> google.protobuf.Timestamp
+	55, // 25: blitz.environment.v1.Credential.due_at:type_name -> google.protobuf.Timestamp
+	28, // 26: blitz.environment.v1.ServerCertificate.cert:type_name -> blitz.environment.v1.Certificate
+	10, // 27: blitz.environment.v1.AccessPolicy.grants:type_name -> blitz.environment.v1.AccessGrant
+	13, // 28: blitz.environment.v1.Site.datacenters:type_name -> blitz.environment.v1.Datacenter
+	14, // 29: blitz.environment.v1.Site.rooms:type_name -> blitz.environment.v1.Room
+	14, // 30: blitz.environment.v1.Datacenter.rooms:type_name -> blitz.environment.v1.Room
+	15, // 31: blitz.environment.v1.Room.rows:type_name -> blitz.environment.v1.Row
+	16, // 32: blitz.environment.v1.Row.racks:type_name -> blitz.environment.v1.Rack
+	19, // 33: blitz.environment.v1.Domain.ca:type_name -> blitz.environment.v1.CertAuthority
+	55, // 34: blitz.environment.v1.CertAuthority.valid_from:type_name -> google.protobuf.Timestamp
+	55, // 35: blitz.environment.v1.CertAuthority.valid_to:type_name -> google.protobuf.Timestamp
+	26, // 36: blitz.environment.v1.System.os_info:type_name -> blitz.environment.v1.OsInfo
+	27, // 37: blitz.environment.v1.System.interfaces:type_name -> blitz.environment.v1.NetworkInterface
+	28, // 38: blitz.environment.v1.System.cert:type_name -> blitz.environment.v1.Certificate
+	29, // 39: blitz.environment.v1.System.image:type_name -> blitz.environment.v1.HostImage
+	30, // 40: blitz.environment.v1.System.services:type_name -> blitz.environment.v1.Service
+	31, // 41: blitz.environment.v1.System.applications:type_name -> blitz.environment.v1.Application
+	11, // 42: blitz.environment.v1.System.location:type_name -> blitz.environment.v1.PhysicalLocation
+	25, // 43: blitz.environment.v1.System.clock:type_name -> blitz.environment.v1.MachineClock
+	25, // 44: blitz.environment.v1.TimeServer.clock:type_name -> blitz.environment.v1.MachineClock
+	55, // 45: blitz.environment.v1.Certificate.valid_from:type_name -> google.protobuf.Timestamp
+	55, // 46: blitz.environment.v1.Certificate.valid_to:type_name -> google.protobuf.Timestamp
+	32, // 47: blitz.environment.v1.StorageSystem.os:type_name -> blitz.environment.v1.ApplianceOs
+	34, // 48: blitz.environment.v1.StorageSystem.capacity:type_name -> blitz.environment.v1.StorageCapacity
+	35, // 49: blitz.environment.v1.StorageSystem.controllers:type_name -> blitz.environment.v1.StorageController
+	36, // 50: blitz.environment.v1.StorageSystem.shelves:type_name -> blitz.environment.v1.StorageShelf
+	37, // 51: blitz.environment.v1.StorageSystem.drives:type_name -> blitz.environment.v1.StorageDrive
+	27, // 52: blitz.environment.v1.StorageSystem.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	11, // 53: blitz.environment.v1.StorageSystem.location:type_name -> blitz.environment.v1.PhysicalLocation
+	25, // 54: blitz.environment.v1.StorageSystem.clock:type_name -> blitz.environment.v1.MachineClock
+	37, // 55: blitz.environment.v1.StorageShelf.drives:type_name -> blitz.environment.v1.StorageDrive
+	32, // 56: blitz.environment.v1.NetworkSystem.os:type_name -> blitz.environment.v1.ApplianceOs
+	27, // 57: blitz.environment.v1.NetworkSystem.interfaces:type_name -> blitz.environment.v1.NetworkInterface
+	27, // 58: blitz.environment.v1.NetworkSystem.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	39, // 59: blitz.environment.v1.NetworkSystem.l2_switching:type_name -> blitz.environment.v1.L2Switching
+	40, // 60: blitz.environment.v1.NetworkSystem.l3_routing:type_name -> blitz.environment.v1.L3Routing
+	41, // 61: blitz.environment.v1.NetworkSystem.firewall:type_name -> blitz.environment.v1.Firewall
+	42, // 62: blitz.environment.v1.NetworkSystem.load_balancing:type_name -> blitz.environment.v1.LoadBalancing
+	43, // 63: blitz.environment.v1.NetworkSystem.wireless:type_name -> blitz.environment.v1.Wireless
+	44, // 64: blitz.environment.v1.NetworkSystem.vpn_termination:type_name -> blitz.environment.v1.VpnTermination
+	45, // 65: blitz.environment.v1.NetworkSystem.wan_optimization:type_name -> blitz.environment.v1.WanOptimization
+	46, // 66: blitz.environment.v1.NetworkSystem.proxy:type_name -> blitz.environment.v1.Proxy
+	47, // 67: blitz.environment.v1.NetworkSystem.dpi:type_name -> blitz.environment.v1.Dpi
+	11, // 68: blitz.environment.v1.NetworkSystem.location:type_name -> blitz.environment.v1.PhysicalLocation
+	25, // 69: blitz.environment.v1.NetworkSystem.clock:type_name -> blitz.environment.v1.MachineClock
+	32, // 70: blitz.environment.v1.ObjectStore.os:type_name -> blitz.environment.v1.ApplianceOs
+	34, // 71: blitz.environment.v1.ObjectStore.capacity:type_name -> blitz.environment.v1.StorageCapacity
+	49, // 72: blitz.environment.v1.ObjectStore.nodes:type_name -> blitz.environment.v1.ObjectStoreNode
+	27, // 73: blitz.environment.v1.ObjectStore.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	11, // 74: blitz.environment.v1.ObjectStore.location:type_name -> blitz.environment.v1.PhysicalLocation
+	25, // 75: blitz.environment.v1.ObjectStore.clock:type_name -> blitz.environment.v1.MachineClock
+	11, // 76: blitz.environment.v1.ObjectStoreNode.location:type_name -> blitz.environment.v1.PhysicalLocation
+	32, // 77: blitz.environment.v1.BackupAppliance.os:type_name -> blitz.environment.v1.ApplianceOs
+	34, // 78: blitz.environment.v1.BackupAppliance.capacity:type_name -> blitz.environment.v1.StorageCapacity
+	27, // 79: blitz.environment.v1.BackupAppliance.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	11, // 80: blitz.environment.v1.BackupAppliance.location:type_name -> blitz.environment.v1.PhysicalLocation
+	25, // 81: blitz.environment.v1.BackupAppliance.clock:type_name -> blitz.environment.v1.MachineClock
+	32, // 82: blitz.environment.v1.HciNode.os:type_name -> blitz.environment.v1.ApplianceOs
+	26, // 83: blitz.environment.v1.HciNode.hypervisor:type_name -> blitz.environment.v1.OsInfo
+	37, // 84: blitz.environment.v1.HciNode.drives:type_name -> blitz.environment.v1.StorageDrive
+	27, // 85: blitz.environment.v1.HciNode.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	11, // 86: blitz.environment.v1.HciNode.location:type_name -> blitz.environment.v1.PhysicalLocation
+	25, // 87: blitz.environment.v1.HciNode.clock:type_name -> blitz.environment.v1.MachineClock
+	53, // 88: blitz.environment.v1.Mainframe.lpars:type_name -> blitz.environment.v1.Lpar
+	27, // 89: blitz.environment.v1.Mainframe.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	11, // 90: blitz.environment.v1.Mainframe.location:type_name -> blitz.environment.v1.PhysicalLocation
+	25, // 91: blitz.environment.v1.Mainframe.clock:type_name -> blitz.environment.v1.MachineClock
+	32, // 92: blitz.environment.v1.Lpar.os:type_name -> blitz.environment.v1.ApplianceOs
+	32, // 93: blitz.environment.v1.EdgeGateway.os:type_name -> blitz.environment.v1.ApplianceOs
+	27, // 94: blitz.environment.v1.EdgeGateway.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	11, // 95: blitz.environment.v1.EdgeGateway.location:type_name -> blitz.environment.v1.PhysicalLocation
+	25, // 96: blitz.environment.v1.EdgeGateway.clock:type_name -> blitz.environment.v1.MachineClock
+	97, // [97:97] is the sub-list for method output_type
+	97, // [97:97] is the sub-list for method input_type
+	97, // [97:97] is the sub-list for extension type_name
+	97, // [97:97] is the sub-list for extension extendee
+	0,  // [0:97] is the sub-list for field type_name
 }
 
 func init() { file_blitz_environment_v1_environment_proto_init() }
@@ -4934,7 +5904,7 @@ func file_blitz_environment_v1_environment_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_blitz_environment_v1_environment_proto_rawDesc), len(file_blitz_environment_v1_environment_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   45,
+			NumMessages:   55,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

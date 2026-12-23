@@ -42,11 +42,9 @@ func GenerateDomainIdentity(seed int64, domainName string, now time.Time) *Domai
 
 	netbios := NetBIOSDomainName(domainName)
 
-	// Generate domain SID
-	sid := fmt.Sprintf("S-1-5-21-%d-%d-%d",
-		r.Int31n(2000000000)+1000000000, // #nosec G404
-		r.Int31n(2000000000)+1000000000, // #nosec G404
-		r.Int31n(2000000000)+1000000000) // #nosec G404
+	// Generate domain SID. Its parts are unsigned, and an int32 is too small for them.
+	part := func() int64 { return int64(r.Int31n(2000000000)) + 1000000000 } // #nosec G404
+	sid := fmt.Sprintf("S-1-5-21-%d-%d-%d", part(), part(), part())
 
 	// Generate sites
 	sites := []string{"Default-First-Site-Name"}
@@ -83,7 +81,7 @@ func generateCertAuthority(r *rand.Rand, netbios, domainName string, now time.Ti
 	validFrom := now.AddDate(-5, 0, 0) // 5 years ago
 	validTo := now.AddDate(5, 0, 0)    // 5 years from now
 
-	crl := fmt.Sprintf("ldap:///CN=%s,CN=AIA,CN=Public Key Services,CN=Services,CN=Configuration,%s",
+	crl := fmt.Sprintf("ldap:///CN=%s,CN=CDP,CN=Public Key Services,CN=Services,CN=Configuration,%s",
 		caName, domainToDC(domainName))
 
 	return &CertAuthority{

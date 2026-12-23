@@ -28,6 +28,7 @@ const (
 	IdentityTime IdentityType = "time"
 
 	IdentityPhysicalLocations IdentityType = "physical_locations"
+	IdentitySecurity          IdentityType = "security"
 )
 
 // SeedConfig controls deterministic generation across all identity types.
@@ -62,6 +63,9 @@ type SeedConfig struct {
 	Time int64
 	// PhysicalLocations seeds where every machine sits. <0 = fall back to Shared.
 	PhysicalLocations int64
+	// Security seeds the accounts, credentials, certificates and access rights
+	// that belong to users, machines and software. <0 = fall back to Shared.
+	Security int64
 }
 
 // NewSeedConfig returns a SeedConfig with every field set to -1 so that an
@@ -83,6 +87,7 @@ func NewSeedConfig() *SeedConfig {
 		Time:           -1,
 
 		PhysicalLocations: -1,
+		Security:          -1,
 	}
 }
 
@@ -117,6 +122,8 @@ func (s *SeedConfig) ResolveSeed(identityType IdentityType) int64 {
 		override = s.Time
 	case IdentityPhysicalLocations:
 		override = s.PhysicalLocations
+	case IdentitySecurity:
+		override = s.Security
 	}
 	if override >= 0 {
 		return override
@@ -145,5 +152,6 @@ func (s *SeedConfig) Init(logger *zap.Logger) {
 		zap.Int64("machine_types", s.ResolveSeed(IdentityMachineTypes)),
 		zap.Int64("time", s.ResolveSeed(IdentityTime)),
 		zap.Int64("physical_locations", s.ResolveSeed(IdentityPhysicalLocations)),
+		zap.Int64("security", s.ResolveSeed(IdentitySecurity)),
 	)
 }

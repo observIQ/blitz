@@ -54,6 +54,175 @@ message Environment {
 
   // The NTP servers the machines' clocks follow.
   repeated TimeServer time_servers = 30;
+
+  // What the domain's directory holds besides users and groups. Not set when
+  // it is not known.
+  Directory directory = 35;
+  // Accounts that software runs as, or signs in to an object store with.
+  repeated ServiceAccount service_accounts = 36;
+  // Passwords and keys, without their values.
+  repeated Credential credentials = 37;
+  // Certificates of software on a machine. A System's own is in its cert.
+  repeated ServerCertificate certificates = 38;
+  // Administrative roles on the object stores.
+  repeated AccessRole access_roles = 39;
+  // Who can use which vault of the object stores.
+  repeated AccessPolicy access_policies = 40;
+}
+
+// Directory is what an Active Directory domain holds besides users and groups.
+message Directory {
+  // The organizational units that the distinguished names of users, groups and
+  // machines refer to.
+  repeated OrganizationalUnit organizational_units = 1;
+  // The domain controllers, in the order of the Environment's systems.
+  repeated DomainController domain_controllers = 2;
+  // One account for each System.
+  repeated ComputerAccount computer_accounts = 3;
+  // The hostname of the System that runs the domain's CA. Empty when none does.
+  string ca_host = 4;
+}
+
+// OrganizationalUnit is an organizational unit of the domain.
+message OrganizationalUnit {
+  // Name, such as "Servers".
+  string name = 1;
+  // Distinguished name.
+  string dn = 2;
+}
+
+// DomainController is what a System with the role "dc" is to the directory.
+message DomainController {
+  // The hostname of the System.
+  string hostname = 1;
+  // The Active Directory site it is in, one of the Domain's sites.
+  string site = 2;
+  // Whether it holds the global catalog.
+  bool global_catalog = 3;
+  // The operations master roles it holds: "schema_master",
+  // "domain_naming_master", "rid_master", "pdc_emulator" or
+  // "infrastructure_master".
+  repeated string fsmo_roles = 4;
+  // GUID of its directory service agent.
+  string dsa_guid = 5;
+}
+
+// ComputerAccount is a machine's account in the domain.
+message ComputerAccount {
+  // The hostname of the System.
+  string hostname = 1;
+  // Account name, such as "MARS-WEB01$".
+  string sam_account_name = 2;
+  // Security identifier.
+  string sid = 3;
+  // Distinguished name.
+  string dn = 4;
+  // The flags of the userAccountControl attribute.
+  int64 user_account_control = 5;
+  // RID of the primary group: 515 (Domain Computers) or 516 (Domain
+  // Controllers).
+  int64 primary_group_id = 6;
+  // Service principal names.
+  repeated string service_principal_names = 7;
+}
+
+// ServiceAccount is an account that software runs as, or signs in to an object
+// store with. Accounts every machine of an operating system has, such as root,
+// are not listed.
+message ServiceAccount {
+  // Name, such as "svc-iis-prod$". A virtual or local account exists once on
+  // each machine, so only name and hosts together identify it.
+  string name = 1;
+  // "domain_user", "group_managed", "virtual", "local" or "object_store".
+  string kind = 2;
+  // The hostname of each System that uses the account.
+  repeated string hosts = 3;
+  // The name of each Service that uses the account, on every one of the hosts.
+  repeated string services = 4;
+  // The name of each Application that uses the account, on every one of the
+  // hosts.
+  repeated string applications = 5;
+  // The username of the User responsible for the account. Empty for one that
+  // software creates.
+  string owner = 6;
+  // Security identifier. Empty for local and object store accounts.
+  string sid = 7;
+  // Distinguished name. Set for domain accounts only.
+  string dn = 8;
+  // The flags of the userAccountControl attribute. Set for domain accounts
+  // only.
+  int64 user_account_control = 9;
+  // Service principal names. Set for domain accounts only.
+  repeated string service_principal_names = 10;
+  // The hostname of the ObjectStore that an "object_store" account is on.
+  string object_store = 11;
+}
+
+// Credential describes a password or key. It never carries the value.
+message Credential {
+  // Identifier, unique in the environment. For an access key, the access key ID
+  // that requests carry.
+  string id = 1;
+  // What it is, and so what account refers to: "user_password" (the username of
+  // a User), "computer_password" (the sam_account_name of a ComputerAccount),
+  // "service_account_password" or "access_key" (the name of a ServiceAccount).
+  string kind = 2;
+  // The account it belongs to.
+  string account = 3;
+  // When the current value was set.
+  google.protobuf.Timestamp set_at = 4;
+  // When the value expires or is replaced automatically. Not set when nothing
+  // schedules that.
+  google.protobuf.Timestamp due_at = 5;
+}
+
+// ServerCertificate is a certificate that the domain's CA issued to software on
+// a machine.
+message ServerCertificate {
+  // The machine: its list's name in the singular, a slash, and its hostname,
+  // such as "object_store/ibm-obj-01". A storage system has no hostname, so its
+  // serial stands there. A machine whose name comes up before it in its list has
+  // "#2", "#3" and so on at the end.
+  string machine_id = 1;
+  // The name of the Service that uses it. Empty when it is not for one.
+  string service = 2;
+  // The name of the Application that uses it. Empty when it is not for one.
+  string application = 3;
+  // The certificate template, such as "Web Server".
+  string template = 4;
+  // The username of the User who renews it.
+  string owner = 5;
+  // The certificate.
+  Certificate cert = 6;
+}
+
+// AccessRole is an administrative role on an object store.
+message AccessRole {
+  // The hostname of the ObjectStore.
+  string object_store = 1;
+  // Role name, such as "Vault Provisioner".
+  string name = 2;
+  // The username of each User who has the role.
+  repeated string members = 3;
+}
+
+// AccessPolicy tells which accounts can use a vault, which is a bucket. The
+// others have no access.
+message AccessPolicy {
+  // The hostname of the ObjectStore.
+  string object_store = 1;
+  // Vault name, unique on its store.
+  string vault = 2;
+  // Who has access.
+  repeated AccessGrant grants = 3;
+}
+
+// AccessGrant gives an account access to a vault.
+message AccessGrant {
+  // The name of a ServiceAccount of the kind "object_store".
+  string account = 1;
+  // "read_write" or "read_only".
+  string permission = 2;
 }
 
 // PhysicalLocation is where a machine physically is, from the site down to the
@@ -230,7 +399,7 @@ message Group {
   string scope = 4;
   // "Security" or "Distribution".
   string type = 5;
-  // The sid of each User in the group.
+  // The sid of each User or ComputerAccount in the group.
   repeated string member_sids = 6;
   // What the group is for.
   string description = 7;

@@ -93,10 +93,8 @@ type machineBuilder struct {
 // drives. Each kind has its own RNG, so the count of one never changes another.
 func addMachineTypes(env *Environment, seed int64, opts *EnvironmentOpts) {
 	builder := func(kind MachineKind) *machineBuilder {
-		h := fnv.New64a()
-		_, _ = h.Write([]byte(kind))
 		return &machineBuilder{
-			r:      rand.New(rand.NewSource(seed ^ int64(h.Sum64()))), // #nosec G404,G115 -- any 64 bits make a seed
+			r:      seededRNG(seed, string(kind)),
 			mgmt:   managementNetwork(env.Networks),
 			domain: env.Domain.Name,
 			names:  map[string]int{},
@@ -142,6 +140,13 @@ func (b *machineBuilder) managementInterface(name string) *NetworkInterface {
 	iface := &NetworkInterface{Name: name, MACAddress: RandomMAC(b.r)}
 	bindManagementInterface(b.r, iface, b.mgmt)
 	return iface
+}
+
+// seededRNG returns an RNG of its own for each id under one seed.
+func seededRNG(seed int64, id string) *rand.Rand {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(id))
+	return rand.New(rand.NewSource(seed ^ int64(h.Sum64()))) // #nosec G404,G115 -- any 64 bits make a seed
 }
 
 // oneOf returns a random element of items.

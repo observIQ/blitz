@@ -47,6 +47,13 @@ func (d *decoder) environment(pb *environmentv1.Environment) *datagen.Environmen
 
 		Sites:       pointers(c, "sites", pb.GetSites(), d.site),
 		TimeServers: pointers(c, "time_servers", pb.GetTimeServers(), d.timeServer),
+
+		Directory:       optional(pb.GetDirectory(), d.directory),
+		ServiceAccounts: pointers(c, "service_accounts", pb.GetServiceAccounts(), d.serviceAccount),
+		Credentials:     pointers(c, "credentials", pb.GetCredentials(), d.credential),
+		Certificates:    pointers(c, "certificates", pb.GetCertificates(), d.serverCertificate),
+		AccessRoles:     pointers(c, "access_roles", pb.GetAccessRoles(), decodeAccessRole),
+		AccessPolicies:  pointers(c, "access_policies", pb.GetAccessPolicies(), d.accessPolicy),
 	}
 }
 
@@ -515,4 +522,93 @@ func (d *decoder) row(pb *environmentv1.Row) *datagen.Row {
 
 func (d *decoder) rack(pb *environmentv1.Rack) *datagen.Rack {
 	return &datagen.Rack{Name: pb.GetName(), Units: d.int("racks.units", pb.GetUnits()), PowerFeeds: texts(pb.GetPowerFeeds())}
+}
+
+func (d *decoder) directory(pb *environmentv1.Directory) *datagen.Directory {
+	c := &d.converter
+	return &datagen.Directory{
+		OrganizationalUnits: pointers(c, "organizational_units", pb.GetOrganizationalUnits(), decodeOrganizationalUnit),
+		DomainControllers:   pointers(c, "domain_controllers", pb.GetDomainControllers(), decodeDomainController),
+		ComputerAccounts:    pointers(c, "computer_accounts", pb.GetComputerAccounts(), d.computerAccount),
+		CAHost:              pb.GetCaHost(),
+	}
+}
+
+func decodeOrganizationalUnit(pb *environmentv1.OrganizationalUnit) *datagen.OrganizationalUnit {
+	return &datagen.OrganizationalUnit{Name: pb.GetName(), DN: pb.GetDn()}
+}
+
+func decodeDomainController(pb *environmentv1.DomainController) *datagen.DomainController {
+	return &datagen.DomainController{
+		Hostname:      pb.GetHostname(),
+		Site:          pb.GetSite(),
+		GlobalCatalog: pb.GetGlobalCatalog(),
+		FSMORoles:     values(pb.GetFsmoRoles(), func(r *string) datagen.FSMORole { return datagen.FSMORole(*r) }),
+		DSAGUID:       pb.GetDsaGuid(),
+	}
+}
+
+func (d *decoder) computerAccount(pb *environmentv1.ComputerAccount) *datagen.ComputerAccount {
+	return &datagen.ComputerAccount{
+		Hostname:              pb.GetHostname(),
+		SAMAccountName:        pb.GetSamAccountName(),
+		SID:                   pb.GetSid(),
+		DN:                    pb.GetDn(),
+		UserAccountControl:    d.int("computer_accounts.user_account_control", pb.GetUserAccountControl()),
+		PrimaryGroupID:        d.int("computer_accounts.primary_group_id", pb.GetPrimaryGroupId()),
+		ServicePrincipalNames: texts(pb.GetServicePrincipalNames()),
+	}
+}
+
+func (d *decoder) serviceAccount(pb *environmentv1.ServiceAccount) *datagen.ServiceAccount {
+	return &datagen.ServiceAccount{
+		Name:                  pb.GetName(),
+		Kind:                  datagen.ServiceAccountKind(pb.GetKind()),
+		Hosts:                 texts(pb.GetHosts()),
+		Services:              texts(pb.GetServices()),
+		Applications:          texts(pb.GetApplications()),
+		Owner:                 pb.GetOwner(),
+		SID:                   pb.GetSid(),
+		DN:                    pb.GetDn(),
+		UserAccountControl:    d.int("service_accounts.user_account_control", pb.GetUserAccountControl()),
+		ServicePrincipalNames: texts(pb.GetServicePrincipalNames()),
+		ObjectStore:           pb.GetObjectStore(),
+	}
+}
+
+func (d *decoder) credential(pb *environmentv1.Credential) *datagen.Credential {
+	return &datagen.Credential{
+		ID:      pb.GetId(),
+		Kind:    datagen.CredentialKind(pb.GetKind()),
+		Account: pb.GetAccount(),
+		SetAt:   d.time("credentials.set_at", pb.GetSetAt()),
+		DueAt:   d.time("credentials.due_at", pb.GetDueAt()),
+	}
+}
+
+func (d *decoder) serverCertificate(pb *environmentv1.ServerCertificate) *datagen.ServerCertificate {
+	return &datagen.ServerCertificate{
+		MachineID:   pb.GetMachineId(),
+		Service:     pb.GetService(),
+		Application: pb.GetApplication(),
+		Template:    pb.GetTemplate(),
+		Owner:       pb.GetOwner(),
+		Cert:        *d.certificate(pb.GetCert()),
+	}
+}
+
+func decodeAccessRole(pb *environmentv1.AccessRole) *datagen.AccessRole {
+	return &datagen.AccessRole{ObjectStore: pb.GetObjectStore(), Name: pb.GetName(), Members: texts(pb.GetMembers())}
+}
+
+func (d *decoder) accessPolicy(pb *environmentv1.AccessPolicy) *datagen.AccessPolicy {
+	return &datagen.AccessPolicy{
+		ObjectStore: pb.GetObjectStore(),
+		Vault:       pb.GetVault(),
+		Grants:      pointers(&d.converter, "grants", pb.GetGrants(), decodeAccessGrant),
+	}
+}
+
+func decodeAccessGrant(pb *environmentv1.AccessGrant) datagen.AccessGrant {
+	return datagen.AccessGrant{Account: pb.GetAccount(), Permission: datagen.AccessPermission(pb.GetPermission())}
 }

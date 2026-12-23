@@ -30,9 +30,14 @@ type GroupIdentity struct {
 	DN          string // "CN=Domain Admins,CN=Users,DC=contoso,DC=com"
 	Scope       GroupScope
 	Type        GroupType
-	MemberSIDs  []string // references to UserIdentity.SID
+	MemberSIDs  []string // references to UserIdentity.SID or ComputerAccount.SID
 	Description string
 }
+
+const (
+	builtinDomainSID = "S-1-5-32" // the same in every domain
+	firstDeptRID     = 2000
+)
 
 // builtinGroup defines a built-in AD group template.
 type builtinGroup struct {
@@ -41,18 +46,44 @@ type builtinGroup struct {
 	scope       GroupScope
 	groupType   GroupType
 	description string
+	// builtinDomain is set for a group of builtinDomainSID.
+	builtinDomain bool
+}
+
+// in returns the group as it is in domain, without members.
+func (bg builtinGroup) in(domain *DomainIdentity) *GroupIdentity {
+	sid, container := domain.DomainSID, "Users"
+	if bg.builtinDomain {
+		sid, container = builtinDomainSID, "Builtin"
+	}
+	return &GroupIdentity{
+		Name:        bg.name,
+		SID:         fmt.Sprintf("%s-%d", sid, bg.rid),
+		DN:          fmt.Sprintf("CN=%s,CN=%s,%s", bg.name, container, domainToDC(domain.Name)),
+		Scope:       bg.scope,
+		Type:        bg.groupType,
+		Description: bg.description,
+	}
 }
 
 var builtinGroups = []builtinGroup{
-	{"Domain Admins", 512, GroupScopeGlobal, GroupTypeSecurity, "Designated administrators of the domain"},
-	{"Domain Users", 513, GroupScopeGlobal, GroupTypeSecurity, "All domain users"},
-	{"Enterprise Admins", 519, GroupScopeUniversal, GroupTypeSecurity, "Enterprise administrators"},
-	{"Schema Admins", 518, GroupScopeUniversal, GroupTypeSecurity, "Schema administrators"},
-	{"DNS Admins", 1101, GroupScopeLocal, GroupTypeSecurity, "DNS administrators"},
-	{"Group Policy Creator Owners", 520, GroupScopeGlobal, GroupTypeSecurity, "Group policy creators"},
-	{"Server Operators", 549, GroupScopeLocal, GroupTypeSecurity, "Server operators"},
-	{"Backup Operators", 551, GroupScopeLocal, GroupTypeSecurity, "Backup operators"},
-	{"Remote Desktop Users", 555, GroupScopeLocal, GroupTypeSecurity, "Remote desktop users"},
+	{"Domain Admins", 512, GroupScopeGlobal, GroupTypeSecurity, "Designated administrators of the domain", false},
+	{"Domain Users", 513, GroupScopeGlobal, GroupTypeSecurity, "All domain users", false},
+	{"Enterprise Admins", 519, GroupScopeUniversal, GroupTypeSecurity, "Enterprise administrators", false},
+	{"Schema Admins", 518, GroupScopeUniversal, GroupTypeSecurity, "Schema administrators", false},
+	{"DnsAdmins", 1101, GroupScopeLocal, GroupTypeSecurity, "DNS administrators", false},
+	{"Group Policy Creator Owners", 520, GroupScopeGlobal, GroupTypeSecurity, "Group policy creators", false},
+	{"Server Operators", 549, GroupScopeLocal, GroupTypeSecurity, "Server operators", true},
+	{"Backup Operators", 551, GroupScopeLocal, GroupTypeSecurity, "Backup operators", true},
+	{"Remote Desktop Users", 555, GroupScopeLocal, GroupTypeSecurity, "Remote desktop users", true},
+}
+
+// computerGroups are the built-in groups that computers are in. directory adds them,
+// since it gives the computers their accounts.
+var computerGroups = []builtinGroup{
+	{"Domain Computers", ridDomainComputers, GroupScopeGlobal, GroupTypeSecurity, "All workstations and servers joined to the domain", false},
+	{"Domain Controllers", ridDomainControllers, GroupScopeGlobal, GroupTypeSecurity, "All domain controllers in the domain", false},
+	{"Cert Publishers", ridCertPublishers, GroupScopeLocal, GroupTypeSecurity, "Publishers of certificates to the directory", false},
 }
 
 // deptGroupCatalog is the static list of department-based groups appended
@@ -102,7 +133,8 @@ func defaultDomainAdminsCount(userCount int) int {
 // etc.) are always included regardless of targetTotal — an AD environment
 // without these foundational groups would be incoherent. Department groups
 // are appended from the catalog until the total reaches targetTotal or the
-// catalog is exhausted; the maximum total is MaxGroupCount.
+// catalog is exhausted; the maximum total is MaxGroupCount. GenerateEnvironment
+// adds the groups of computers later, on top of targetTotal.
 //
 // adminCount controls how many users are placed in Domain Admins:
 //   - adminCount > 0: that many users (capped at len(users)).
@@ -123,19 +155,11 @@ func GenerateGroups(seed int64, targetTotal int, adminCount int, domain *DomainI
 
 	// Add built-in groups (always included)
 	for _, bg := range builtinGroups {
-		g := &GroupIdentity{
-			Name:        bg.name,
-			SID:         fmt.Sprintf("%s-%d", domain.DomainSID, bg.rid),
-			DN:          fmt.Sprintf("CN=%s,CN=Users,%s", bg.name, dcSuffix),
-			Scope:       bg.scope,
-			Type:        bg.groupType,
-			Description: bg.description,
-		}
-		groups = append(groups, g)
+		groups = append(groups, bg.in(domain))
 	}
 
 	// Add department-based groups until we reach targetTotal
-	rid := 2000
+	rid := firstDeptRID
 	for _, name := range deptGroupCatalog {
 		if len(groups) >= targetTotal {
 			break
@@ -156,6 +180,19 @@ func GenerateGroups(seed int64, targetTotal int, adminCount int, domain *DomainI
 	assignUsersToGroups(r, groups, users, adminCount)
 
 	return groups, nil
+}
+
+// groupRIDs are those of the groups that GenerateGroups can make. The ones below 1000
+// are there too, although no user is given one.
+func groupRIDs() map[int]bool {
+	taken := map[int]bool{}
+	for _, bg := range builtinGroups {
+		taken[bg.rid] = true
+	}
+	for i := range deptGroupCatalog {
+		taken[firstDeptRID+i] = true
+	}
+	return taken
 }
 
 // assignUsersToGroups distributes users across groups: every user joins

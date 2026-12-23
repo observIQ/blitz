@@ -36,6 +36,12 @@ func TestTitlePool(t *testing.T) {
 	}
 }
 
+// GenerateUserIdentity leaves out the RID, which most tests do not need.
+func GenerateUserIdentity(r *rand.Rand, domain *DomainIdentity) (*UserIdentity, error) {
+	u, _, err := generateUserIdentity(r, domain)
+	return u, err
+}
+
 func TestGenerateUserIdentity(t *testing.T) {
 	r := rand.New(rand.NewSource(42))
 	domain := GenerateDomainIdentity(42, "contoso.com", time.Now())

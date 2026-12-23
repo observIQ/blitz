@@ -2,8 +2,6 @@ package datagen
 
 import (
 	"fmt"
-	"hash/fnv"
-	"math/rand"
 	"time"
 )
 
@@ -306,10 +304,8 @@ func assignClocks(env *Environment, seed int64) {
 	draw := func(id string, kind clockKind, upstreams []upstreamClock) *MachineClock {
 		// Each machine has its own RNG, so a machine more or less in the fleet
 		// does not change the clocks of the others.
-		h := fnv.New64a()
-		_, _ = h.Write([]byte(id))
-		r := rand.New(rand.NewSource(seed ^ int64(h.Sum64()))) // #nosec G404,G115 -- any 64 bits make a seed
-		up := upstreams[r.Intn(len(upstreams))]                // #nosec G404
+		r := seededRNG(seed, id)
+		up := upstreams[r.Intn(len(upstreams))] // #nosec G404
 		return &MachineClock{
 			Upstream:     up.name,
 			Stratum:      up.stratum + 1,

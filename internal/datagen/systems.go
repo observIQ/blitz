@@ -256,12 +256,7 @@ func generateSystemIdentity(r *rand.Rand, os OSType, role SystemRole, domain *Do
 
 	hostname := GenerateHostname(r, style, names)
 	if used != nil {
-		// Bumping the number draws nothing from r, so a fleet without a
-		// collision is unchanged.
-		for used[hostname] {
-			hostname = nextHostnameNumber(hostname)
-		}
-		used[hostname] = true
+		hostname = unusedHostname(hostname, used)
 	}
 	fqdn := fqdnFor(hostname, domain.Name)
 
@@ -365,6 +360,16 @@ func generateCertInfo(r *rand.Rand, fqdn, hostname string, ca *CertAuthority, no
 		ValidTo:      now.AddDate(1, 0, 0),
 		SANs:         []string{fqdn, hostname},
 	}
+}
+
+// unusedHostname returns hostname, or the next number of it that is free, and adds it
+// to used. It draws nothing, so a fleet without a collision is unchanged.
+func unusedHostname(hostname string, used map[string]bool) string {
+	for used[hostname] {
+		hostname = nextHostnameNumber(hostname)
+	}
+	used[hostname] = true
+	return hostname
 }
 
 // nextHostnameNumber increments a hostname's trailing number, keeping at
