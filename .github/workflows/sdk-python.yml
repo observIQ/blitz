@@ -14,6 +14,7 @@ on:
       - 'sdk/go/**' # The examples of all SDKs have to do the same.
       - 'sdk/lua/**'
       - 'docs/plugin-interface.md' # Has values that a test reads.
+      - 'docs/PLUGIN_AUTHORING.md' # Has commands that a test runs.
       - '.github/workflows/sdk-python.yml'
   pull_request:
     paths:
@@ -24,6 +25,7 @@ on:
       - 'sdk/go/**' # The examples of all SDKs have to do the same.
       - 'sdk/lua/**'
       - 'docs/plugin-interface.md' # Has values that a test reads.
+      - 'docs/PLUGIN_AUTHORING.md' # Has commands that a test runs.
       - '.github/workflows/sdk-python.yml'
   merge_group:
 

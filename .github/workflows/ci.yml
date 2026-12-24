@@ -73,6 +73,7 @@ jobs:
               # Tests compare the code with these.
               - 'docs/os-releases.md'
               - 'docs/plugin-interface.md'
+              - 'docs/PLUGIN_AUTHORING.md' # Has commands and code that a test runs.
             scripts:
               - 'scripts/**'
               - 'package/scripts/**'
