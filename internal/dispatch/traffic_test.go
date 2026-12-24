@@ -89,7 +89,7 @@ func trafficEnvironment(t *testing.T, gens []config.Generator) *datagen.Environm
 		SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Traffic: config.EnvironmentTraffic{Enabled: true},
 	}, gens)
 	require.NoError(t, err)
-	return env
+	return overTheWire(t, env) // which has no bindings yet
 }
 
 // start runs a generator until the test ends.

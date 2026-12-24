@@ -386,6 +386,7 @@ func TestInstanceDescribesOnlyItsMachines(t *testing.T) {
 	for _, instance := range opts.Partitions {
 		env := clockEnvironment(t, sharedSeed(4), opts)
 		require.NoError(t, env.SpeakFor(instance))
+		require.Equal(t, instance, env.Instance())
 		mine := func(kind MachineKind, name string) {
 			t.Helper()
 			require.Equal(t, instance, p.Owner(string(kind)+"/"+name), name)

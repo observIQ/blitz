@@ -26,6 +26,7 @@ var excluded = map[string]string{
 	"Environment.graph":        "a cache of what the rest tells, built again by the reader",
 	"Environment.bindings":     "the generators the sending process runs, recorded by the reader for its own config",
 	"Environment.own":          "the machines the sending process speaks for, set by the reader from its own name",
+	"Environment.instance":     "the name that own belongs to, set together with it",
 }
 
 // references lists the fields that point at a user of the same environment,

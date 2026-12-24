@@ -133,7 +133,7 @@ func TestVersionsBeforeTheFirstEvent(t *testing.T) {
 
 func TestNothingChangesWithoutEvents(t *testing.T) {
 	core, logs := observer.New(zapcore.InfoLevel)
-	conds, err := ConditionsOf(zap.New(core), changed())
+	conds, err := ConditionsOf(zap.New(core), clockwork.NewRealClock(), changed())
 	require.NoError(t, err)
 	require.Nil(t, conds)
 	require.Zero(t, logs.Len())
@@ -141,7 +141,7 @@ func TestNothingChangesWithoutEvents(t *testing.T) {
 
 func TestTheTimelineIsLogged(t *testing.T) {
 	core, logs := observer.New(zapcore.InfoLevel)
-	_, err := ConditionsOf(zap.New(core), changed(&datagen.ChangeEvent{
+	_, err := ConditionsOf(zap.New(core), clockwork.NewRealClock(), changed(&datagen.ChangeEvent{
 		Time: changeTime, Kind: datagen.ChangeIncident, Target: datagen.Endpoint{MachineID: "system/a", Software: "nginx"}, Subject: "crash",
 		From: "1", To: "2", Outage: time.Minute, Lasts: time.Hour, Rate: 2, ErrorShare: 0.5, Latency: 3,
 	}))

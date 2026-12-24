@@ -8,8 +8,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 	"weak"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/nats-io/nats.go"
 	"github.com/observiq/blitz/coordination"
 	"github.com/observiq/blitz/internal/datagen"
@@ -100,6 +102,27 @@ func TestALoadThatCannotPrepareChangesNothing(t *testing.T) {
 	require.NoError(t, NewLoad(n).TakeOver())
 	require.False(t, current(first))
 	<-first.Done()
+}
+
+func TestLoadsFollowEachOtherWithoutAGap(t *testing.T) {
+	n := startNode(t, startServer(t), "a")
+	clock := clockwork.NewFakeClock()
+	load := func() *Load {
+		l := NewLoad(n)
+		l.Clock = clock
+		return l
+	}
+	first, second := load(), load()
+	began := make(chan time.Time, 1)
+	first.Go(func() { began <- first.Began() })
+	start := clock.Now()
+	require.NoError(t, first.TakeOver())
+	require.Equal(t, start, <-began)
+	clock.Advance(time.Minute)
+	require.NoError(t, second.TakeOver())
+	<-first.Done()
+	require.Equal(t, start.Add(time.Minute), first.Ended())
+	require.Equal(t, first.Ended(), second.Began())
 }
 
 func TestWithoutANodeThereIsNoLoad(t *testing.T) {

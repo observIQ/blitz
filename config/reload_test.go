@@ -38,8 +38,12 @@ func TestALaterLoadTakesOver(t *testing.T) {
 		return fmt.Appendf(nil, `
 generator: {type: %s}
 output: {type: nop}
-environment: {traffic: {enabled: true}}
-coordination: {servers: [%q], instance: %s, environmentProvider: a}
+environment:
+  seed_config: {shared: 3}
+  traffic: {enabled: true}
+  change_events: {duration: 1h}
+  failures: {enabled: true, count: 20}
+coordination: {servers: [%q], instance: %s, environmentProvider: a, partitions: [a, b]}
 `, generator, url, instance)
 	}
 	opts := config.EmbedOpts{LogConsumer: &mockConsumer{}, Logger: zap.New(core)}
@@ -50,7 +54,7 @@ coordination: {servers: [%q], instance: %s, environmentProvider: a}
 
 	working := func(want int) {
 		t.Helper()
-		for _, function := range []string{"envshare.reportOthers", "dispatch.(*Conditions).ShareRates"} {
+		for _, function := range []string{"envshare.reportOthers", "dispatch.(*Conditions).ShareRates", "dispatch.traceTimeline"} {
 			require.Eventually(t, func() bool { return goroutines(t, function) == want }, 10*time.Second, 5*time.Millisecond, function)
 		}
 	}
