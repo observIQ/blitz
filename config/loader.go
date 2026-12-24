@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/coordination"
 	"github.com/observiq/blitz/embed"
 	internalconfig "github.com/observiq/blitz/internal/config"
@@ -239,7 +240,7 @@ func LoadModules(yamlBytes []byte, opts EmbedOpts) ([]embed.ProducerModule, erro
 	}
 	dispatch.SetLaunched(env, opts.Coordination != nil, launched)
 
-	conds, err := dispatch.ConditionsOf(logger, env)
+	conds, err := dispatch.ConditionsOf(logger, clockwork.NewRealClock(), env)
 	if err != nil { // safety net: building the environment checks the same
 		return nil, fmt.Errorf("follow the machines: %w", err)
 	}

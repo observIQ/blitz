@@ -2,8 +2,11 @@ package datagen
 
 import (
 	"cmp"
+	"iter"
+	"maps"
 	"math/rand"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -108,27 +111,57 @@ func (b boundGenerators) reachedBy(failures []*Failure, consequences []Consequen
 	return direct, inTurn
 }
 
-// reachGenerators makes one failure show in the records of a generator, if none
-// does because something else failed. It takes the place of a drawn one, from
-// first on in p.planned, and the others stay. A failure that shows only because
-// it hits what a generator describes is the second choice.
-func (p *failurePlanner) reachGenerators(r *rand.Rand, first int) {
-	bound := bindingsByMachine(p.env)
-	if len(bound) == 0 {
+// reachGenerators makes one failure show in the records of the generators in bound, if
+// none does because something else failed. A failure that shows only because it hits
+// what a generator describes is the second choice, or as good with either.
+func (p *failurePlanner) reachGenerators(r *rand.Rand, first int, bound boundGenerators, either bool) {
+	if len(bound) > 0 {
+		p.meet(r, first, goal{upstream: p.upstreamOf(maps.Keys(bound)), met: bound.reachedBy, either: either})
+	}
+}
+
+// goal is something that at least one of the failures has to do.
+type goal struct {
+	// upstream are the IDs of the machines whose failure could do it.
+	upstream map[string]bool
+	// met returns the IDs of the failures that do it, the second-best ones apart.
+	met func([]*Failure, []Consequence) (secondBest, best map[string]bool)
+	// either means that the second-best ones are as good. Then what counts instead is
+	// that the new failure is of the same class as the one that it replaces.
+	either bool
+}
+
+// metBy returns the IDs of all the failures that do it.
+func (g goal) metBy(failures []*Failure, consequences []Consequence) map[string]bool {
+	out, best := g.met(failures, consequences)
+	maps.Copy(out, best)
+	return out
+}
+
+// meet replaces one drawn failure, from first on in p.planned, by one that meets
+// the goal, unless one does already. The others stay, and so does what meets the goals
+// before this one, unless the new failure meets them too. When there is none, the plan
+// stays as it is.
+func (p *failurePlanner) meet(r *rand.Rand, first int, g goal) {
+	number(p.planned) // an earlier goal may have taken one out
+	consequences := cascade(p.graph, p.planned)
+	direct, inTurn := g.met(p.planned, consequences)
+	if len(inTurn) > 0 || g.either && len(direct) > 0 {
+		p.goals = append(p.goals, g)
 		return
 	}
-	direct, inTurn := bound.reachedBy(p.planned, cascade(p.graph, p.planned))
-	if len(inTurn) > 0 {
-		return
+	var before []map[string]bool // what meets each of p.goals
+	for _, other := range p.goals {
+		before = append(before, other.metBy(p.planned, consequences))
 	}
 
 	type choice struct {
 		failureCandidate
 		class int
 		order float64
+		meets []bool // each of p.goals, by itself
 	}
-	var choices, asTarget []choice
-	upstream := p.upstreamOf(bound)
+	var choices, later []choice
 	for class, candidates := range p.classes {
 		total := 0.0
 		for _, c := range candidates {
@@ -137,15 +170,15 @@ func (p *failurePlanner) reachGenerators(r *rand.Rand, first int) {
 		for _, c := range candidates {
 			// The smallest of exponential times is a pick by weight.
 			order := r.ExpFloat64() * total / c.rate // #nosec G404
-			if slices.ContainsFunc(c.Targets, func(e Endpoint) bool { return upstream[e.MachineID] }) {
-				choices = append(choices, choice{c, class, order})
+			if slices.ContainsFunc(c.Targets, func(e Endpoint) bool { return g.upstream[e.MachineID] }) {
+				choices = append(choices, choice{c, class, order, nil})
 			}
 		}
 	}
 	slices.SortStableFunc(choices, func(a, b choice) int { return cmp.Compare(a.order, b.order) })
 
 	drawn := slices.Clone(p.planned[first:])
-	use := func(c choice) bool {
+	use := func(c choice, sameClass bool) bool {
 		// One that shows already goes last, and one of the same class first, so that
 		// there is still one of each.
 		rank := func(f *Failure) int {
@@ -159,35 +192,62 @@ func (p *failurePlanner) reachGenerators(r *rand.Rand, first int) {
 			return n
 		}
 		slices.SortStableFunc(drawn, func(a, b *Failure) int { return cmp.Compare(rank(a), rank(b)) })
-		return p.replaceOneOf(r, drawn, c.failureCandidate)
+		places := slices.DeleteFunc(slices.Clone(drawn), func(f *Failure) bool {
+			if sameClass && p.classOf[f] != c.class {
+				return true
+			}
+			for i, by := range before {
+				if len(by) == 1 && by[f.ID] && !c.meets[i] {
+					return true // nothing else meets that goal
+				}
+			}
+			return false
+		})
+		if !p.replaceOneOf(r, places, len(p.planned)-first < p.opts.Count, c.failureCandidate, g) {
+			return false
+		}
+		p.classOf[p.planned[len(p.planned)-1]] = c.class
+		maps.DeleteFunc(p.classOf, func(f *Failure, _ int) bool { return !slices.Contains(p.planned, f) })
+		p.goals = append(p.goals, g)
+		return true
 	}
 	for _, c := range choices {
 		f := c.Failure
 		f.ID, f.Time, f.Lasts = "new", p.now, time.Second
-		d, t := bound.reachedBy([]*Failure{&f}, cascade(p.graph, []*Failure{&f}))
-		if t[f.ID] && use(c) {
+		alone := []*Failure{&f}
+		consequences := cascade(p.graph, alone)
+		d, t := g.met(alone, consequences)
+		if !d[f.ID] && !t[f.ID] {
+			continue
+		}
+		for _, other := range p.goals {
+			c.meets = append(c.meets, len(other.metBy(alone, consequences)) > 0)
+		}
+		if (t[f.ID] || g.either) && use(c, g.either) {
 			return
 		}
-		if d[f.ID] {
-			asTarget = append(asTarget, c)
+		if d[f.ID] || g.either {
+			later = append(later, c)
 		}
 	}
 	if len(direct) > 0 {
+		p.goals = append(p.goals, g)
 		return
 	}
-	for _, c := range asTarget {
-		if use(c) {
+	for _, c := range later {
+		if use(c, false) {
 			return
 		}
 	}
 }
 
 // replaceOneOf plans c in place of the first of drawn that makes room for it, or
-// on top of them when there are fewer than asked for.
-func (p *failurePlanner) replaceOneOf(r *rand.Rand, drawn []*Failure, c failureCandidate) bool {
+// on top of them when there is room for more. After other goals, it checks that all of
+// them and g are met then: what fails together can do something else than each alone.
+func (p *failurePlanner) replaceOneOf(r *rand.Rand, drawn []*Failure, room bool, c failureCandidate, g goal) bool {
 	all := p.planned
 	places := drawn
-	if len(drawn) < p.opts.Count {
+	if room {
 		places = append([]*Failure{nil}, drawn...)
 	}
 	for _, old := range places {
@@ -204,17 +264,34 @@ func (p *failurePlanner) replaceOneOf(r *rand.Rand, drawn []*Failure, c failureC
 				f.Lasts = p.length(0)
 			}
 			if p.add(f, at) {
-				return true
+				if len(p.goals) == 0 || p.meetsAll(g) {
+					return true
+				}
+				break
 			}
 		}
 	}
 	p.planned = all
+	number(all)
 	return false
 }
 
-// upstreamOf returns the IDs of the machines with generators, and of all that
-// they depend on.
-func (p *failurePlanner) upstreamOf(bound boundGenerators) map[string]bool {
+// meetsAll reports whether the plan meets g and every goal before it.
+func (p *failurePlanner) meetsAll(g goal) bool {
+	number(p.planned)
+	consequences := cascade(p.graph, p.planned)
+	return !slices.ContainsFunc(append(slices.Clone(p.goals), g), func(g goal) bool { return len(g.metBy(p.planned, consequences)) == 0 })
+}
+
+// number gives the failures IDs of their own while the plan is made.
+func number(failures []*Failure) {
+	for i, f := range failures {
+		f.ID = strconv.Itoa(i)
+	}
+}
+
+// upstreamOf returns the IDs of the given machines, and of all that they depend on.
+func (p *failurePlanner) upstreamOf(ids iter.Seq[string]) map[string]bool {
 	out := map[string]bool{}
 	var queue []string
 	visit := func(id string) {
@@ -223,7 +300,7 @@ func (p *failurePlanner) upstreamOf(bound boundGenerators) map[string]bool {
 			queue = append(queue, id)
 		}
 	}
-	for id := range bound {
+	for id := range ids {
 		visit(id)
 	}
 	for len(queue) > 0 {

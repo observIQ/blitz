@@ -50,13 +50,18 @@ var EffectsOf = func(env *datagen.Environment) []condition.Effect {
 }
 
 // ConditionsOf returns the conditions that EffectsOf causes in env, and logs its
-// change events and failures. The CLI and embedded use both get theirs here.
-func ConditionsOf(logger *zap.Logger, env *datagen.Environment) (*Conditions, error) {
+// change events and failures, and those of other instances that reach this one. The
+// CLI and embedded use both get theirs here. The clock has to be the one that
+// everything else in the run follows.
+func ConditionsOf(logger *zap.Logger, clock clockwork.Clock, env *datagen.Environment) (*Conditions, error) {
 	logChanges(logger, env)
 	if err := logFailures(logger, env); err != nil {
 		return nil, err
 	}
-	return NewConditions(logger, clockwork.NewRealClock(), env, EffectsOf(env))
+	if err := logReach(logger, env); err != nil {
+		return nil, err // safety net: building the environment checks the same
+	}
+	return NewConditions(logger, clock, env, EffectsOf(env))
 }
 
 // host is the hook for the host that a generator describes. A generator that

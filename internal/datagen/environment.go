@@ -102,8 +102,9 @@ type Environment struct {
 	machinePicks picks[Machine]
 	// bindings lists the generators bound to each machine, by Machine.Identity.
 	bindings map[any][]GeneratorBinding
-	// own is set by SpeakFor.
-	own map[any]bool
+	// own and instance are set by SpeakFor.
+	own      map[any]bool
+	instance string
 }
 
 // AllStorageSystems returns the environment's storage-array identities.
@@ -255,6 +256,12 @@ type EnvironmentOpts struct {
 	// Environment.Bind). It runs once everything but Failures and Traffic is there,
 	// so that a failure can reach what a generator describes. An error from it fails
 	// GenerateEnvironment.
+	//
+	// With Partitions it runs only if there are failures, and then once for each
+	// instance, which the environment speaks for meanwhile, so that a failure can reach
+	// what each of them describes. Nothing stays bound, and an error means only that
+	// this instance has no such failure: it finds out itself when it binds its
+	// generators.
 	Bind   func(*Environment) error
 	Logger *zap.Logger // logger for datagen diagnostics; nil disables logging (no global-logger fallback).
 }
@@ -427,12 +434,19 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	assignRelationships(env, seeds.ResolveSeed(IdentityRelationships))
 	assignChangeEvents(env, seeds.ResolveSeed(IdentityChangeEvents), opts.Now, opts.Changes)
 	assignHardware(env, seeds.ResolveSeed(IdentityHardware))
-	if opts.Bind != nil {
+	var byInstance []boundGenerators
+	switch {
+	case opts.Bind == nil:
+	case len(opts.Partitions) == 0:
 		if err := opts.Bind(env); err != nil {
 			return nil, err
 		}
+	case opts.Failures.enabled():
+		if byInstance, err = env.bindEach(opts.Bind); err != nil {
+			return nil, err // safety net: addPartitions has just made them
+		}
 	}
-	if err := assignFailures(env, seeds.ResolveSeed(IdentityFailures), opts.Now, opts.Failures, opts.Logger); err != nil {
+	if err := assignFailures(env, seeds.ResolveSeed(IdentityFailures), opts.Now, opts.Failures, opts.Logger, byInstance...); err != nil {
 		return nil, err
 	}
 	if opts.Traffic {

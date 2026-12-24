@@ -290,7 +290,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		out.SetLaunched(env.Booted())
 	}
 
-	conds, err := dispatch.ConditionsOf(logger, env)
+	conds, err := dispatch.ConditionsOf(logger, clockwork.NewRealClock(), env)
 	if err != nil { // safety net: building the environment checks the same
 		logger.Error("Failed to follow the simulated machines", zap.Error(err))
 		return err

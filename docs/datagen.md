@@ -780,8 +780,11 @@ for _, c := range consequences {
 - `EnvironmentOpts.Bind` binds the generators just before the failures are planned, so
   that one of those shows in what a generator describes (`failure_reach.go`). Without
   it the plan depends on the seed alone. `FailuresOnGenerators` returns the ones that
-  show. It needs `GeneratorBinding.Program`, `ShowsComponents` and `ShowsErrors`, so a new generator whose
-  records can report errors goes into `ShowsErrors` in `internal/config/placement.go`.
+  show. With `EnvironmentOpts.Partitions`, `Bind` runs once for each instance, and
+  one failure shows on each (`failure_partitions.go`). Nothing stays bound then.
+  `FailuresOnGenerators` needs `GeneratorBinding.Program`, `ShowsComponents` and
+  `ShowsErrors`, so a new generator whose records can report errors goes into
+  `ShowsErrors` in `internal/config/placement.go`.
 - `ValidateFailures` refuses a failure that is out of order, that happens to a machine
   or software that is not there, or that has a value outside its range. A generated or
   decoded environment always passes.
@@ -824,3 +827,9 @@ The hosts and devices that `RequiredHosts`, `RequiredVendors` and
 the fleet, instance by instance and from RNGs of their own, so an instance added
 at the end of the list changes no other machine. Keep it so: a new draw for
 partitions belongs in `partition_assign.go`, after the fleet.
+
+With two or more partitions and failures on, `crossPartitions` in
+`failure_partitions.go` makes at least one failure stop something in another partition
+than its own. It takes the place of a drawn one, from an RNG of its own.
+`FailuresReaching` and `ChangesReaching` return what other instances' failures and
+change events do in the partition of one.

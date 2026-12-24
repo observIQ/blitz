@@ -100,11 +100,12 @@ coordination:
   partition are there, so they can happen to any of them. Every instance has the
   same events and logs all of them, and shows those of its own machines. When a
   server leaves a load balancer's pool, its peers send more, on whichever instance
-  they are, and what a failure stops in turn stops there as well. The provider does
-  not know what the others describe, so a failure may reach no generator. The
-  `failures planned` log line says how many reach one of the instance
-  (`reach_generators`). An instance added to the list leaves the machines alone,
-  but brings a new timeline, with events at other times and on other machines.
+  they are, and what a failure stops in turn stops there as well. With failures on
+  and at least two instances, one failure or more stops something on another
+  instance than its own, and every instance that runs the provider's generators shows
+  one: see [Failures across instances](#failures-across-instances). An instance added
+  to the list leaves the machines alone, but brings a new timeline, with events at
+  other times and on other machines.
 - **Both ends of a connection match.** With [traffic](traffic.md) on, the instance
   that has the client and the one that has the server tell of the same connection.
 - **The list is fixed while the simulation runs.** An instance that is not in the
@@ -117,6 +118,95 @@ coordination:
 A generator describes one host or device, so most machines of a large partition
 have none. The startup log says how many (`without_generator`), and lists them at
 the `debug` level.
+
+### Failures across instances
+
+A database fails on one instance, and a web server that needs it returns errors on
+another. No message tells it to. All instances have the same plan, with the same
+times, and each works out for itself what that means for its own machines.
+
+To see it, save this as `a.yaml`, and as `b.yaml` and `c.yaml` with the other
+instance names. Start all three. On one computer, also give each its own
+`metrics.port`.
+
+```yaml
+environment:                 # only the one of the provider, a, is used
+  seed_config: {shared: 1741}
+  failures: {enabled: true}
+  change_events: {duration: 5m}
+generators:
+  - type: postgres
+    postgres: {workers: 1, rate: 200ms}
+  - type: json
+    json: {workers: 1, rate: 200ms}
+  - type: nginx
+    nginx: {workers: 1, rate: 200ms}
+output:
+  type: file
+  file: {path: a.log}        # b.log and c.log on the others
+coordination:
+  servers: ["nats://localhost:4222"]
+  simulation: cascade
+  instance: a                # b and c on the others
+  environmentProvider: a
+  partitions: [a, b, c]
+```
+
+About 25 seconds after the start, PostgreSQL crashes on `mimir-log-08`, which
+instance `c` describes. For 30 seconds:
+
+| Instance | Its output |
+|----------|------------|
+| `c` | No PostgreSQL log lines at all. They begin again after the 30 seconds. |
+| `b` | Every request in the nginx log fails, with status 500, 502, 503 or 504. Its host `vali-cache-11` runs a program that uses that database. Before and after, only a few requests fail. |
+| `a` | Nothing changes yet. None of its generators describes anything that needs the database. |
+
+About 3 minutes 50 seconds after the start, a rack loses its power for 30 seconds. It
+holds machines of all three instances, so each of them has a log that stops meanwhile.
+
+All three log the same `failure` and `failure consequence` lines at the start (see
+[What to compare with](environment.md#what-to-compare-with)). Instance `b` also logs
+that this one comes from another instance:
+
+```json
+{"message":"failures and changes from other instances","instance":"b","failures":1,"changes":0}
+{"message":"failure from another instance","id":"failure-1","kind":"crash","from":["c"],"start":"2026-12-24T01:31:56.134Z","end":"2026-12-24T01:32:26.134Z","affected":5,"described":[{"machine":"system/vali-cache-11","software":"nginx"}]}
+```
+
+These messages and fields stay as they are, so a test can read them:
+
+| Message | Fields |
+|---------|--------|
+| `failures and changes from other instances` | `instance` (this one), `failures` and `changes` (how many reach its partition) |
+| `failure from another instance`, one for each | `id`, `kind`, `from` (the instances that have it), `start` and `end` (of what happens here), `affected` (how many machines and programs here), `described` (those of them that a generator of this instance describes, so look for these in the output) |
+| `change from another instance`, one for each | `time`, `kind`, `from`, `target`, `peers` (how many here do the target's work meanwhile), `clients` (how many here use it as their database or cache, or connect to it when [traffic](traffic.md) is on), `described` |
+
+A failure that hits machines of several instances at once, such as the power of a
+site, counts as one of each of them.
+
+[Change events](environment.md#change-events) reach other instances in fewer ways than
+failures. The peers in a load balancer's pool send more, `traces` fail when the
+database of their program is down, and connections fail when traffic is on.
+
+An instance that joins late, or restarts in the middle of a failure, shows what the
+plan says for that moment. When an instance leaves, its own output stops, but its
+failures still happen on the others, and end on time.
+
+Every instance shows at least one failure in its own output, whatever the seed. The
+`failures planned` log line says how many (`reach_generators`). There are limits:
+
+- **The same generators everywhere.** The provider plans the failures and knows only
+  its own `generators`. An instance with others can still show a failure, but nothing
+  makes sure of it.
+- **Enough failures.** `environment.failures.count` has to be at least the number of
+  partitions. It is 4 by default. With fewer, Blitz looks for failures that show on
+  several instances at once, and an instance for which it finds none shows none.
+- **Something suitable can fail.** Where the plan has no room for a failure that an
+  instance would show, it goes without. See the exceptions in
+  [Time and limits](environment.md#time-and-limits).
+
+Most other failures reach machines that no generator describes. More generators on each
+instance, or a higher `count`, show more.
 
 ## Configuration
 
@@ -230,6 +320,7 @@ Instances run on different machines, so not everything can repeat exactly.
 |---------------|-------------------|
 | The environment: identical on every instance. | When an instance joins, and when others notice. |
 | Which instance speaks for each machine, and which host each generator describes, given the environment. | Whether an instance is a member at a given moment. |
+| Which failures and changes happen, when, and what they do on each instance, given the environment. | How far apart the clocks of the instances are. |
 | The [traffic](traffic.md) between the machines, once an instance knows the rates of the others' generators. | When those rates arrive. |
 | The order of members and states in a snapshot: by name. | The order in which changes and events arrive. |
 | The order `CompareEvents` gives events: by tick, topic, instance, sequence. | Whether an event arrives. A subscriber learns how many it missed. |
@@ -408,6 +499,8 @@ instead. Without either there are no spans, and next to no cost.
 | `blitz.coordination.serve` | Server | Handing the environment to a reader, on the instance that answers its first request |
 | `blitz.environment.build` | Internal | Generating the environment, on the provider only |
 | `blitz.environment.decode`, `.offer`, `.bind` | Internal | Decoding and checking it, offering it to others, and finding machines for the generators |
+| `blitz.failure.inject`, `blitz.change.inject` | Internal | The moment at which a failure or change of this instance's [partition](#partitions) begins |
+| `blitz.failure.reach`, `blitz.change.reach` | Internal | The moment at which one of another instance begins to show in this instance's partition |
 
 **One operation is one trace.** What an instance does directly because of a
 message is a child of the sender's span: another instance noticing a join or a
@@ -419,6 +512,12 @@ trace of its own with a link to it:
 - decoding the environment links to building it, on whichever instance and
   whenever that was
 - a state learned late links to where it was set
+- a failure or a change links to how the instance got the environment
+
+No message announces a failure, so its spans on several instances are separate
+traces. Search for `blitz.failure.id` to find all of them. An instance that starts in
+the middle of a failure records the span at once. So does one whose embedding host
+loads modules again with the same node, so the span can be there once for each load.
 
 So a run of several days is many short traces and not one endless one. All spans
 carry `blitz.coordination.simulation` and `blitz.coordination.instance`, to find
@@ -441,6 +540,8 @@ not to sample a trace holds on the instances it reaches.
 | `blitz.coordination.event.tick`, `.sequence`, `.missed` | Events. `missed` only when some were lost before this one |
 | `blitz.coordination.document.name`, `.size` | `serve` |
 | `blitz.coordination.refusal.reason` | `refuse`: `duplicate_instance` |
+| `blitz.failure.id`, `.kind`, `.instances` | `blitz.failure.*`: as in the log, with the instances that have the failure |
+| `blitz.change.kind`, `.machine`, `.instance` | `blitz.change.*`: the target, and the instance that has it |
 | `blitz.environment.found`, `.size`, `.fetch.attempts` | `fetch`. `found` is `false` on the provider when it has to build the environment |
 
 A failed step has the status `Error`, the message, and an `error.type` such as

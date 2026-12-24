@@ -99,8 +99,16 @@ func (e *Environment) SpeakFor(instance string) error {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.own = own
+	e.own, e.instance = own, instance
 	return nil
+}
+
+// Instance returns the instance that this copy of the environment speaks for, or ""
+// when SpeakFor was not called.
+func (e *Environment) Instance() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.instance
 }
 
 // spokenFor returns the test for the machines, each a Machine or its Identity,

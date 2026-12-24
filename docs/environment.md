@@ -829,9 +829,11 @@ There are two exceptions to the last point:
 
 - Nothing suitable can fail. For example, a `flow` generator describes a switch that
   more than half of the hosts need, so that switch has to stay up.
-- [Instances share the environment](coordination.md). The provider does not know what
-  the others describe, so the failures are not chosen by it. The same goes for a
-  program that builds the environment with `datagen` and does not set `Bind`.
+- [Instances share the environment](coordination.md), and one of them runs other
+  generators than the provider, which plans the failures and knows only its own. With
+  [partitions](coordination.md#failures-across-instances), there also have to be as many
+  failures as instances. A program that builds the environment with `datagen` and does
+  not set `Bind` gets failures that are not chosen either.
 
 The `failures planned` log line has the number that show, as `reach_generators`. It
 can be 0.
@@ -896,10 +898,10 @@ begins and ends.
 
 The `failures` seed decides what fails, and when, counted from the start. One of the
 failures also depends on which generators are configured, so another set of generators
-can change that one. The same seed and config always give the same plan. Turning the
-failures on changes nothing else, not even the change events. [Instances that share
-an environment](coordination.md) agree on all failures, and each derives the same
-consequences.
+can change that one. With partitions, that is one for each instance. The same seed and
+config always give the same plan. Turning the failures on changes nothing else, not
+even the change events. [Instances that share an environment](coordination.md) agree
+on all failures, and each derives the same consequences.
 
 ### Where the numbers come from
 

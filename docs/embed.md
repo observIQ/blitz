@@ -399,8 +399,8 @@ The host can call `LoadModules` again with the same node, for example with a cha
 config. The new modules get the same simulated environment. Once the call has
 succeeded, the rates of the new config take over, and what Blitz does in the background
 for the node goes on for the new modules only: passing on the rates of the other
-instances, and reporting an instance that uses another environment. So stop the earlier
-modules then. A call that fails leaves them as they were.
+instances, tracing failures and changes, and reporting an instance that uses another
+environment. So stop the earlier modules then. A call that fails leaves them as they were.
 
 One thing stays also when a call fails. Once the provider has built the simulated
 environment, its node offers it, since other instances can already have it. The next call
