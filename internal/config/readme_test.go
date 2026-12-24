@@ -27,3 +27,25 @@ func TestReadmeListsEveryType(t *testing.T) {
 		}
 	}
 }
+
+// TestDocsLinkTheGuideForPluginAuthors pins that whoever looks for a generator that
+// Blitz does not have finds out how to write one, on every page about generators.
+func TestDocsLinkTheGuideForPluginAuthors(t *testing.T) {
+	root := filepath.Join("..", "..")
+	require.FileExists(t, filepath.Join(root, "docs", "PLUGIN_AUTHORING.md"))
+	links := map[string]string{
+		filepath.Join(root, "README.md"):        "(/docs/PLUGIN_AUTHORING.md)",
+		filepath.Join(root, "docs", "embed.md"): "(PLUGIN_AUTHORING.md)",
+	}
+	pages, err := filepath.Glob(filepath.Join(root, "docs", "generator", "*.md"))
+	require.NoError(t, err)
+	require.NotEmpty(t, pages)
+	for _, page := range pages {
+		links[page] = "(../PLUGIN_AUTHORING.md)"
+	}
+	for page, link := range links {
+		text, err := os.ReadFile(page) // #nosec G304 -- the repository
+		require.NoError(t, err)
+		assert.Contains(t, string(text), link, page)
+	}
+}
