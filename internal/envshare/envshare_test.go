@@ -359,3 +359,32 @@ func TestReportsAnotherEnvironment(t *testing.T) {
 	set("still different")
 	require.Never(t, func() bool { return differs() > 1 }, 200*time.Millisecond, tick, "reported once per instance")
 }
+
+func TestSharing(t *testing.T) {
+	url := startServer(t)
+	names := func(n *coordination.Node) []string {
+		var got []string
+		for _, m := range Sharing(n.Snapshot()) {
+			got = append(got, m.Instance)
+		}
+		return got
+	}
+	a, b := startNode(t, url, "a"), startNode(t, url, "b")
+	other, waiting := startNode(t, url, "other"), startNode(t, url, "waiting")
+	require.Eventually(t, func() bool { return len(waiting.Snapshot()) == 4 }, waitFor, tick)
+	require.Empty(t, names(waiting), "without an environment, nobody has the same one")
+	for _, n := range []*coordination.Node{a, b} {
+		_, err := Share(t.Context(), NewLoad(n), Options{Instance: "a", Provider: "a", Timeout: waitFor, Build: build(t, 5, 5)})
+		require.NoError(t, err)
+	}
+	require.NoError(t, other.SetState(t.Context(), name, coordination.Payload{Type: digestType, Version: digestVersion, Data: []byte("x")}))
+	require.Eventually(t, func() bool {
+		members := a.Snapshot()
+		return len(members) == 4 && len(members[2].States) == 1 && len(names(a)) == 1 && len(names(b)) == 1
+	}, waitFor, tick)
+	require.Equal(t, []string{"b"}, names(a))
+	require.Equal(t, []string{"a"}, names(b))
+	require.Empty(t, names(waiting))
+	stopNode(t, b)
+	require.Eventually(t, func() bool { return len(names(a)) == 0 }, waitFor, tick)
+}

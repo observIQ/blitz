@@ -68,7 +68,7 @@ func TestLifecycle(t *testing.T) {
 	require.Equal(t, int64(7), set.Plugins()[0].Seed)
 	require.Equal(t, acme.Name, set.Plugins()[0].Config.Name)
 
-	require.NoError(t, set.Run(t.Context(), environment()))
+	require.NoError(t, set.Run(t.Context(), environment(), nil))
 	for _, p := range set.Plugins() {
 		require.Equal(t, pluginhost.StateRunning, p.Status().State)
 	}
@@ -109,7 +109,7 @@ func TestUnlistedPluginDoesNotRun(t *testing.T) {
 	acme := config.Plugin{Name: "acme", Args: plugintest.Args(t, plugintest.Plugin{Description: effector("acme")})}
 
 	set := launch(t, Options{}, acme)
-	require.NoError(t, set.Run(t.Context(), environment()))
+	require.NoError(t, set.Run(t.Context(), environment(), nil))
 	require.NoFileExists(t, stray+plugintest.StrayMark)
 
 	// The mark works: listed without the arguments, the same program leaves it.
@@ -122,7 +122,7 @@ func TestLaunchWithoutPlugins(t *testing.T) {
 	set, err := Launch(t.Context(), nil, Options{})
 	require.NoError(t, err)
 	require.Empty(t, set.Plugins())
-	require.NoError(t, set.Run(t.Context(), environment()))
+	require.NoError(t, set.Run(t.Context(), environment(), nil))
 	require.NoError(t, set.Stop(t.Context()))
 }
 
@@ -214,7 +214,7 @@ func TestSettingsStayOutOfTheLog(t *testing.T) {
 		acme := entry(t, "acme", plugintest.Plugin{Refuse: map[string]string{refuse: "refused"}})
 		acme.Settings = config.NewPluginSettings(settings)
 		set := launch(t, Options{Logger: zap.New(core)}, acme)
-		problems := errors.Join(set.Run(t.Context(), environment()), set.Stop(t.Context()))
+		problems := errors.Join(set.Run(t.Context(), environment(), nil), set.Stop(t.Context()))
 		require.Equal(t, refuse != "", problems != nil)
 		if problems != nil {
 			require.NotContains(t, problems.Error(), secret)

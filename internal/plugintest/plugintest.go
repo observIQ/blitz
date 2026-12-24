@@ -47,13 +47,21 @@ type Plugin struct {
 	Restarted *pluginv1.DescribeResponse
 	// Journal is a file to which it adds a line for each call.
 	Journal string
-	// Refuse maps a step ("describe", "initialize", "contribute", "start", "stop") to
-	// the message of the error it answers with.
+	// Refuse maps a step ("describe", "initialize", "contribute", "environment",
+	// "start", "stop") to the message of the error it answers with.
 	Refuse map[string]string
 	// Hang names a step at which it never answers.
 	Hang string
 	// Environment is a file to which it writes the environment that it gets.
 	Environment string
+	// Seen is a file to which it adds all that Blitz tells it apart from records: its
+	// arguments, its environment variables and each EnvironmentContext.
+	Seen string
+	// Gate is a file without which it does not answer OnEnvironmentChange.
+	Gate string
+	// Stumble has it answer the first OnEnvironmentChange of each process with an error
+	// that says nothing about the next one.
+	Stumble bool
 	// Records is what it makes, if its Description has a Producer.
 	Records Records
 	// Sink is what it does with the records it gets, if its Description has an Output.
@@ -77,6 +85,9 @@ type wire struct {
 	Refuse        map[string]string
 	Hang          string
 	Environment   string
+	Seen          string
+	Gate          string
+	Stumble       bool
 	Records       Records
 	Sink          Sink
 	Turn          Turn
@@ -109,7 +120,7 @@ func Args(t *testing.T, p Plugin) []string {
 		restarted, err = protojson.Marshal(p.Restarted)
 		require.NoError(t, err)
 	}
-	arg, err := json.Marshal(wire{description, restarted, p.Journal, p.Refuse, p.Hang, p.Environment, p.Records, p.Sink, p.Turn, p.Contributions.wire(t), p.Listen})
+	arg, err := json.Marshal(wire{description, restarted, p.Journal, p.Refuse, p.Hang, p.Environment, p.Seen, p.Gate, p.Stumble, p.Records, p.Sink, p.Turn, p.Contributions.wire(t), p.Listen})
 	require.NoError(t, err)
 	return []string{marker, string(arg)}
 }
@@ -160,6 +171,7 @@ type server struct {
 	first       bool            // whether this is the first process
 	delivered   int             // records that Consume has written
 	calls       uint64          // of Contribute, which never overlap
+	stumbled    bool            // only for OnEnvironmentChange, which never overlaps
 	asked       map[string]bool // the surfaces and modes that Contribute has seen
 
 	translating sync.Mutex
@@ -178,6 +190,7 @@ func serve(arg string) {
 		description, s.first = s.Restarted, false
 	}
 	must(protojson.Unmarshal(description, s.description))
+	s.see([]byte(strings.Join(append(os.Args, os.Environ()...), "\n")))
 	go func() {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		os.Exit(0)
@@ -231,17 +244,68 @@ func (s *server) Initialize(_ context.Context, req *pluginv1.InitializeRequest) 
 		config = string(plain)
 	}
 	env := req.GetEnvironmentContext()
+	extra := s.keep(env)
+	return &pluginv1.InitializeResponse{}, s.step("initialize", fmt.Sprintf("seed=%d revision=%d systems=%d config=%s%s",
+		req.GetSeed(), env.GetRevision(), len(env.GetEnvironment().GetSystems()), config, extra))
+}
+
+// OnEnvironmentChange writes "environment", the revision, the number of systems, and
+// what keep returns.
+func (s *server) OnEnvironmentChange(ctx context.Context, req *pluginv1.OnEnvironmentChangeRequest) (*pluginv1.OnEnvironmentChangeResponse, error) {
+	env := req.GetEnvironmentContext()
+	err := s.step("environment", fmt.Sprintf("revision=%d systems=%d%s", env.GetRevision(), len(env.GetEnvironment().GetSystems()), s.keep(env)))
+	if err != nil {
+		return nil, err
+	}
+	if s.Stumble && !s.stumbled {
+		s.stumbled = true
+		return nil, status.Error(codes.Internal, "stumbled")
+	}
+	for s.Gate != "" {
+		if _, err := os.Stat(s.Gate); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, status.FromContextError(ctx.Err()).Err()
+		case <-time.After(time.Millisecond):
+		}
+	}
+	return &pluginv1.OnEnvironmentChangeResponse{}, nil
+}
+
+// keep writes a snapshot to the files that the test asked for, and returns the parts
+// of it that not every one has.
+func (s *server) keep(env *pluginv1.EnvironmentContext) string {
 	extra := ""
 	if n := len(env.GetExtraIdentities()); n > 0 {
-		extra = fmt.Sprintf(" extra=%d", n)
+		extra += fmt.Sprintf(" extra=%d", n)
+	}
+	if env.GetInstance() != "" {
+		extra += fmt.Sprintf(" instance=%s peers=%s", env.GetInstance(), strings.Join(env.GetPeerInstances(), ","))
 	}
 	if s.Environment != "" {
 		data, err := proto.Marshal(env.GetEnvironment())
 		must(err)
 		must(os.WriteFile(s.Environment, data, 0o600))
 	}
-	return &pluginv1.InitializeResponse{}, s.step("initialize", fmt.Sprintf("seed=%d revision=%d systems=%d config=%s%s",
-		req.GetSeed(), env.GetRevision(), len(env.GetEnvironment().GetSystems()), config, extra))
+	if s.Seen != "" {
+		data, err := proto.Marshal(env)
+		must(err)
+		s.see(data)
+	}
+	return extra
+}
+
+func (s *server) see(data []byte) {
+	if s.Seen == "" {
+		return
+	}
+	f, err := os.OpenFile(s.Seen, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	must(err)
+	_, err = f.Write(append(data, '\n'))
+	must(err)
+	must(f.Close())
 }
 
 func (s *server) Start(context.Context, *pluginv1.StartRequest) (*pluginv1.StartResponse, error) {

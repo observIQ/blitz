@@ -561,6 +561,29 @@ func TestCrashDuringEnvironmentChange(t *testing.T) {
 	assert.Contains(t, h.journal(), "2 initialize revision=2 seed=-7 size=0")
 }
 
+// A caller that does not know whether a restart has delivered a snapshot can send it
+// again.
+func TestARevisionReachesAProcessOnce(t *testing.T) {
+	h := newTestHost(t, nil)
+	p := h.run("")
+	require.NoError(t, p.UpdateEnvironment(context.Background(), environment(1, 0)))
+	require.NoError(t, p.UpdateEnvironment(context.Background(), environment(2, 0)))
+	require.NoError(t, p.UpdateEnvironment(context.Background(), environment(2, 0)))
+	_, err := p.Consume(context.Background(), batch("die"))
+	require.Error(t, err)
+	eventuallyRunsAgain(t, p, 1)
+	require.NoError(t, p.UpdateEnvironment(context.Background(), environment(2, 0)))
+	var got []string
+	for _, line := range h.journal() {
+		if strings.Contains(line, " initialize") || strings.Contains(line, " environment revision") {
+			got = append(got, line)
+		}
+	}
+	assert.Equal(t, []string{
+		"1 initialize revision=1 seed=-7 size=0", "1 environment revision=2 size=0", "2 initialize revision=2 seed=-7 size=0",
+	}, got)
+}
+
 func TestEnvironmentChangeDuringARestart(t *testing.T) {
 	clock := clockwork.NewFakeClock()
 	h := newTestHost(t, func(o *Options) { o.Clock = clock })
@@ -1102,7 +1125,9 @@ func TestEnvironmentHasToFitWithTheConfiguration(t *testing.T) {
 	config, err := structpb.NewStruct(map[string]any{"notes": strings.Repeat("x", 2<<20)})
 	require.NoError(t, err)
 	require.NoError(t, p.Run(context.Background(), &pluginv1.InitializeRequest{EnvironmentContext: environment(1, 0), Config: config}))
-	require.ErrorContains(t, p.UpdateEnvironment(context.Background(), environment(2, 63<<20)), "64 MiB")
+	err = p.UpdateEnvironment(context.Background(), environment(2, 63<<20))
+	require.ErrorContains(t, err, "64 MiB")
+	require.ErrorIs(t, err, ErrTooLarge)
 	_, err = p.Consume(context.Background(), batch("die"))
 	require.Error(t, err)
 	eventuallyRunsAgain(t, p, 1)
