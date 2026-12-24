@@ -32,6 +32,10 @@ them.
   own.
 - **Protocol server**: the other kind of Effector. It answers a real client over a raw protocol (for
   example S7comm or IEC 61850), rather than over a vendor management API.
+- **Plugin**: a separate program that blitz starts and calls over gRPC. It has one or more
+  *capabilities*: Producer, Output, Translator, Effector, and DatagenProvider. Producer and Effector
+  mean the same as above, but one plugin can be both. In the plugin documentation, the *host* is
+  blitz. See [Writing Plugins](PLUGIN_AUTHORING.md).
 
 ## Supporting substrate
 

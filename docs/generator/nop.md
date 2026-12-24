@@ -23,3 +23,7 @@ generator:
   type: nop
 ```
 
+## Other Telemetry
+
+If no generator makes the telemetry you need, a [plugin](../plugins.md) can. See
+[Writing Plugins](../PLUGIN_AUTHORING.md).

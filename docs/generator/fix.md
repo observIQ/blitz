@@ -260,3 +260,8 @@ defer func() {
     _ = g.Stop(ctx)
 }()
 ```
+
+## Other Telemetry
+
+If no generator makes the telemetry you need, a [plugin](../plugins.md) can. See
+[Writing Plugins](../PLUGIN_AUTHORING.md).

@@ -12,6 +12,9 @@ The last, best, most magnificent telemetry generation/simulation tool anyone wil
 - [Configuration Guide](/docs/configuration.md) - Complete guide to configuring blitz with YAML files, environment variables, and command-line flags
 - [Architecture Overview](/docs/architecture.md) - Detailed explanation of the application architecture, components, and data flow
 - [Coordinating Several Instances](/docs/coordination.md) - How several blitz instances share one simulated environment over NATS
+- [Running Plugins](/docs/plugins.md) - How to add plugins to blitz, and which ones are in this repository
+- [Writing Plugins](/docs/PLUGIN_AUTHORING.md) - How to write a plugin in Go, Python, Lua, or any other language with gRPC
+- [Plugin Interface](/docs/plugin-interface.md) - The contract between blitz and a plugin
 - [Traffic Between Machines](/docs/traffic.md) - How the generators show the same connections between the simulated machines
 - [Terminology](/docs/terminology.md) - The words blitz uses for its internal components: Generator, Output, Producer, Effector, and the rest
 - [Metrics Documentation](/docs/metrics.md) - Comprehensive guide to monitoring and metrics exposed by blitz
@@ -21,7 +24,7 @@ The last, best, most magnificent telemetry generation/simulation tool anyone wil
 
 ## Components
 
-Blitz consists of generators that create telemetry data and outputs that send data to destinations.
+Blitz consists of generators that create telemetry data and outputs that send data to destinations. [Plugins](#plugins) add what is not built in.
 
 ### Generators
 
@@ -58,6 +61,12 @@ Blitz consists of generators that create telemetry data and outputs that send da
 - **[flow](https://github.com/observiq/blitz/blob/main/docs/output/flow.md)** - Exports flow records over UDP in NetFlow, sFlow, or IPFIX wire formats
 - **[prometheus-remote-write](https://github.com/observiq/blitz/blob/main/docs/output/prometheus-remote-write.md)** - Pushes metrics to a Prometheus remote-write endpoint (1.0 or 2.0)
 - **[prometheus-scrape](https://github.com/observiq/blitz/blob/main/docs/output/prometheus-scrape.md)** - Serves metrics on an HTTP `/metrics` endpoint for a Prometheus scraper
+
+### Plugins
+
+A plugin is a program of its own that blitz starts and calls. It can make telemetry, deliver it, translate it, run something such as a server, or change the machines and names that blitz simulates. It works next to the generators and outputs above, and needs no change to blitz.
+
+[Running Plugins](/docs/plugins.md) shows how to use one, and [Writing Plugins](/docs/PLUGIN_AUTHORING.md) how to write one. There are SDKs for [Go](/sdk/go/README.md), [Python](/sdk/python/README.md), and [Lua](/sdk/lua/README.md).
 
 ## Installation
 

@@ -42,3 +42,7 @@ The Apache Error generator exposes the following metrics:
 
 All metrics carry a `generator_type` attribute set to `apache-error`. See [Metrics](../metrics.md) for the exported names.
 
+## Other Telemetry
+
+If no generator makes the telemetry you need, a [plugin](../plugins.md) can. See
+[Writing Plugins](../PLUGIN_AUTHORING.md).

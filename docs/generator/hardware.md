@@ -166,3 +166,8 @@ output:
 ```bash
 blitz --generator-type hardware --output-type stdout --generator-hardware-rate 10s
 ```
+
+## Other Telemetry
+
+If no generator makes the telemetry you need, a [plugin](../plugins.md) can. See
+[Writing Plugins](../PLUGIN_AUTHORING.md).

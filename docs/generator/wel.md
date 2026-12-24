@@ -136,3 +136,8 @@ The WEL generator emits the same weaver-generated counters as every other Produc
 - `blitz.generator.entries` (Counter, attributes `generator_type=wel`, `channel=<channel>`): Total events emitted.
 - `blitz.generator.active_workers` (Gauge, attribute `generator_type=wel`): Active worker count.
 - `blitz.generator.write_errors` (Counter, attributes `generator_type=wel`, `error_type` ∈ {`unknown`, `timeout`}): Consumer-rejection count.
+
+## Other Telemetry
+
+If no generator makes the telemetry you need, a [plugin](../plugins.md) can. See
+[Writing Plugins](../PLUGIN_AUTHORING.md).

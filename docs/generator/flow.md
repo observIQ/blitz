@@ -291,3 +291,8 @@ runner, err := embed.New(embed.Config{Modules: modules})
 `LoadModules` wires every flow generator to `EmbedOpts.FlowConsumer` and
 rejects a config with a flow generator when it is nil. See
 [Embedding blitz](../embed.md).
+
+## Other Telemetry
+
+If no generator makes the telemetry you need, a [plugin](../plugins.md) can. See
+[Writing Plugins](../PLUGIN_AUTHORING.md).

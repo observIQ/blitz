@@ -574,6 +574,9 @@ their calls stay healthy.
 
 ## Extension Points
 
+### Without Changing Blitz:
+A [plugin](plugins.md) can add telemetry, destinations and parts of the simulated environment. It is a program of its own, in any language with gRPC. See [Writing Plugins](PLUGIN_AUTHORING.md). The steps below are for what becomes part of Blitz itself.
+
 ### Adding New Generators:
 1. Implement `embed.ProducerModule` and yield records to the consumer for its signal
 2. Honor `generator.count`: add a `SetCountTracker(*count.Tracker)` method (the CLI finds it by interface assertion and hands over the run's tracker), take a permit with the tracker's `Acquire` before each record, pass it to the consumer with `count.WithPermit(ctx, permit)`, then `Commit` it once the write returns or `Release` it when the write fails (see `generator/count`)

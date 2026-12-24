@@ -60,3 +60,8 @@ output:
 ```bash
 blitz --generator-type traces --output-type otlp-grpc --output-otlp-grpc-host localhost --output-otlp-grpc-port 4317
 ```
+
+## Other Telemetry
+
+If no generator makes the telemetry you need, a [plugin](../plugins.md) can. See
+[Writing Plugins](../PLUGIN_AUTHORING.md).

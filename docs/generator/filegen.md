@@ -536,3 +536,8 @@ blitz --generator-type=filegen \
   --otlp-grpc-tls-cert=/path/to/client.crt \
   --otlp-grpc-tls-key=/path/to/client.key
 ```
+
+## Other Telemetry
+
+If no generator makes the telemetry you need, a [plugin](../plugins.md) can. See
+[Writing Plugins](../PLUGIN_AUTHORING.md).

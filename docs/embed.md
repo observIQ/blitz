@@ -102,6 +102,7 @@ func main() {
         Logs:      myLogConsumer,
         Metrics:   myMetricConsumer, // optional, required when a metric generator is wired
         Traces:    myTraceConsumer,  // optional, required when a trace generator is wired
+        Flows:     myFlowConsumer,   // optional, required when the flow generator is wired
         Resource:  map[string]any{"deployment.id": "d-1"}, // optional
         Telemetry: tel,
     }
@@ -169,7 +170,7 @@ reads that field.
 
 ## Backpressure
 
-Each consumer channel (Logs / Metrics / Traces) selects a backpressure mode at runner construction time:
+Each consumer channel (Logs / Metrics / Traces / Flows) selects a backpressure mode at runner construction time:
 
 - `BackpressureBlock` (default): producer blocks until consumer accepts the batch.
 - `BackpressureDrop`: drop the batch when the consumer is not ready. Dropped batches are counted in a `records_dropped` metric.
@@ -183,6 +184,7 @@ embed.Config{
     Logs:    embed.ConsumerBackpressure{Mode: embed.BackpressureBuffer, BufferSize: 1024},
     Metrics: embed.ConsumerBackpressure{Mode: embed.BackpressureDrop},
     Traces:  embed.ConsumerBackpressure{}, // zero value = Block
+    Flows:   embed.ConsumerBackpressure{},
 }
 ```
 
@@ -385,7 +387,7 @@ Two supported paths:
       LogConsumer:   myLogConsumer,
       TraceConsumer: myTraceConsumer,
       Telemetry:     tel, // same bundle as embed.Host.Telemetry; see "Self-telemetry"
-      // MetricConsumer also available.
+      // MetricConsumer and FlowConsumer also available.
       // With embed.Host.Resource, pass the consumers of the Host after
       // Config.Wire here; see "Resource attributes".
       // FileGenLibrary: embeddedlibrary.FS(), // optional; nil = ./data_library/ on disk
@@ -498,6 +500,9 @@ CLI cobra-flag bindings (`--generator-type`, `--output-otlp-grpc-host`, etc.) ar
 
 `Load` accepts the list, so a host that builds its own modules from the parsed
 `*Config` has to refuse it too.
+
+For the `blitz` command, plugins are how to add what is not built in. See
+[Writing Plugins](PLUGIN_AUTHORING.md).
 
 ### Distributing the `data_library/` files for embedding
 

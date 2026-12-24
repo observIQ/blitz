@@ -107,3 +107,8 @@ output:
 ```bash
 blitz --generator-type hostmetrics --output-type stdout --generator-hostmetrics-rate 1s
 ```
+
+## Other Telemetry
+
+If no generator makes the telemetry you need, a [plugin](../plugins.md) can. See
+[Writing Plugins](../PLUGIN_AUTHORING.md).

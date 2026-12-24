@@ -54,3 +54,8 @@ The Okta generator exposes the following metrics:
 - **`blitz.generator.write_errors`** (Counter): Total number of write errors, labeled by `error_type` (`unknown` or `timeout`)
 
 All metrics carry a `generator_type` attribute set to `okta`. See [Metrics](../metrics.md) for the exported names.
+
+## Other Telemetry
+
+If no generator makes the telemetry you need, a [plugin](../plugins.md) can. See
+[Writing Plugins](../PLUGIN_AUTHORING.md).

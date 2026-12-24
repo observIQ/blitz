@@ -57,21 +57,23 @@ has it, and the generators show it. Several blitz instances share one simulated 
 NATS and divide its machines between them. Failures and changes cross from one instance to another,
 and both ends of a connection between two machines tell of the same traffic.
 
-## Up next
-
 ### Round 5: Plugin and extensibility SDK
 
-Make blitz extensible. Custom generators, written by anyone in any language, participate alongside
-native generators in the same deployment, including full distributed topologies. Plugins run as
-separate processes over a local gRPC socket, with SDKs for Go, Python, and Lua.
+Blitz became extensible. A [plugin](docs/plugins.md) can make telemetry, deliver it, translate it,
+run a server of its own, or change the simulated environment. Plugins run as separate processes
+over a local gRPC connection, next to the native generators and outputs, and in simulations of
+several instances too. Anyone can [write one](docs/PLUGIN_AUTHORING.md) in any language, with SDKs
+for Go, Python, and Lua.
 
-## Planned
+## Up next
 
 ### Round 6: Push Core
 
 One publish and fan-out engine with per-protocol wire adapters, in place of a separately-built
 pub/sub stack per protocol. This is the shared foundation for every streaming, broker, and
 push-based protocol that follows.
+
+## Planned
 
 ### Round 7: ModBus, MQTT, and Sparkplug B
 

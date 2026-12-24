@@ -7,6 +7,8 @@ process and protocol part of the
 
 It needs CPython 3.11 or later.
 
+If plugins are new to you, start with [Writing Plugins](../../docs/PLUGIN_AUTHORING.md).
+
 A plugin can make telemetry (Producer), deliver it (Output), translate it
 (Translator), run something of its own (Effector), or change the simulated environment
 (DatagenProvider).

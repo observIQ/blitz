@@ -5,6 +5,8 @@ program `blitz-lua` runs it. It has a Lua VM built in and does everything that t
 [plugin interface](../../docs/plugin-interface.md) asks of a plugin, so there is
 nothing to compile and no Lua to install.
 
+If plugins are new to you, start with [Writing Plugins](../../docs/PLUGIN_AUTHORING.md).
+
 A plugin can make telemetry (Producer), deliver it (Output), translate it
 (Translator), run something of its own (Effector), or change the simulated environment
 (DatagenProvider).

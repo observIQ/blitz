@@ -74,6 +74,11 @@ jobs:
               - 'docs/os-releases.md'
               - 'docs/plugin-interface.md'
               - 'docs/PLUGIN_AUTHORING.md' # Has commands and code that a test runs.
+              - 'docs/embed.md'
+              - 'docs/generator/**'
+              - 'docs/output/**'
+              - 'README.md'
+              - 'docker/docker-compose.telemetry-generator.yml'
             scripts:
               - 'scripts/**'
               - 'package/scripts/**'

@@ -1,9 +1,7 @@
 # Running Plugins
 
 A plugin is a separate program that adds to Blitz. This page is for people who run
-plugins. [plugin-interface.md](plugin-interface.md) is for people who write them, and the
-SDKs for [Go](../sdk/go/README.md), [Python](../sdk/python/README.md) and
-[Lua](../sdk/lua/README.md) make that easier.
+plugins. To write one, start with [Writing Plugins](PLUGIN_AUTHORING.md).
 
 Blitz runs a plugin when the `plugins:` list of its configuration file names it, and
 only then. A program that merely lies in a plugin directory is never started.
@@ -47,6 +45,18 @@ With `onFinish: idle`, plugins keep running after the count is reached.
 
 A Blitz that is [embedded](embed.md) in another program does not run plugins. It
 refuses a configuration that lists any.
+
+## Plugins in this repository
+
+These are examples to learn from. They work, but none is in the packages of Blitz. The page
+of each says how to get it running.
+
+| Plugin | What it does | Written in | How to get it |
+|--------|--------------|------------|---------------|
+| Door Badges | Makes a log line whenever someone opens a door. The smallest one, to start from | [Go](../sdk/go/README.md#an-example), [Python](../sdk/python/README.md#an-example) and [Lua](../sdk/lua/README.md#an-example) | Build the Go one, install the Python one, or use the Lua script as it is |
+| [Heartbeats](PLUGIN_AUTHORING.md#run-it-on-several-instances) | Makes a log line for each host, divided between several instances | Go | Build it from the repository |
+| [Site Names](../sdk/go/examples/sitenames/README.md) | Gives the simulated machines names such as `chi-srv-0042` | Go | Build it from the repository |
+| [Medical Devices](../sdk/go/examples/medicaldevices/README.md) | Simulates medical devices on a network, with metrics, logs and MQTT messages | Go | Build it yourself. It is a Go module of its own |
 
 ## Telemetry from plugins
 

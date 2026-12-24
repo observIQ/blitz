@@ -21,6 +21,7 @@ plugin to start from, in [Go](../sdk/go/examples/doorbadges/main.go),
 [Python](../sdk/python/examples/door_badges.py) and
 [Lua](../sdk/lua/examples/door-badges.lua).
 
+If you have not written a plugin yet, start with [Writing Plugins](PLUGIN_AUTHORING.md).
 [plugins.md](plugins.md) describes how a user configures a plugin.
 
 ## Capabilities
