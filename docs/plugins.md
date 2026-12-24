@@ -237,6 +237,10 @@ blitz_blitz_plugin_state_ratio{plugin_name="door-badges",plugin_state="running"}
 blitz_blitz_plugin_restarts_total{plugin_name="door-badges"} 2
 ```
 
+With several [coordinated](coordination.md) instances, `a plugin did not take the changed
+environment` means that a plugin could not deal with an instance that joined or left. It
+keeps running with what it knew before.
+
 Blitz keeps running without a plugin that has failed for good, even if it has nothing
 else to do. To notice that, watch for the state `failed`.
 

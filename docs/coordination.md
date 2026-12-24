@@ -294,6 +294,10 @@ On a server with permissions, an instance publishes and subscribes to
   Neither do those of a restarted provider that takes the running environment back.
   Every plugin gets the whole environment. Plugins also name the machines that Blitz adds
   for [partitions](#partitions).
+- **Plugins know who takes part.** Blitz tells each plugin the names of the other running
+  instances that use this environment, and tells it again when that changes. Plugins
+  get neither the address of the NATS servers nor the credentials. An instance
+  stays a member while one of its plugins is slow or has failed.
 - **It says when the machines booted**: when the instance that built it was launched. So
   every instance gives a machine the same uptime, also one that joins later or
   starts again, the provider included. A simulated reboot sets it back to zero for all

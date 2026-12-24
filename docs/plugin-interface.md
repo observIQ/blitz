@@ -169,19 +169,33 @@ environment has its own `schema_version`, and a plugin that cannot read it fails
   `OnEnvironmentChange`, one minute for `Generate` or `Consume`, and 10 seconds for
   `Stop`. The time that `Generate` waits for Blitz does not count.
 - **When Blitz stops**, it lets the calls in flight finish, for up to 10 seconds,
-  before it calls `Stop`.
+  before it calls `Stop`. Only `OnEnvironmentChange` is canceled at once.
 
 `Initialize` and `OnEnvironmentChange` carry a complete `EnvironmentContext`.
 Keep what you need from it. `Generate` and `Consume` never carry it, so its cost
 depends on how often the environment changes, not on how fast records flow. When
 several Blitz instances share an environment, each plugin still talks only to its
-own host. `instance` and `peer_instances` say who else takes part.
+own host, which learns about the others on its behalf.
+
+- **`instance`** is the name of the plugin's own Blitz instance, and
+  **`peer_instances`** has the names of the others that run now and use the same
+  environment, sorted. Without [coordination](coordination.md) both are empty.
+- **`revision`** is 1 in the first context of a run and only goes up. A restarted
+  plugin gets the newest context with `Initialize`, so it may start with a higher
+  one.
+- **Each change of the other instances is a new context**: one joins, leaves, is
+  not heard from for a while, or comes back. A quick restart can change only
+  `revision`. The environment itself stays the same for the whole run.
+- **Quick changes can become one**, so revisions can skip numbers. The last one always
+  arrives, unless the plugin refuses it.
 
 The environment also tells what happens during the run: `change_events`,
 `failures`, `traffic`, and the `hardware` of each machine. A plugin that describes
 machines should read them, or its records contradict those of the built-in
 generators. With `partitions`, speak only for the machines in the entry whose
-`instance` is your own. [What a reader can
+`instance` is your own. That does not depend on `peer_instances`, because nobody takes
+over the machines of an instance that is gone. The records of a plugin go to the
+outputs of its own instance. [What a reader can
 rely on](environment-schema.md#what-a-reader-can-rely-on) tells what each of them
 leaves for the reader to work out.
 
@@ -210,6 +224,8 @@ does its part by using only what it is given:
   from one generator that runs on from tick to tick. Then a restarted plugin,
   which continues at the next index, gives the same records as one that never
   stopped.
+- When instances join and leave differs from run to run. Records that depend on
+  `peer_instances` or `revision` differ too.
 - Take timestamps from `tick.time` and `now`, not from the clock.
 - The seed is a signed 64-bit integer. Where the language has only doubles, as
   Lua does, handle it as text or in two halves, because rounding it would give
@@ -618,7 +634,7 @@ and do not include secrets.
 | `Describe`, `Contribute`, `Initialize`, `Start` | Blitz does not start. After a restart, it counts as another crash. |
 | `Generate` | The records received before the error count. The tick is not repeated, and the next one has the next index. |
 | `Consume` | The whole batch counts as not delivered. After `UNAVAILABLE` Blitz may repeat it, so a record can arrive twice. |
-| `OnEnvironmentChange` | The plugin keeps running. It gets the current environment with the next change or restart. |
+| `OnEnvironmentChange` | The plugin keeps running. After `INVALID_ARGUMENT`, `FAILED_PRECONDITION`, `UNIMPLEMENTED` or `RESOURCE_EXHAUSTED` it gets the current environment with the next change or restart. After any other error Blitz also tries again, first after 1 second and then less and less often, up to every 5 minutes. |
 | `Stop` | Blitz reports it and ends the process anyway. |
 
 If only some records of a batch can never be delivered, answer without an error

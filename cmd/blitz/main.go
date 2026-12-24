@@ -483,7 +483,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		return err
 	}
 
-	if err := runPlugins(ctx, loaded, env); err != nil {
+	if err := runPlugins(ctx, loaded, env, node); err != nil {
 		return pluginError(ctx, logger, node, err)
 	}
 
@@ -561,8 +561,9 @@ func pluginSeed(cfg *config.Config) int64 {
 	return env.ResolveSharedSeed()
 }
 
-// runPlugins gives the plugins the finished environment and starts them.
-func runPlugins(ctx context.Context, loaded *plugins.Set, env *datagen.Environment) error {
+// runPlugins gives the plugins the finished environment and starts them. Node is nil
+// for an instance that runs alone.
+func runPlugins(ctx context.Context, loaded *plugins.Set, env *datagen.Environment, node *coordination.Node) error {
 	if len(loaded.Plugins()) == 0 {
 		return nil
 	}
@@ -570,7 +571,10 @@ func runPlugins(ctx context.Context, loaded *plugins.Set, env *datagen.Environme
 	if err != nil {
 		return err // Safety net: the wire carries every environment that Build returns.
 	}
-	return loaded.Run(ctx, snapshot)
+	if node == nil {
+		return loaded.Run(ctx, snapshot, nil) // Not node, which would be a Mesh that is not nil.
+	}
+	return loaded.Run(ctx, snapshot, node)
 }
 
 // pluginError reports why plugins did not start. A request to stop in the

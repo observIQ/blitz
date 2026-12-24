@@ -59,6 +59,10 @@ type process struct {
 	retired context.Context
 	retire  context.CancelFunc
 
+	// revision is that of the environment the process has. It is protected by the
+	// lifecycle lock of the plugin.
+	revision uint64
+
 	startAttempted atomic.Bool // the plugin may have side effects to stop
 	diedEarly      bool        // it ended by itself. Set by close.
 

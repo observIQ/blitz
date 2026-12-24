@@ -226,6 +226,7 @@ func (p *Plugin) start(ctx context.Context, process *process) error {
 	if err != nil {
 		return p.failed("initialize", err)
 	}
+	process.revision = p.initialize.GetEnvironmentContext().GetRevision()
 	if p.described().GetEffector() != nil {
 		process.startAttempted.Store(true)
 		err = p.callLifecycle(ctx, process, func(ctx context.Context) error {

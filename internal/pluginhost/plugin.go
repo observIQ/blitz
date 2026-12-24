@@ -229,7 +229,8 @@ func (p *Plugin) Run(ctx context.Context, req *pluginv1.InitializeRequest) error
 // UpdateEnvironment replaces the environment snapshot. A plugin that is
 // restarting gets it when it is back, which is not an error. After an error the
 // plugin may still have the old snapshot. It gets the new one, or a later one,
-// with the next change or restart.
+// with the next change or restart, or when the caller tries again. A process gets no
+// revision twice, so trying again is safe after a restart too.
 func (p *Plugin) UpdateEnvironment(ctx context.Context, env *pluginv1.EnvironmentContext) error {
 	const step = "change environment"
 	if err := p.lock(ctx); err != nil {
@@ -247,7 +248,7 @@ func (p *Plugin) UpdateEnvironment(ctx context.Context, env *pluginv1.Environmen
 		p.initialize.EnvironmentContext = last
 		return p.failed(step, err)
 	}
-	if process == nil {
+	if process == nil || process.revision == env.GetRevision() {
 		return nil
 	}
 	err = p.callLifecycle(ctx, process, func(ctx context.Context) error {
@@ -260,6 +261,7 @@ func (p *Plugin) UpdateEnvironment(ctx context.Context, env *pluginv1.Environmen
 	if err != nil {
 		return p.failed(step, err)
 	}
+	process.revision = env.GetRevision()
 	return nil
 }
 
@@ -484,12 +486,15 @@ func (p *Plugin) failed(step string, err error) error {
 	return fmt.Errorf("plugin %q: %s: %w", p.Name(), step, err)
 }
 
+// ErrTooLarge is why an environment cannot be sent to a plugin.
+var ErrTooLarge = errors.New("the environment is too large")
+
 // checkSize refuses a message the plugin could not receive. Only the environment
 // can make one that large.
 func checkSize(m proto.Message) error {
 	if size := proto.Size(m); size > handshake.MaxMessageSize {
-		return fmt.Errorf("the environment is too large: the message takes %d bytes, and the limit is %d MiB",
-			size, handshake.MaxMessageSize>>20)
+		return fmt.Errorf("%w: the message takes %d bytes, and the limit is %d MiB",
+			ErrTooLarge, size, handshake.MaxMessageSize>>20)
 	}
 	return nil
 }

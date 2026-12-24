@@ -16,6 +16,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jonboulle/clockwork"
@@ -234,13 +235,12 @@ func reportOthers(load *Load, digest []byte, logger *zap.Logger) {
 	reported := map[string]uint64{} // incarnation by instance
 	for {
 		for _, m := range node.Snapshot() {
-			for _, s := range m.States {
-				if s.Name != name || bytes.Equal(s.Payload.Data, digest) || reported[m.Instance] == m.Incarnation {
-					continue
-				}
-				reported[m.Instance] = m.Incarnation
-				logger.Error("an instance uses another simulated environment, restart it to join this one", zap.String("instance", m.Instance))
+			other, uses := digestOf(m)
+			if !uses || bytes.Equal(other, digest) || reported[m.Instance] == m.Incarnation {
+				continue
 			}
+			reported[m.Instance] = m.Incarnation
+			logger.Error("an instance uses another simulated environment, restart it to join this one", zap.String("instance", m.Instance))
 		}
 		select {
 		case <-node.Done():
@@ -250,4 +250,32 @@ func reportOthers(load *Load, digest []byte, logger *zap.Logger) {
 		case <-changed:
 		}
 	}
+}
+
+// Sharing returns the other instances in members that use the same environment as
+// this one. An instance that still waits for it is not one of them, and neither is
+// one that reportOthers complains about.
+func Sharing(members []coordination.Member) []coordination.Member {
+	var own []byte
+	known := false
+	for _, m := range members {
+		if m.Self {
+			own, known = digestOf(m)
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(members), func(m coordination.Member) bool {
+		digest, uses := digestOf(m)
+		return m.Self || !known || !uses || !bytes.Equal(digest, own)
+	})
+}
+
+// digestOf returns the digest of the environment that an instance uses, if it uses one. A
+// digest that is empty is none of this Blitz, so it is another environment.
+func digestOf(m coordination.Member) (digest []byte, uses bool) {
+	for _, s := range m.States {
+		if s.Name == name {
+			return s.Payload.Data, true
+		}
+	}
+	return nil, false
 }
