@@ -55,6 +55,7 @@ func TestSharedEnvironmentSuitsAnyInstance(t *testing.T) {
 		envCfg := config.EnvironmentConfig{SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Counts: config.EnvironmentCounts{Systems: 1, NetworkSystems: 1}}
 		env, err := buildSharedEnvironment(zap.NewNop(), envCfg, []config.Generator{{Type: config.GeneratorTypeJSON}})
 		require.NoError(t, err)
+		env = overTheWire(t, env)
 		gens := allGenerators()
 		require.NoError(t, BindGenerators(env, gens))
 		ordinals := map[config.GeneratorType]int{}
@@ -126,7 +127,7 @@ func TestPlacementInASharedEnvironment(t *testing.T) {
 	// The provider's own placements always fit.
 	env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{Counts: config.EnvironmentCounts{Systems: 1}}, gens)
 	require.NoError(t, err)
-	require.NoError(t, BindGenerators(env, gens))
+	require.NoError(t, BindGenerators(overTheWire(t, env), gens))
 	_, err = buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{}, append(gens, config.Generator{Type: config.GeneratorTypeNop, Machine: "x"}))
 	require.ErrorContains(t, err, "does not describe a host")
 }

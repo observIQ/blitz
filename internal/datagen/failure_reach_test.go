@@ -142,8 +142,54 @@ func TestAPlanWithRoomLeft(t *testing.T) {
 	p, err := newFailurePlanner(env, changeStart, tenMinutes)
 	require.NoError(t, err)
 	p.classes = [][]failureCandidate{p.hardware(), p.services(), p.network(), p.power()}
-	p.reachGenerators(seededRNG(1, "reach"), 0)
+	p.reachGenerators(seededRNG(1, "reach"), 0, bindingsByMachine(env), false)
 	require.Len(t, p.planned, 1)
+}
+
+// One failure can undo what another does. Then the plan stays as it was.
+func TestAPlanKeepsItsGoals(t *testing.T) {
+	env := failingEnvironment(t, 1, described(20, 4, false, webAndProgram))
+	p, err := newFailurePlanner(env, changeStart, tenMinutes)
+	require.NoError(t, err)
+	p.draw(seededRNG(1, "drawn"))
+	bound := bindingsByMachine(env)
+	before := slices.Clone(p.planned)
+	direct, inTurn := bound.reachedBy(before, cascade(p.graph, before))
+	require.Empty(t, len(direct)+len(inTurn), "the test needs a plan that shows nothing")
+	never := goal{met: func([]*Failure, []Consequence) (map[string]bool, map[string]bool) { return map[string]bool{}, nil }}
+	p.goals = []goal{never}
+	p.reachGenerators(seededRNG(1, "reach"), 0, bound, true)
+	require.Equal(t, before, p.planned)
+	require.Len(t, p.goals, 1)
+
+	p.goals = nil
+	p.reachGenerators(seededRNG(1, "reach"), 0, bound, true)
+	require.NotEqual(t, before, p.planned)
+	require.Len(t, p.goals, 1)
+}
+
+// A failure that does what it has to only when it is alone is no use, also for the first
+// goal and without partitions.
+func TestAPlanTakesNothingThatDoesNotHelp(t *testing.T) {
+	env := failingEnvironment(t, 1, described(20, 4, false, webAndProgram))
+	p, err := newFailurePlanner(env, changeStart, tenMinutes)
+	require.NoError(t, err)
+	p.draw(seededRNG(1, "drawn"))
+	before := slices.Clone(p.planned)
+	tried := 0
+	p.meet(seededRNG(1, "reach"), 0, goal{
+		upstream: map[string]bool{env.Machines()[0].ID: true},
+		met: func(failures []*Failure, _ []Consequence) (secondBest, best map[string]bool) {
+			if len(failures) > 1 {
+				return map[string]bool{}, nil
+			}
+			tried++
+			return map[string]bool{}, map[string]bool{failures[0].ID: true}
+		},
+	})
+	require.Positive(t, tried)
+	require.Equal(t, before, p.planned)
+	require.Empty(t, p.goals)
 }
 
 // An object store in several datacenters has no location. No place takes all of it

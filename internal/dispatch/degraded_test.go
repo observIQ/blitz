@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -36,6 +39,140 @@ func degraded(t *testing.T, g config.Generator, n int64, e condition.Effect) *si
 		t.Fatalf("only %d of %d records", tracker.Emitted(), n)
 	}
 	return out
+}
+
+// degradedInTime is degraded for a generator that needs more time than a test has.
+func degradedInTime(t *testing.T, g config.Generator, n int64, e condition.Effect) *sink {
+	t.Helper()
+	clock, tracker := clockwork.NewFakeClock(), count.NewTracker(n)
+	out := running(t, g, clock, tracker, func(on datagen.Endpoint) []condition.Effect {
+		e.Target = on
+		return []condition.Effect{e}
+	})
+	require.Eventually(t, advancing(clock, time.Minute, func() bool { return tracker.Emitted() == n }), 20*time.Second, time.Millisecond)
+	return out
+}
+
+// durations finds how long something took in the text of a log: in a field or phrase that
+// names it, or as the request time before the last field of an NGINX access log.
+var durations = regexp.MustCompile(`(?i)(?:duration|elapsed|took|request_time|response_time)[a-z_]*\W{1,4}(\d+(?:\.\d+)?)|" ([\d.]+) "[^"]*"$`)
+
+// stretched reports whether the durations in the text of the logs are 100 times as long.
+// Only the first in each counts: the message of a JSON log can name another one.
+func stretched(t *testing.T, out *sink) bool {
+	found := 0
+	for _, r := range out.logs {
+		m := durations.FindStringSubmatch(r.Message)
+		if m == nil {
+			continue
+		}
+		digits := strings.ReplaceAll(m[1]+m[2], ".", "") // NGINX has thousandths of a second
+		v, err := strconv.ParseInt(digits, 10, 64)
+		require.NoError(t, err, r.Message)
+		if v%100 != 0 {
+			return false
+		}
+		found++
+	}
+	return found > len(out.logs)/2 // fewer are texts that name a round one now and then
+}
+
+// measures returns what spans and metrics tell about how long things take and how busy
+// the machine is, on average. Each value is larger when that is more.
+func measures(out *sink) map[string]float64 {
+	sums, values := map[string]float64{}, map[string]float64{}
+	add := func(name string, v float64) { sums[name] += v; values[name]++ }
+	for _, s := range out.spans {
+		add("duration", s.EndTime.Sub(s.StartTime).Seconds())
+	}
+	first := map[string]embed.MetricPoint{}
+	for _, p := range out.points {
+		if p.DoubleValue == nil {
+			continue
+		}
+		if p.Name != "process.cpu.time" {
+			add(p.Name, *p.DoubleValue)
+			continue
+		}
+		// It counts since the process began, so what it adds in a second matters.
+		key := fmt.Sprint(p.Metadata.Attributes, p.Metadata.Resource)
+		if f, ok := first[key]; !ok {
+			first[key] = p
+		} else if s := p.Metadata.Timestamp.Sub(f.Metadata.Timestamp).Seconds(); s > 0 {
+			add(p.Name, (*p.DoubleValue-*f.DoubleValue)/s)
+		}
+	}
+	for name := range sums {
+		sums[name] /= values[name]
+	}
+	return sums
+}
+
+// allFail reports whether every record that could report a failure does.
+func allFail(out *sink) bool {
+	failed, all := 0, 0
+	for _, r := range out.logs {
+		all++
+		if slices.Contains([]string{"ERROR", "FATAL", "CRITICAL", "ALERT", "EMERGENCY"}, strings.ToUpper(r.Metadata.Severity)) {
+			failed++
+		}
+	}
+	for _, s := range out.spans {
+		if s.ParentSpanID == "" {
+			all++
+			failed += min(s.StatusCode, 2) / 2
+		}
+	}
+	return all > 0 && failed == all
+}
+
+// What a generator is said to show is what its records do, with each option that changes
+// what is in them.
+func TestGeneratorsShowWhatTheySay(t *testing.T) {
+	gens := hookedGenerators(t)
+	delete(gens, "hardware") // its records are about the components, not how the system works
+	variant := func(of, name string, change func(*config.Generator)) {
+		g := gens[of]
+		change(&g)
+		gens[name] = g
+	}
+	variant("json", "json default", func(g *config.Generator) { g.JSON.Type = "default" })
+	variant("json", "json pii", func(g *config.Generator) { g.JSON.Type = "pii" })
+	variant("kubernetes", "kubernetes cri-o", func(g *config.Generator) { g.Kubernetes.Format = config.KubernetesFormatCRIO })
+	variant("f5 nginx", "f5", func(g *config.Generator) { g.F5.EnabledProducts = nil })
+	variant("hostmetrics", "hostmetrics default", func(g *config.Generator) { g.HostMetrics.Scrapers = nil })
+	variant("hostmetrics", "hostmetrics memory and cpu", func(g *config.Generator) { g.HostMetrics.Scrapers = []string{"memory", "cpu"} })
+	variant("hostmetrics", "hostmetrics memory and disk", func(g *config.Generator) { g.HostMetrics.Scrapers = []string{"memory", "disk"} })
+	for _, s := range config.ValidScrapers {
+		variant("hostmetrics", "hostmetrics "+s, func(g *config.Generator) { g.HostMetrics.Scrapers = []string{s} })
+	}
+	for name, g := range gens {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			records, latency, run := int64(200), 100.0, degraded
+			switch g.Type {
+			case config.GeneratorTypeTraces:
+				latency = 3 // a span is sent when it ends
+			case config.GeneratorTypeHostMetrics:
+				// The same values each time, and long enough for a process to use some time.
+				g.HostMetrics.Seed = 1
+				records, run = 20, degradedInTime
+			case config.GeneratorTypeFile:
+				records = 6 // all lines of the file
+			}
+			usual, slow := run(t, g, records, condition.Effect{}), run(t, g, records, condition.Effect{Latency: latency})
+			var longer []string
+			before := measures(usual)
+			for name, v := range measures(slow) {
+				if v > 1.5*before[name] {
+					longer = append(longer, name)
+				}
+			}
+			require.False(t, stretched(t, usual))
+			require.Equal(t, g.ShowsLatency(), stretched(t, slow) || len(longer) > 0, "%v", longer)
+			require.Equal(t, g.ShowsErrors(), allFail(run(t, g, records, condition.Effect{ErrorShare: 1})))
+		})
+	}
 }
 
 // Every record of a generator that has failures of its own is one when all fail.

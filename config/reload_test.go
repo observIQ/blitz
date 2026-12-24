@@ -35,7 +35,11 @@ func TestALaterLoadTakesOver(t *testing.T) {
 	url := natsURL(t)
 	core, logs := observer.New(zap.ErrorLevel)
 	yaml := func(instance, generator string) []byte {
-		environment := "environment: {traffic: {enabled: true}}"
+		environment := `environment:
+  seed_config: {shared: 3}
+  traffic: {enabled: true}
+  change_events: {duration: 1h}
+  failures: {enabled: true, count: 20}`
 		if instance != "a" { // only the provider has one
 			environment = ""
 		}
@@ -43,7 +47,7 @@ func TestALaterLoadTakesOver(t *testing.T) {
 generator: {type: %s}
 output: {type: nop}
 %s
-coordination: {servers: [%q], instance: %s, environmentProvider: a}
+coordination: {servers: [%q], instance: %s, environmentProvider: a, partitions: [a, b]}
 `, generator, environment, url, instance)
 	}
 	opts := config.EmbedOpts{LogConsumer: &mockConsumer{}, Logger: zap.New(core)}
@@ -54,7 +58,7 @@ coordination: {servers: [%q], instance: %s, environmentProvider: a}
 
 	working := func(want int) {
 		t.Helper()
-		for _, function := range []string{"envshare.reportOthers", "dispatch.(*Conditions).ShareRates"} {
+		for _, function := range []string{"envshare.reportOthers", "dispatch.(*Conditions).ShareRates", "dispatch.traceTimeline"} {
 			require.Eventually(t, func() bool { return goroutines(t, function) == want }, 10*time.Second, 5*time.Millisecond, function)
 		}
 	}

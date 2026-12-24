@@ -227,6 +227,53 @@ func TestInstancesAgreeOnTheUptime(t *testing.T) {
 	}
 }
 
+// reaching returns how many failures show in what the generators of p describe, or -1
+// while it has not said so.
+func (p *process) reaching(t *testing.T) int {
+	t.Helper()
+	for line := range strings.Lines(p.output(t)) {
+		var planned struct {
+			Message         string
+			ReachGenerators int `json:"reach_generators"`
+		}
+		if json.Unmarshal([]byte(line), &planned) == nil && planned.Message == "failures planned" {
+			return planned.ReachGenerators
+		}
+	}
+	return -1
+}
+
+// TestEveryInstanceShowsAFailure runs blitz processes that have the same generators.
+// Without partitions they describe the same machines.
+func TestEveryInstanceShowsAFailure(t *testing.T) {
+	const generators = "generators: [{type: postgres}, {type: json}, {type: nginx}]\n"
+	for _, partitions := range []string{"a,b,c", ""} {
+		for seed := range 2 {
+			t.Run(fmt.Sprintf("partitions %q seed %d", partitions, seed), func(t *testing.T) {
+				t.Parallel()
+				srv := startNATS(t)
+				var all []*process
+				for _, instance := range []string{"a", "b", "c"} {
+					source := generators
+					if instance == "a" {
+						source += fmt.Sprintf("environment: {seed_config: {shared: %d}, failures: {enabled: true}}", seed)
+					}
+					all = append(all, startBlitz(t, coordinatedConfig(t, srv.ClientURL(), instance, "30s", source, filepath.Join(t.TempDir(), "out")), "--coordination-partitions", partitions))
+				}
+				for _, p := range all {
+					if !assert.Eventually(t, func() bool { return p.reaching(t) >= 0 }, coordinationWait, 20*time.Millisecond) {
+						t.Fatal(p.output(t))
+					}
+					require.Positive(t, p.reaching(t))
+				}
+				for _, p := range all {
+					p.stop(t)
+				}
+			})
+		}
+	}
+}
+
 func TestSignalWhileWaitingForTheProvider(t *testing.T) {
 	srv := startNATS(t)
 	b := startBlitz(t, coordinatedConfig(t, srv.ClientURL(), "b", "10m", fewJSONRecords, filepath.Join(t.TempDir(), "out")))

@@ -170,7 +170,7 @@ func TestFailuresAreLogged(t *testing.T) {
 		&datagen.Failure{ID: "failure-1", Kind: datagen.FailureOutOfMemory, State: datagen.FailureDown, Targets: []datagen.Endpoint{nodeOnB},
 			Subject: "s", Time: changeTime, Lead: time.Second, Lasts: time.Minute, Latency: 4, ErrorShare: 0.5, Rate: 2})
 	env.Bind(datagen.Machine{Identity: env.Systems[0]}, datagen.GeneratorBinding{Type: "nginx", Program: "nginx", ShowsErrors: true})
-	_, err := ConditionsOf(zap.New(core), env)
+	_, err := ConditionsOf(zap.New(core), clockwork.NewRealClock(), env)
 	require.NoError(t, err)
 	begin, end := changeTime.Add(time.Second), changeTime.Add(61*time.Second)
 
@@ -196,7 +196,7 @@ func TestFailuresAreLogged(t *testing.T) {
 func TestAnEnvironmentWithoutAGraphHasNoFailures(t *testing.T) {
 	env := failing(&datagen.Failure{ID: "f", State: datagen.FailureDown, Targets: []datagen.Endpoint{nodeOnB}, Time: changeTime, Lasts: 1})
 	env.Relationships = append(env.Relationships, nil)
-	_, err := ConditionsOf(zap.NewNop(), env)
+	_, err := ConditionsOf(zap.NewNop(), clockwork.NewRealClock(), env)
 	require.Error(t, err)
 }
 

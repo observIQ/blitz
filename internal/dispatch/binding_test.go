@@ -118,8 +118,8 @@ func TestMachinesReportTheirGenerators(t *testing.T) {
 		}
 	}
 	require.Equal(t, []datagen.GeneratorBinding{
-		{Type: "json", Program: hostIdentity(env, gens[2], 0).Program(), ShowsErrors: true, Workers: 2, Rate: time.Second},
-		{Type: "hostmetrics", Workers: 1, Rate: time.Minute},
+		{Type: "json", Program: hostIdentity(env, gens[2], 0).Program(), ShowsErrors: true, ShowsLatency: true, Workers: 2, Rate: time.Second},
+		{Type: "hostmetrics", ShowsLatency: true, Workers: 1, Rate: time.Minute},
 		{Type: "postgres", Application: datagen.AppPostgreSQL, Program: datagen.AppPostgreSQL, ShowsErrors: true, Workers: 4, Rate: time.Millisecond},
 		{Type: "f5", Application: datagen.AppNginx, Program: datagen.AppNginx, Workers: 1, Rate: time.Second, Share: gens[5].F5.ShareFrom(catalog.HostNGINX)},
 	}, placed)
