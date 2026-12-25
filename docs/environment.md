@@ -2,8 +2,8 @@
 
 Blitz can generate telemetry that describes a coherent, simulated fleet of hosts
 rather than the single machine the process runs on. A `datagen.Environment` is a
-cross-referenced graph of identities — a domain, networks, users, groups,
-systems, appliances, and other machines — built deterministically from seeds.
+cross-referenced graph of identities — networks, users, systems, appliances,
+other machines and, on request, a domain with its groups — built deterministically from seeds.
 When an environment is configured, every generator resolves a simulated host
 from it and stamps that host's identity onto each emitted record.
 
@@ -23,8 +23,11 @@ configuration.
 
 ```yaml
 environment:
-  # AD/DNS domain for the fleet. Default: blitz.local
+  # DNS name of the domain that the machines are in. Without one of the settings
+  # below under "Domain", there is no domain.
   domain_name: corp.example.com
+  # Software of the domain controllers: windows or samba. Default: windows
+  domain_type: windows
 
   # Per-identity-type determinism. Each field is optional; an omitted field
   # randomizes that identity type, while an explicit value — including 0 — is a
@@ -71,7 +74,7 @@ environment:
   counts:
     systems: 20         # machines (default 20)
     users: 50           # default 50, at most 98990
-    groups: 10          # default 10, and three groups of computers
+    groups: 10          # default 10, and three groups of computers; needs a domain
     networks: 4         # subnets (default 4, at most 57860); full ones get more, see Addresses
     storage_systems: 2  # storage arrays (default 2)
     network_systems: 4  # network devices (default 4)
@@ -80,7 +83,7 @@ environment:
     hci_nodes: 3        # hyperconverged nodes (default 3, the smallest cluster)
     mainframes: 1       # default 1
     edge_gateways: 2    # edge and IoT gateways (default 2)
-    domain_admins: 0    # exact Domain Admins membership; 0 = user-count-scaled default
+    domain_admins: 0    # exact Domain Admins membership, which asks for a domain; 0 = user-count-scaled default
 ```
 
 Counts must not be negative, and `hci_nodes` must not be 1 or 2, since a cluster has at least 3 nodes. The config
@@ -96,6 +99,93 @@ variable, such as `--environment-seed-config-shared` or
 
 Several instances can share one environment, or divide its machines among them.
 See [Coordinating Several Instances](coordination.md).
+
+## Domain
+
+The environment has a domain only when the configuration asks for one. Any of these
+does:
+
+| Setting | Why |
+|---------|-----|
+| `environment.domain_name` | It names the domain. |
+| `environment.domain_type` | It says what the domain controllers run. |
+| `environment.counts.domain_admins` above 0 | Its members are in a group of the domain. |
+| A `wel` generator with `role: dc` | It describes a domain controller. |
+
+Other settings do not: `counts.groups` and `seed_config.domains` have an effect only
+in an environment with a domain, and `domain` of the `wel` generator only changes what
+that generator writes.
+
+**With a domain**, every machine is a member, and there is at least one domain
+controller. When none was drawn, the first Windows server takes the role, and keeps
+its hardware, address and host ID. A fleet without a Windows server gets one more
+machine, on top of `counts.systems`. The name is `domain_name`, or `blitz.local`.
+What the controllers run is up to `domain_type`: `windows`, which is the default, or
+`samba` for [Samba on Linux](#samba-domains).
+
+**Without a domain**, Windows machines are in a workgroup, and nothing in the
+environment comes from a directory:
+
+- There are no domain controllers, no groups and no organizational units. A machine
+  that was drawn as a domain controller is a standalone Windows server.
+- Users have a name, an email address and a department, but no SID, no user principal
+  name (UPN) and no distinguished name.
+- No account belongs to a domain. IIS runs as its virtual account,
+  `IIS APPPOOL\DefaultAppPool`, and no host runs Exchange or SharePoint, which
+  need a domain.
+- There is no certificate authority, so the environment has no certificates.
+- No machine depends on a domain controller or opens a connection to one.
+- The names of machines still end in `blitz.local`, since a DNS name needs no domain.
+
+The other machines keep their names, hardware and addresses either way. A shared environment
+follows the settings and generators of the instance that
+[provides it](coordination.md#the-shared-environment).
+
+### Samba domains
+
+With `domain_type: samba`, the domain controllers are Linux machines that run Samba as
+an Active Directory domain controller. The other machines are the same as in a Windows
+domain, and Windows and Linux machines can both be members.
+
+A controller runs one of these releases, with the Samba version that belongs to it:
+
+| Release | Samba | Service |
+|---------|-------|---------|
+| Debian 11 | 4.13 | `samba-ad-dc` |
+| Ubuntu 22.04 | 4.15 | `samba-ad-dc` |
+| Debian 12 | 4.17 | `samba-ad-dc` |
+| Red Hat Enterprise Linux 9.3 | 4.18 | `samba` |
+| Fedora 39 | 4.19 | `samba` |
+
+Red Hat's own Samba packages leave out the domain controller. A controller on Red Hat
+Enterprise Linux stands for one whose administrators rebuilt the source package with
+that role. Samba calls that build experimental, since it uses MIT Kerberos. The values
+come from Rocky Linux.
+
+Controllers in production run the release of the other Linux servers there if it is in
+the table, and otherwise all the same one. When none was drawn, the first server with
+such a release takes the role.
+
+These things differ from a Windows domain:
+
+- One service has everything that is a service of its own on Windows: DNS, Kerberos,
+  LDAP, SMB and replication. `chronyd` serves the time. Every controller follows
+  `ntp-03` or `ntp-04`, and Windows machines follow a controller.
+- The functional level is 2008 R2.
+- There is no certificate authority, so web servers and object stores have no
+  certificate. Each controller makes its own at its first start. It is valid for 700
+  days, and nobody looks after it.
+- IIS runs as a domain user, `svc-iis-<tier>`, because Samba has group managed service
+  accounts only since version 4.21.
+- No host runs Exchange, which Microsoft supports only with controllers that run
+  Windows. SharePoint can be there: we found nothing that Microsoft has published on
+  SharePoint with Samba, for or against.
+- A controller has no Windows event log. A `wel` generator with `role: dc` is an error,
+  and one without a role describes a member.
+- The `hostmetrics` generator reports the processes of Samba. Their number, names,
+  sizes and use of the processor are those of a real controller of that release without
+  clients. On Red Hat Enterprise Linux, they have no `process.disk.io` and no
+  `process.open_file_descriptors`, since those were not measured.
 
 ## How generators map to hosts
 
@@ -118,7 +208,7 @@ component name picks among the eligible hosts only.
 
 | Generator      | Eligible hosts                  | Why                                             |
 |----------------|---------------------------------|-------------------------------------------------|
-| `wel`          | Windows; role per `role` (unset: DC, server, or workstation) | Windows Event Log exists only on Windows; the event pool follows the host's role |
+| `wel`          | Windows; role per `role` (unset: DC if there is one, server, or workstation) | Windows Event Log exists only on Windows; the event pool follows the host's role |
 | `kubernetes`   | Linux servers                   | CRI-O container logs come from Linux nodes      |
 | `hostmetrics`  | the configured `os` (unset: linux), any role | it emits that OS's metric set       |
 | `postgres`     | servers running PostgreSQL      | the logs come from that server's database       |
@@ -242,7 +332,8 @@ you set one.
 `wel` also follows the host's domain membership, as real Windows does. A
 domain-joined host writes its FQDN in `<Computer>` (`DC01.contoso.local`) and
 its NetBIOS domain as the account domain (`CONTOSO`), while payload fields keep
-the short name. A workgroup host writes its bare name and `WORKGROUP`. A set
+the short name. A host in no domain writes its bare name, `WORKGROUP` as the domain
+of its own account, and its name as the domain of its users, who are local. A set
 `domain` wins over the host's domain.
 
 > Finer per-worker granularity — one distinct host per worker within a single
@@ -312,10 +403,10 @@ as in a real fleet. The clocks form an NTP hierarchy:
 |---------|-----------------|---------|-------------|
 | `ntp-01`, `ntp-02` | a reference clock | 1 | microseconds |
 | `ntp-03`, `ntp-04` | `ntp-01` or `ntp-02` | 2 | under 1 ms, up to 2 ms |
-| The first domain controller (the PDC emulator) | `ntp-01` or `ntp-02` | 2 | about 1 ms, up to 10 ms |
-| Other domain controllers | the first one | 3 | about 1 ms, up to 20 ms |
-| Windows servers and workstations | a domain controller, or `ntp-03` or `ntp-04` when there is none | 3 or 4 | 5 ms, up to about 180 ms |
-| Every other host, and hyperconverged nodes | `ntp-03` or `ntp-04` | 3 | under 1 ms, up to 4 ms |
+| The first Windows domain controller (the PDC emulator) | `ntp-01` or `ntp-02` | 2 | about 1 ms, up to 10 ms |
+| Other Windows domain controllers | the first one | 3 | about 1 ms, up to 20 ms |
+| Windows servers and workstations | a domain controller, or `ntp-03` or `ntp-04` without a domain | 3 or 4 | 5 ms, up to about 180 ms |
+| Every other host, Samba domain controllers, and hyperconverged nodes | `ntp-03` or `ntp-04` | 3 | under 1 ms, up to 4 ms |
 | Appliances and mainframes | `ntp-03` or `ntp-04` | 3 | under 1 ms, up to 10 ms |
 
 The four `ntp` servers are part of the environment, but no generator describes
@@ -481,10 +572,15 @@ its users, machines and software have. Each belongs to something that exists: a
 service account is used by software that runs on its machines, a certificate names
 a real host, and a role's members are users.
 
+This section describes an environment with a [domain](#domain). Without one, only the
+accounts of a host, those on an object store with their access keys, and the roles and
+vaults of the object stores are there. A [Samba domain](#samba-domains) has other
+certificates and another account for IIS.
+
 | Identity | What the environment holds |
 |----------|----------------------------|
 | Organizational units | Every OU that the distinguished names of users, groups and machines mention. |
-| Domain controllers | Every host with that role. When none was drawn, the first Windows server takes the role. The first one holds all five operations master (FSMO) roles and runs the domain's certificate authority. It is also the PDC emulator that the other clocks follow. Controllers at the main site are in the first Active Directory site, and those elsewhere in the last. |
+| Domain controllers | Every host with that role. The first one holds all five operations master (FSMO) roles and runs the domain's certificate authority. It is also the PDC emulator that the other clocks follow. Controllers at the main site are in the first Active Directory site, and those elsewhere in the last. |
 | Computer accounts | One for each host, with a security identifier (SID) and service principal names (SPNs). The name is the hostname in capitals, cut to 15 characters as Windows does. |
 | Groups of computers | `Domain Computers` lists every host but the domain controllers, `Domain Controllers` lists those, and `Cert Publishers` lists the host that runs the certificate authority. They come on top of `counts.groups`. |
 | Service accounts | See the next table. |
@@ -496,6 +592,8 @@ a real host, and a role's members are users.
 |-----------------|------|---------|
 | `krbtgt` | Domain user, disabled | The Kerberos service of every domain controller |
 | `svc-iis-<tier>$` | Group managed service account (gMSA) | IIS, on all its hosts in the tier |
+| `svc-iis-<tier>` | Domain user | IIS, in a Samba domain |
+| `IIS APPPOOL\DefaultAppPool` | Virtual account of the host | IIS, without a domain |
 | `svc-sp-<tier>` | Domain user | SharePoint, on all its hosts in the tier |
 | `NT SERVICE\MSSQLSERVER` | Virtual account of the host | SQL Server |
 | `postgres`, `mysql`, `www-data` and others | Local account of the host | The database, web server or daemon that runs as it |
@@ -506,9 +604,7 @@ value for it, and it holds no private keys. An access key ID is a random string
 that no system accepts, and it does not have the form of an AWS one.
 
 The object stores are the only systems in the environment with access management
-of their own, so there are no identities of a cloud provider. A fleet without a
-Windows server has no domain controller. It then has no `krbtgt` account, and nothing
-in it runs the certificate authority.
+of their own, so there are no identities of a cloud provider.
 
 The `security` seed drives what is random here: times, serial numbers, and which
 users hold a role or look after an account. Instances that share an environment
@@ -538,7 +634,7 @@ and still serves the others.
 
 | Who | Needs | Enough | Otherwise |
 |-----|-------|--------|-----------|
-| Every host except domain controllers | A domain controller, for DNS and sign-in | One of two | Degraded |
+| Every host except domain controllers, in a [domain](#domain) | A domain controller, for DNS and sign-in | One of two | Degraded |
 | Exchange | A domain controller | One of two | Down |
 | IIS, .NET and SharePoint | SQL Server | The primary or its standby | Down |
 | Node.js | PostgreSQL or MySQL | The primary or its standby | Down |
@@ -941,7 +1037,7 @@ resolved host's identity, following OpenTelemetry semantic conventions:
 | `host.id`                     | OS-appropriate machine id (machine-id / GUID / UUID)       |
 | `host.arch`                   | CPU architecture (semconv `host.arch` value)               |
 | `os.type`                     | semconv value — macOS is reported as `darwin`              |
-| `os.name`                     | e.g. `Ubuntu`, `Microsoft Windows Server 2022`, `macOS`; a domain controller always runs Windows Server |
+| `os.name`                     | e.g. `Ubuntu`, `Microsoft Windows Server 2022`, `macOS`; a domain controller runs Windows Server, or Linux in a [Samba domain](#samba-domains) |
 | `os.version`                  | e.g. `22.04.5`, `10.0.20348.2762`, `14.6.1`                |
 | `os.build_id`                 | kernel release / Windows build number / macOS build        |
 | `os.description`              | e.g. `Ubuntu 22.04.5 LTS`                                   |

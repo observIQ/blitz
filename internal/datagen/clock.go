@@ -296,10 +296,10 @@ type upstreamClock struct {
 // assignClocks gives env its time servers and every machine its clock.
 //
 // Two servers follow a reference clock and two more follow those. As in an
-// Active Directory domain, the first domain controller holds the PDC emulator
-// role and follows an outside server, the other controllers follow it, and
-// Windows members follow any controller. Every other machine follows a
-// stratum 2 server.
+// Active Directory domain, the first Windows domain controller holds the PDC
+// emulator role and follows an outside server, the other ones follow it, and
+// Windows members follow any controller. Every other machine, Samba controllers
+// too, follows a stratum 2 server.
 func assignClocks(env *Environment, seed int64) {
 	draw := func(id string, kind clockKind, upstreams []upstreamClock) *MachineClock {
 		// Each machine has its own RNG, so a machine more or less in the fleet
@@ -344,12 +344,15 @@ func assignClocks(env *Environment, seed int64) {
 		if !ok || s.Role != RoleDC {
 			continue
 		}
-		upstreams := primaries
-		if len(controllers) > 0 {
+		kind, upstreams := domainControllerClock, primaries
+		switch {
+		case s.OSInfo.Type == OSLinux: // Samba leaves the time to chrony
+			kind, upstreams = chronyClock, secondaries
+		case len(controllers) > 0:
 			upstreams = controllers[:1]
 		}
 		if s.Clock == nil {
-			s.Clock = draw(m.ID, domainControllerClock, upstreams)
+			s.Clock = draw(m.ID, kind, upstreams)
 		}
 		controllers = append(controllers, upstreamClock{s.Hostname, s.Clock.Stratum})
 	}

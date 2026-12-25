@@ -43,9 +43,12 @@ const (
 	appOpenJDK    = "OpenJDK Runtime Environment"
 
 	serviceKDC       = "KDC"
+	serviceTime      = "W32Time"
 	serviceSQLServer = "MSSQLSERVER"
 	virtualPrefix    = `NT SERVICE\`
+	appPoolPrefix    = `IIS APPPOOL\`
 	accountKRBTGT    = "krbtgt"
+	accountAppPool   = appPoolPrefix + "DefaultAppPool" // of the default web site
 	accountSQLServer = virtualPrefix + serviceSQLServer
 )
 
@@ -150,7 +153,11 @@ func (a *securityAssigner) sid(rid int) string {
 	return fmt.Sprintf("%s-%d", a.env.Domain.DomainSID, rid)
 }
 
+// directory returns nil when there is no domain.
 func (a *securityAssigner) directory() *Directory {
+	if a.env.Domain == nil {
+		return nil
+	}
 	d := &Directory{}
 	domain := a.env.Domain
 	names := map[string]bool{}
@@ -183,12 +190,18 @@ func (a *securityAssigner) directory() *Directory {
 			// Installing a domain gives its first controller every role.
 			// assignClocks makes the same one the PDC emulator.
 			dc.FSMORoles = []FSMORole{FSMOSchemaMaster, FSMODomainNamingMaster, FSMORIDMaster, FSMOPDCEmulator, FSMOInfrastructureMaster}
-			d.CAHost = s.Hostname
+			if domain.CA != nil {
+				d.CAHost = s.Hostname
+			}
 		}
 		d.DomainControllers = append(d.DomainControllers, dc)
 		account.UserAccountControl = UACServerTrustAccount | UACTrustedForDelegation
 		account.PrimaryGroupID = ridDomainControllers
-		account.ServicePrincipalNames = append(account.ServicePrincipalNames, controllerSPNs(name, s.FQDN, dc.DSAGUID, domain)...)
+		names := controllerSPNs
+		if domain.Type == DomainSamba {
+			names = sambaControllerSPNs
+		}
+		account.ServicePrincipalNames = append(account.ServicePrincipalNames, names(name, s.FQDN, dc.DSAGUID, domain)...)
 	}
 	a.addComputerGroups(d)
 	d.OrganizationalUnits = a.organizationalUnits()
@@ -286,14 +299,22 @@ func controllerSPNs(name, fqdn, guid string, domain *DomainIdentity) []string {
 		"ldap/" + fqdn + "/" + domain.Name,
 		"ldap/" + guid + "._msdcs." + domain.ForestName,
 		"GC/" + fqdn + "/" + domain.ForestName,
-		"E3514235-4B06-11D1-AB04-00C04FC2DCD2/" + guid + "/" + domain.Name, // directory replication
+		replicationSPN(guid, domain),
 	}
+}
+
+func replicationSPN(guid string, domain *DomainIdentity) string {
+	return "E3514235-4B06-11D1-AB04-00C04FC2DCD2/" + guid + "/" + domain.Name
 }
 
 func (a *securityAssigner) serviceAccounts() []*ServiceAccount {
 	var out []*ServiceAccount
-	dc := domainToDC(a.env.Domain.Name)
-	if controllers := a.env.Directory.DomainControllers; len(controllers) > 0 {
+	joined := a.env.Domain != nil
+	var dc string
+	if joined {
+		dc = domainToDC(a.env.Domain.Name)
+	}
+	if joined && len(a.env.Directory.DomainControllers) > 0 {
 		account := &ServiceAccount{
 			Name:     accountKRBTGT,
 			Kind:     ServiceAccountDomainUser,
@@ -303,7 +324,11 @@ func (a *securityAssigner) serviceAccounts() []*ServiceAccount {
 			// It cannot be enabled. Nobody signs in with it.
 			UserAccountControl: UACNormalAccount | UACAccountDisable,
 		}
-		for _, c := range controllers {
+		if a.env.Domain.Type == DomainSamba {
+			// The controllers have the application in common, but not the name of its unit.
+			account.Services, account.Applications = nil, []string{AppSamba}
+		}
+		for _, c := range a.env.Directory.DomainControllers {
 			account.Hosts = append(account.Hosts, c.Hostname)
 		}
 		out = append(out, account)
@@ -318,6 +343,8 @@ func (a *securityAssigner) serviceAccounts() []*ServiceAccount {
 				account := &ServiceAccount{Name: name, Kind: ServiceAccountLocal, Hosts: []string{s.Hostname}}
 				if service, ok := strings.CutPrefix(name, virtualPrefix); ok {
 					account.Kind, account.SID = ServiceAccountVirtual, serviceSID(service)
+				} else if pool, ok := strings.CutPrefix(name, appPoolPrefix); ok {
+					account.Kind, account.SID = ServiceAccountVirtual, appPoolSID(pool)
 				}
 				local[name] = account
 				out = append(out, account)
@@ -335,13 +362,19 @@ func (a *securityAssigner) serviceAccounts() []*ServiceAccount {
 			if app.Name == AppPostgreSQL && s.OSInfo.Type == OSOpenBSD {
 				name = "_postgresql"
 			}
+			if app.Name == appIIS && !joined {
+				name = accountAppPool // the account that IIS sets up itself
+			}
 			if name != "" {
 				account := onHost(name)
 				account.Applications = append(account.Applications, app.Name)
 			}
 			template, ok := sharedAccounts[app.Name]
-			if !ok || template.kind == ServiceAccountObjectStore && len(a.env.ObjectStores) == 0 {
+			if !ok || template.kind == ServiceAccountObjectStore && len(a.env.ObjectStores) == 0 || template.kind != ServiceAccountObjectStore && !joined {
 				continue
+			}
+			if template.kind == ServiceAccountGroupManaged && a.env.Domain.Type == DomainSamba {
+				template.kind = ServiceAccountDomainUser // Samba has none of the others before 4.21
 			}
 			name = "svc-" + template.name + "-" + tierCodes[s.Tier]
 			account := shared[name]
@@ -383,13 +416,17 @@ func builtInAccount(name string) bool {
 
 // serviceSID returns the SID of the virtual account of a Windows service, which
 // Windows computes from the service's name.
-func serviceSID(service string) string {
+func serviceSID(service string) string { return virtualSID("S-1-5-80", strings.ToUpper(service)) }
+
+// appPoolSID is serviceSID for the account of an IIS application pool.
+func appPoolSID(pool string) string { return virtualSID("S-1-5-82", strings.ToLower(pool)) }
+
+func virtualSID(sid, account string) string {
 	var name []byte
-	for _, c := range utf16.Encode([]rune(strings.ToUpper(service))) {
+	for _, c := range utf16.Encode([]rune(account)) {
 		name = binary.LittleEndian.AppendUint16(name, c)
 	}
 	sum := sha1.Sum(name) // #nosec G401 -- an identifier, not protection
-	sid := "S-1-5-80"
 	for i := 0; i < len(sum); i += 4 {
 		sid += fmt.Sprintf("-%d", binary.LittleEndian.Uint32(sum[i:]))
 	}
@@ -409,11 +446,13 @@ func (a *securityAssigner) credentials() []*Credential {
 		out = append(out, c)
 		return c
 	}
-	for _, u := range a.env.Users {
-		add(CredentialUserPassword, u.Username, passwordDays, true)
-	}
-	for _, c := range a.env.Directory.ComputerAccounts {
-		add(CredentialComputerPassword, c.SAMAccountName, managedPasswordDays, true)
+	if a.env.Domain != nil {
+		for _, u := range a.env.Users {
+			add(CredentialUserPassword, u.Username, passwordDays, true)
+		}
+		for _, c := range a.env.Directory.ComputerAccounts {
+			add(CredentialComputerPassword, c.SAMAccountName, managedPasswordDays, true)
+		}
 	}
 	for _, s := range a.env.ServiceAccounts {
 		switch {
@@ -451,8 +490,22 @@ func accessKeyID(r *rand.Rand) string {
 	return string(id)
 }
 
+// certificates are those that the domain's CA issued, or in a Samba domain, those that
+// the controllers made for themselves.
 func (a *securityAssigner) certificates() []*ServerCertificate {
+	if a.env.Domain == nil {
+		return nil
+	}
 	var out []*ServerCertificate
+	if a.env.Domain.Type == DomainSamba {
+		for _, s := range a.env.Systems {
+			if s.Role == RoleDC {
+				r := a.rng("certificate", systemID(s.Hostname))
+				out = append(out, sambaCertificate(r, s, a.ago(r, sambaCertificateDays-1)))
+			}
+		}
+		return out
+	}
 	issue := func(machine, service, app, template, fqdn string) {
 		r := a.rng("certificate", machine+"/"+cmp.Or(service, app))
 		from := a.ago(r, certificateMaxAge)

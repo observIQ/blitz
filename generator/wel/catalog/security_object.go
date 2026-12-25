@@ -3,6 +3,7 @@ package catalog
 import (
 	"fmt"
 	"math/rand"
+	"slices"
 )
 
 const (
@@ -70,8 +71,8 @@ func init() {
 func generateHandleRequested(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 	objType := objectTypes[r.Intn(len(objectTypes))] // #nosec G404
 	objName := filePaths[r.Intn(len(filePaths))]     // #nosec G404
-	user := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	_ = PickUsername(r, opts.Usernames)              // drawn so that what follows stays the same
+	data := append(subjectFields(r, opts, anyService...),
 		EventDataField{Name: "ObjectServer", Value: "Security"},
 		EventDataField{Name: "ObjectType", Value: objType},
 		EventDataField{Name: "ObjectName", Value: objName},
@@ -85,7 +86,7 @@ func generateHandleRequested(r *rand.Rand, opts *GenerateOpts) ([]EventDataField
 		EventDataField{Name: "ResourceAttributes", Value: "-"},
 	)
 	msg := fmt.Sprintf("A handle to an object was requested.\n\nSubject:\n\tAccount Name:\t\t%s\n\nObject:\n\tObject Type:\t\t%s\n\tObject Name:\t\t%s",
-		user, objType, objName)
+		data[1].Value, objType, objName)
 	return data, msg
 }
 
@@ -97,8 +98,8 @@ func generateRegistryValueModified(r *rand.Rand, opts *GenerateOpts) ([]EventDat
 		`HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate`,
 	}
 	regPath := regPaths[r.Intn(len(regPaths))] // #nosec G404
-	user := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	_ = PickUsername(r, opts.Usernames)        // drawn so that what follows stays the same
+	data := append(subjectFields(r, opts, anyService...),
 		EventDataField{Name: "ObjectName", Value: regPath},
 		EventDataField{Name: "ObjectValueName", Value: "TestValue"},
 		EventDataField{Name: "HandleId", Value: RandomHexID(r, 4)},
@@ -111,12 +112,12 @@ func generateRegistryValueModified(r *rand.Rand, opts *GenerateOpts) ([]EventDat
 		EventDataField{Name: "ProcessName", Value: `C:\Windows\regedit.exe`},
 	)
 	msg := fmt.Sprintf("A registry value was modified.\n\nSubject:\n\tAccount Name:\t\t%s\n\nObject:\n\tObject Name:\t\t%s",
-		user, regPath)
+		data[1].Value, regPath)
 	return data, msg
 }
 
 func generateHandleClosed(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	data := append(subjectFields(r, opts),
+	data := append(subjectFields(r, opts, anyService...),
 		EventDataField{Name: "ObjectServer", Value: "Security"},
 		EventDataField{Name: "HandleId", Value: RandomHexID(r, 4)},
 		EventDataField{Name: "ProcessId", Value: RandomProcessID(r)},
@@ -127,7 +128,7 @@ func generateHandleClosed(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, s
 }
 
 func generateObjectDeleted(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	data := append(subjectFields(r, opts),
+	data := append(subjectFields(r, opts, anyService...),
 		EventDataField{Name: "ObjectServer", Value: "Security"},
 		EventDataField{Name: "HandleId", Value: RandomHexID(r, 4)},
 		EventDataField{Name: "ProcessId", Value: RandomProcessID(r)},
@@ -140,8 +141,8 @@ func generateObjectDeleted(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, 
 
 func generateObjectAccess(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 	objName := filePaths[r.Intn(len(filePaths))] // #nosec G404
-	user := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	_ = PickUsername(r, opts.Usernames)          // drawn so that what follows stays the same
+	data := append(subjectFields(r, opts, anyService...),
 		EventDataField{Name: "ObjectServer", Value: "Security"},
 		EventDataField{Name: "ObjectType", Value: "File"},
 		EventDataField{Name: "ObjectName", Value: objName},
@@ -153,14 +154,14 @@ func generateObjectAccess(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, s
 		EventDataField{Name: "ResourceAttributes", Value: "-"},
 	)
 	msg := fmt.Sprintf("An attempt was made to access an object.\n\nSubject:\n\tAccount Name:\t\t%s\n\nObject:\n\tObject Name:\t\t%s",
-		user, objName)
+		data[1].Value, objName)
 	return data, msg
 }
 
 func generatePermissionsChanged(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 	objName := filePaths[r.Intn(len(filePaths))] // #nosec G404
-	user := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	_ = PickUsername(r, opts.Usernames)          // drawn so that what follows stays the same
+	data := append(subjectFields(r, opts, anyService...),
 		EventDataField{Name: "ObjectServer", Value: "Security"},
 		EventDataField{Name: "ObjectType", Value: "File"},
 		EventDataField{Name: "ObjectName", Value: objName},
@@ -171,31 +172,36 @@ func generatePermissionsChanged(r *rand.Rand, opts *GenerateOpts) ([]EventDataFi
 		EventDataField{Name: "ProcessName", Value: `C:\Windows\explorer.exe`},
 	)
 	msg := fmt.Sprintf("Permissions on an object were changed.\n\nSubject:\n\tAccount Name:\t\t%s\n\nObject:\n\tObject Name:\t\t%s",
-		user, objName)
+		data[1].Value, objName)
 	return data, msg
 }
 
+// pickShare draws a share. Only a domain controller has NETLOGON and SYSVOL.
+func (o *GenerateOpts) pickShare(r *rand.Rand) string {
+	return chooseIf(r, sharePaths, o.controlsDomain(), `\\*\NETLOGON`, `\\*\SYSVOL`)
+}
+
 func generateNetworkShareAccessed(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	idx := r.Intn(len(sharePaths)) // #nosec G404
-	user := PickUsername(r, opts.Usernames)
+	share := opts.pickShare(r)
+	_ = PickUsername(r, opts.Usernames) // drawn so that what follows stays the same
 	data := append(subjectFields(r, opts),
-		EventDataField{Name: "ShareName", Value: sharePaths[idx]},
-		EventDataField{Name: "ShareLocalPath", Value: shareLocalPaths[idx]},
+		EventDataField{Name: "ShareName", Value: share},
+		EventDataField{Name: "ShareLocalPath", Value: shareLocalPaths[slices.Index(sharePaths, share)]},
 		EventDataField{Name: "IpAddress", Value: PickIP(r, opts.IPs)},
 		EventDataField{Name: "IpPort", Value: RandomPort(r)},
 	)
 	msg := fmt.Sprintf("A network share object was accessed.\n\nSubject:\n\tAccount Name:\t\t%s\n\nNetwork Information:\n\tShare Name:\t\t%s",
-		user, sharePaths[idx])
+		data[1].Value, share)
 	return data, msg
 }
 
 func generateDetailedFileShare(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	idx := r.Intn(len(sharePaths)) // #nosec G404
+	share := opts.pickShare(r)
 	relTarget := `Documents\report.docx`
-	user := PickUsername(r, opts.Usernames)
+	_ = PickUsername(r, opts.Usernames) // drawn so that what follows stays the same
 	data := append(subjectFields(r, opts),
-		EventDataField{Name: "ShareName", Value: sharePaths[idx]},
-		EventDataField{Name: "ShareLocalPath", Value: shareLocalPaths[idx]},
+		EventDataField{Name: "ShareName", Value: share},
+		EventDataField{Name: "ShareLocalPath", Value: shareLocalPaths[slices.Index(sharePaths, share)]},
 		EventDataField{Name: "RelativeTargetName", Value: relTarget},
 		EventDataField{Name: "AccessMask", Value: RandomAccessMask(r)},
 		EventDataField{Name: "AccessList", Value: "%%4416"},
@@ -203,6 +209,6 @@ func generateDetailedFileShare(r *rand.Rand, opts *GenerateOpts) ([]EventDataFie
 		EventDataField{Name: "IpPort", Value: RandomPort(r)},
 	)
 	msg := fmt.Sprintf("A network share object was checked.\n\nSubject:\n\tAccount Name:\t\t%s\n\nShare:\n\tShare Name:\t\t%s\n\tRelative Target:\t%s",
-		user, sharePaths[idx], relTarget)
+		data[1].Value, share, relTarget)
 	return data, msg
 }

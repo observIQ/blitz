@@ -17,7 +17,7 @@ type Directory struct {
 	// ComputerAccounts holds one account for each system, in list order.
 	ComputerAccounts []*ComputerAccount
 	// CAHost is the hostname of the system that runs the domain's CA. Empty
-	// when the fleet has no domain controller.
+	// when the fleet has no domain controller, and in a Samba domain, which has no CA.
 	CAHost string
 }
 
@@ -136,14 +136,15 @@ type Credential struct {
 	DueAt time.Time
 }
 
-// ServerCertificate is a certificate that the domain's CA issued to software on
-// a machine, besides the machine's own SystemIdentity.Cert.
+// ServerCertificate is a certificate of software on a machine, besides the machine's own
+// SystemIdentity.Cert. The domain's CA issued it. A Samba domain has none, and its domain
+// controllers make one for themselves.
 type ServerCertificate struct {
 	MachineID   string // references Machine.ID
 	Service     string // ServiceIdentity.Name, or empty
 	Application string // ApplicationIdentity.Name, or empty
-	Template    string // the AD CS certificate template, "Web Server"
-	Owner       string // username of the person responsible for renewing it
+	Template    string // the AD CS certificate template, "Web Server", or empty for one that the software made
+	Owner       string // username of the person responsible for renewing it, or empty for such a one
 	Cert        CertInfo
 }
 
@@ -178,7 +179,8 @@ type AccessGrant struct {
 }
 
 // ValidateSecurity reports the first reference of env's security identities
-// that names nothing in env, or a certificate that env's CA did not issue.
+// that names nothing in env, or a certificate that env's CA did not issue. In a Samba
+// domain, which has no CA, a certificate can be its own issuer.
 func ValidateSecurity(env *Environment) error {
 	users, systems, machines, stores := map[string]bool{}, map[string]*SystemIdentity{}, map[string]bool{}, map[string]bool{}
 	for _, u := range env.Users {
@@ -261,7 +263,8 @@ func ValidateSecurity(env *Environment) error {
 		if c.Owner != "" && !users[c.Owner] {
 			return fmt.Errorf("certificate %q belongs to %q, who is no user", c.Cert.SerialNumber, c.Owner)
 		}
-		if env.Domain == nil || env.Domain.CA == nil || env.Domain.CA.CommonName != c.Cert.Issuer {
+		ownIssuer := env.Domain != nil && env.Domain.Type == DomainSamba && c.Cert.Issuer == c.Cert.SubjectCN
+		if !ownIssuer && (env.Domain == nil || env.Domain.CA == nil || env.Domain.CA.CommonName != c.Cert.Issuer) {
 			return fmt.Errorf("certificate %q is from %q, which is not the domain's CA", c.Cert.SerialNumber, c.Cert.Issuer)
 		}
 	}

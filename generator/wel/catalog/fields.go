@@ -109,9 +109,10 @@ func PickIP(r *rand.Rand, ips []string) string {
 // LogonTypes are the valid Windows logon type values.
 var LogonTypes = []string{"2", "3", "4", "5", "7", "8", "9", "10", "11"}
 
-// RandomLogonType returns a random logon type value.
-func RandomLogonType(r *rand.Rand) string {
-	return LogonTypes[r.Intn(len(LogonTypes))] // #nosec G404
+// pickLogonType draws a logon type. A cached logon (11) is one of a domain account while no
+// domain controller can be reached, so a controller has none.
+func (o *GenerateOpts) pickLogonType(r *rand.Rand) string {
+	return chooseIf(r, LogonTypes, o.Workgroup == "" && !o.controlsDomain(), "11")
 }
 
 // Privileges is the list of common Windows security privileges.
@@ -148,10 +149,20 @@ var Privileges = []string{
 
 // RandomPrivilegeList returns a newline-delimited list of 1-4 random privileges.
 func RandomPrivilegeList(r *rand.Rand) string {
+	return (&GenerateOpts{Role: RoleDC}).privilegeList(r)
+}
+
+// pickPrivilege draws a privilege that is valid on the host.
+func (o *GenerateOpts) pickPrivilege(r *rand.Rand) string {
+	// Microsoft: "This privilege is valid only on domain controllers."
+	return chooseIf(r, Privileges, o.controlsDomain(), "SeMachineAccountPrivilege")
+}
+
+func (o *GenerateOpts) privilegeList(r *rand.Rand) string {
 	count := r.Intn(4) + 1 // #nosec G404
 	selected := make([]string, count)
 	for i := 0; i < count; i++ {
-		selected[i] = Privileges[r.Intn(len(Privileges))] // #nosec G404
+		selected[i] = o.pickPrivilege(r)
 	}
 	return strings.Join(selected, "\n\t\t\t")
 }
@@ -184,18 +195,8 @@ func RandomElevationType(r *rand.Rand) string {
 // AuthPackages are common authentication package names.
 var AuthPackages = []string{"NTLM", "Kerberos", "Negotiate", "MICROSOFT_AUTHENTICATION_PACKAGE_V1_0"}
 
-// RandomAuthPackage returns a random authentication package name.
-func RandomAuthPackage(r *rand.Rand) string {
-	return AuthPackages[r.Intn(len(AuthPackages))] // #nosec G404
-}
-
 // LogonProcesses are common logon process names.
 var LogonProcesses = []string{"User32", "Advapi", "NtLmSsp", "Negotiate", "Kerberos", "Schannel"}
-
-// RandomLogonProcess returns a random logon process name.
-func RandomLogonProcess(r *rand.Rand) string {
-	return LogonProcesses[r.Intn(len(LogonProcesses))] // #nosec G404
-}
 
 // KeywordsToHex converts a keywords uint64 to its hex string representation.
 func KeywordsToHex(kw uint64) string {

@@ -37,8 +37,8 @@ func init() {
 	}
 }
 
-func generateDNSServerZoneLoadFailed(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {
-	zones := []string{"contoso.com", "10.in-addr.arpa", "_msdcs.contoso.com"}
+func generateDNSServerZoneLoadFailed(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
+	zones := []string{opts.dnsDomain(), "10.in-addr.arpa", opts.siteName("_msdcs")}
 	zone := zones[r.Intn(len(zones))] // #nosec G404
 	data := []EventDataField{
 		{Name: "ZoneName", Value: zone},
@@ -47,8 +47,8 @@ func generateDNSServerZoneLoadFailed(r *rand.Rand, _ *GenerateOpts) ([]EventData
 	return data, fmt.Sprintf("The DNS server could not load zone %s. Error: 9711.", zone)
 }
 
-func generateDNSServerZoneLoaded(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {
-	zones := []string{"contoso.com", "10.in-addr.arpa", "_msdcs.contoso.com"}
+func generateDNSServerZoneLoaded(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
+	zones := []string{opts.dnsDomain(), "10.in-addr.arpa", opts.siteName("_msdcs")}
 	zone := zones[r.Intn(len(zones))] // #nosec G404
 	data := []EventDataField{
 		{Name: "ZoneName", Value: zone},

@@ -68,6 +68,7 @@ func init() {
 			Provider:     securityProvider,
 			ProviderGUID: securityProviderGUID,
 			EventID:      ev.id,
+			NeedsDomain:  true, // Microsoft: "This event generates only for domain groups."
 			Level:        LevelLogAlways,
 			Task:         taskDomainGroupMgmt,
 			TaskName:     "Security Group Management",
@@ -117,25 +118,16 @@ func keywordNames(kw uint64) []string {
 	}
 }
 
-func subjectFields(r *rand.Rand, opts *GenerateOpts) []EventDataField {
-	return []EventDataField{
-		{Name: "SubjectUserSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
-		{Name: "SubjectUserName", Value: PickUsername(r, opts.Usernames)},
-		{Name: "SubjectDomainName", Value: opts.DomainName},
-		{Name: "SubjectLogonId", Value: RandomLogonID(r)},
-	}
-}
-
 func generateUserAccountCreated(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	target := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	target := opts.pickUser(r)
+	data := append(subjectFields(r, opts, systemAccount),
 		EventDataField{Name: "TargetUserName", Value: target},
-		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
 		EventDataField{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 		EventDataField{Name: "PrivilegeList", Value: "-"},
 		EventDataField{Name: "SamAccountName", Value: target},
 		EventDataField{Name: "DisplayName", Value: target},
-		EventDataField{Name: "UserPrincipalName", Value: target + "@" + opts.DomainName},
+		EventDataField{Name: "UserPrincipalName", Value: opts.principalName(target)},
 		EventDataField{Name: "HomeDirectory", Value: "-"},
 		EventDataField{Name: "HomePath", Value: "-"},
 		EventDataField{Name: "ScriptPath", Value: "-"},
@@ -158,10 +150,10 @@ func generateUserAccountCreated(r *rand.Rand, opts *GenerateOpts) ([]EventDataFi
 }
 
 func generateUserAccountEnabled(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	target := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	target := opts.pickUser(r)
+	data := append(subjectFields(r, opts, systemAccount),
 		EventDataField{Name: "TargetUserName", Value: target},
-		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
 		EventDataField{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 	)
 	msg := fmt.Sprintf("A user account was enabled.\n\nSubject:\n\tAccount Name:\t\t%s\n\nTarget Account:\n\tAccount Name:\t\t%s",
@@ -170,22 +162,25 @@ func generateUserAccountEnabled(r *rand.Rand, opts *GenerateOpts) ([]EventDataFi
 }
 
 func generatePasswordChange(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	target := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	target := opts.pickUser(r)
+	// Users change their own password. An administrator resets it, which is 4724.
+	sid, _, logonID := drawSubject(r, opts)
+	data := append(account{sid: sid, name: target, domain: opts.localDomain()}.fields(logonID),
 		EventDataField{Name: "TargetUserName", Value: target},
-		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
-		EventDataField{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
+		EventDataField{Name: "TargetSid", Value: sid},
 	)
+	_ = RandomSID(r, "S-1-5-21-0-0-0") // drawn so that what follows stays the same
 	msg := fmt.Sprintf("An attempt was made to change an account's password.\n\nSubject:\n\tAccount Name:\t\t%s\n\nTarget Account:\n\tAccount Name:\t\t%s",
 		data[1].Value, target)
 	return data, msg
 }
 
 func generatePasswordReset(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	target := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	target := opts.pickUser(r)
+	data := append(subjectFields(r, opts, systemAccount),
 		EventDataField{Name: "TargetUserName", Value: target},
-		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
 		EventDataField{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 	)
 	msg := fmt.Sprintf("An attempt was made to reset an account's password.\n\nSubject:\n\tAccount Name:\t\t%s\n\nTarget Account:\n\tAccount Name:\t\t%s",
@@ -194,10 +189,10 @@ func generatePasswordReset(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, 
 }
 
 func generateUserAccountDisabled(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	target := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	target := opts.pickUser(r)
+	data := append(subjectFields(r, opts, systemAccount),
 		EventDataField{Name: "TargetUserName", Value: target},
-		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
 		EventDataField{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 	)
 	msg := fmt.Sprintf("A user account was disabled.\n\nSubject:\n\tAccount Name:\t\t%s\n\nTarget Account:\n\tAccount Name:\t\t%s",
@@ -206,10 +201,10 @@ func generateUserAccountDisabled(r *rand.Rand, opts *GenerateOpts) ([]EventDataF
 }
 
 func generateUserAccountDeleted(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	target := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	target := opts.pickUser(r)
+	data := append(subjectFields(r, opts, systemAccount),
 		EventDataField{Name: "TargetUserName", Value: target},
-		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
 		EventDataField{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 	)
 	msg := fmt.Sprintf("A user account was deleted.\n\nSubject:\n\tAccount Name:\t\t%s\n\nTarget Account:\n\tAccount Name:\t\t%s",
@@ -218,15 +213,15 @@ func generateUserAccountDeleted(r *rand.Rand, opts *GenerateOpts) ([]EventDataFi
 }
 
 func generateUserAccountChanged(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	target := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	target := opts.pickUser(r)
+	data := append(subjectFields(r, opts, systemAccount),
 		EventDataField{Name: "TargetUserName", Value: target},
-		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
 		EventDataField{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 		EventDataField{Name: "PrivilegeList", Value: "-"},
 		EventDataField{Name: "SamAccountName", Value: target},
 		EventDataField{Name: "DisplayName", Value: target},
-		EventDataField{Name: "UserPrincipalName", Value: target + "@" + opts.DomainName},
+		EventDataField{Name: "UserPrincipalName", Value: opts.principalName(target)},
 		EventDataField{Name: "HomeDirectory", Value: "-"},
 		EventDataField{Name: "HomePath", Value: "-"},
 		EventDataField{Name: "ScriptPath", Value: "-"},
@@ -249,10 +244,12 @@ func generateUserAccountChanged(r *rand.Rand, opts *GenerateOpts) ([]EventDataFi
 }
 
 func generateAccountLockedOut(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	target := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	target := opts.pickUser(r)
+	_, _, _ = drawSubject(r, opts) // it is always the computer that locks an account out
+	// Windows writes the computer that the failed logons came from as the domain.
+	data := append(opts.subject(systemAccount, "", systemAccount).fields(""),
 		EventDataField{Name: "TargetUserName", Value: target},
-		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
+		EventDataField{Name: "TargetDomainName", Value: opts.Computer},
 		EventDataField{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 	)
 	msg := fmt.Sprintf("A user account was locked out.\n\nSubject:\n\tAccount Name:\t\t%s\n\nAccount That Was Locked Out:\n\tAccount Name:\t\t%s",
@@ -261,10 +258,10 @@ func generateAccountLockedOut(r *rand.Rand, opts *GenerateOpts) ([]EventDataFiel
 }
 
 func generateAccountUnlocked(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	target := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	target := opts.pickUser(r)
+	data := append(subjectFields(r, opts, systemAccount),
 		EventDataField{Name: "TargetUserName", Value: target},
-		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
 		EventDataField{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 	)
 	msg := fmt.Sprintf("A user account was unlocked.\n\nSubject:\n\tAccount Name:\t\t%s\n\nTarget Account:\n\tAccount Name:\t\t%s",
@@ -273,11 +270,11 @@ func generateAccountUnlocked(r *rand.Rand, opts *GenerateOpts) ([]EventDataField
 }
 
 func generateAccountNameChanged(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	oldName := PickUsername(r, opts.Usernames)
-	newName := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	oldName := opts.pickUser(r)
+	newName := opts.pickUser(r)
+	data := append(subjectFields(r, opts, systemAccount),
 		EventDataField{Name: "TargetUserName", Value: oldName},
-		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
 		EventDataField{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 		EventDataField{Name: "OldTargetUserName", Value: oldName},
 		EventDataField{Name: "NewTargetUserName", Value: newName},
@@ -288,10 +285,10 @@ func generateAccountNameChanged(r *rand.Rand, opts *GenerateOpts) ([]EventDataFi
 }
 
 func generateGroupMembershipEnum(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	target := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
+	target := opts.pickUser(r)
+	data := append(subjectFields(r, opts, anyService...),
 		EventDataField{Name: "TargetUserName", Value: target},
-		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
 		EventDataField{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 		EventDataField{Name: "CallerWorkstation", Value: PickHostname(r, opts.Hostnames)},
 	)
@@ -301,15 +298,18 @@ func generateGroupMembershipEnum(r *rand.Rand, opts *GenerateOpts) ([]EventDataF
 }
 
 func generateLocalGroupMembershipEnum(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	target := PickUsername(r, opts.Usernames)
-	data := append(subjectFields(r, opts),
-		EventDataField{Name: "TargetUserName", Value: target},
-		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
-		EventDataField{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
+	_ = PickUsername(r, opts.Usernames) // drawn so that what follows stays the same
+	const group = "Administrators"
+	subject := subjectFields(r, opts, anyService...)
+	_ = RandomSID(r, "S-1-5-21-0-0-0")
+	data := append(subject,
+		EventDataField{Name: "TargetUserName", Value: group},
+		EventDataField{Name: "TargetDomainName", Value: "Builtin"},
+		EventDataField{Name: "TargetSid", Value: "S-1-5-32-544"},
 		EventDataField{Name: "CallerWorkstation", Value: PickHostname(r, opts.Hostnames)},
 	)
 	msg := fmt.Sprintf("A security-enabled local group membership was enumerated.\n\nSubject:\n\tAccount Name:\t\t%s\n\nGroup:\n\tAccount Name:\t\t%s",
-		data[1].Value, target)
+		data[1].Value, group)
 	return data, msg
 }
 
@@ -317,7 +317,7 @@ func generateLocalGroupMembershipEnum(r *rand.Rand, opts *GenerateOpts) ([]Event
 func groupEventFields(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string, string) {
 	groupName := fmt.Sprintf("Group-%d", r.Intn(100)) // #nosec G404
 	groupSID := RandomSID(r, "S-1-5-21-0-0-0")
-	subject := subjectFields(r, opts)
+	subject := subjectFields(r, opts, systemAccount)
 	return subject, groupName, groupSID
 }
 
@@ -336,9 +336,9 @@ func generateGlobalGroupCreated(r *rand.Rand, opts *GenerateOpts) ([]EventDataFi
 
 func generateGlobalGroupMemberAdded(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 	subject, groupName, groupSID := groupEventFields(r, opts)
-	member := PickUsername(r, opts.Usernames)
+	member := opts.pickUser(r)
 	data := append(subject,
-		EventDataField{Name: "MemberName", Value: fmt.Sprintf("CN=%s,CN=Users,%s", member, "DC="+opts.DomainName)},
+		EventDataField{Name: "MemberName", Value: opts.userDN(member)},
 		EventDataField{Name: "MemberSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 		EventDataField{Name: "TargetUserName", Value: groupName},
 		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
@@ -352,9 +352,9 @@ func generateGlobalGroupMemberAdded(r *rand.Rand, opts *GenerateOpts) ([]EventDa
 
 func generateGlobalGroupMemberRemoved(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 	subject, groupName, groupSID := groupEventFields(r, opts)
-	member := PickUsername(r, opts.Usernames)
+	member := opts.pickUser(r)
 	data := append(subject,
-		EventDataField{Name: "MemberName", Value: fmt.Sprintf("CN=%s,CN=Users,%s", member, "DC="+opts.DomainName)},
+		EventDataField{Name: "MemberName", Value: opts.userDN(member)},
 		EventDataField{Name: "MemberSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 		EventDataField{Name: "TargetUserName", Value: groupName},
 		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
@@ -397,7 +397,7 @@ func generateLocalGroupCreated(r *rand.Rand, opts *GenerateOpts) ([]EventDataFie
 	subject, groupName, groupSID := groupEventFields(r, opts)
 	data := append(subject,
 		EventDataField{Name: "TargetUserName", Value: groupName},
-		EventDataField{Name: "TargetDomainName", Value: "Builtin"},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
 		EventDataField{Name: "TargetSid", Value: groupSID},
 		EventDataField{Name: "PrivilegeList", Value: "-"},
 	)
@@ -407,12 +407,12 @@ func generateLocalGroupCreated(r *rand.Rand, opts *GenerateOpts) ([]EventDataFie
 
 func generateLocalGroupMemberAdded(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 	subject, groupName, groupSID := groupEventFields(r, opts)
-	member := PickUsername(r, opts.Usernames)
+	member := opts.pickUser(r)
 	data := append(subject,
-		EventDataField{Name: "MemberName", Value: fmt.Sprintf("CN=%s,CN=Users,%s", member, "DC="+opts.DomainName)},
+		EventDataField{Name: "MemberName", Value: opts.localMember(member)},
 		EventDataField{Name: "MemberSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 		EventDataField{Name: "TargetUserName", Value: groupName},
-		EventDataField{Name: "TargetDomainName", Value: "Builtin"},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
 		EventDataField{Name: "TargetSid", Value: groupSID},
 		EventDataField{Name: "PrivilegeList", Value: "-"},
 	)
@@ -423,12 +423,12 @@ func generateLocalGroupMemberAdded(r *rand.Rand, opts *GenerateOpts) ([]EventDat
 
 func generateLocalGroupMemberRemoved(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 	subject, groupName, groupSID := groupEventFields(r, opts)
-	member := PickUsername(r, opts.Usernames)
+	member := opts.pickUser(r)
 	data := append(subject,
-		EventDataField{Name: "MemberName", Value: fmt.Sprintf("CN=%s,CN=Users,%s", member, "DC="+opts.DomainName)},
+		EventDataField{Name: "MemberName", Value: opts.localMember(member)},
 		EventDataField{Name: "MemberSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 		EventDataField{Name: "TargetUserName", Value: groupName},
-		EventDataField{Name: "TargetDomainName", Value: "Builtin"},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
 		EventDataField{Name: "TargetSid", Value: groupSID},
 		EventDataField{Name: "PrivilegeList", Value: "-"},
 	)
@@ -441,7 +441,7 @@ func generateLocalGroupDeleted(r *rand.Rand, opts *GenerateOpts) ([]EventDataFie
 	subject, groupName, groupSID := groupEventFields(r, opts)
 	data := append(subject,
 		EventDataField{Name: "TargetUserName", Value: groupName},
-		EventDataField{Name: "TargetDomainName", Value: "Builtin"},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
 		EventDataField{Name: "TargetSid", Value: groupSID},
 		EventDataField{Name: "PrivilegeList", Value: "-"},
 	)
@@ -453,7 +453,7 @@ func generateLocalGroupChanged(r *rand.Rand, opts *GenerateOpts) ([]EventDataFie
 	subject, groupName, groupSID := groupEventFields(r, opts)
 	data := append(subject,
 		EventDataField{Name: "TargetUserName", Value: groupName},
-		EventDataField{Name: "TargetDomainName", Value: "Builtin"},
+		EventDataField{Name: "TargetDomainName", Value: opts.localDomain()},
 		EventDataField{Name: "TargetSid", Value: groupSID},
 		EventDataField{Name: "PrivilegeList", Value: "-"},
 	)

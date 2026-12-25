@@ -27,6 +27,12 @@ type Environment struct {
 	// it with SetLaunched and read it with Launched.
 	Start time.Time
 
+	// DNSSuffix ends the FQDN of every machine, whether or not there is a domain:
+	// a DNS record needs no directory.
+	DNSSuffix string
+
+	// Domain is nil when nobody asked for one. Directory and Groups are then empty,
+	// and so is what a user or machine gets from a domain, such as its SID.
 	Domain         *DomainIdentity
 	Networks       []*NetworkIdentity
 	Users          []*UserIdentity
@@ -213,13 +219,19 @@ func firstChoice(key string, ordinal, n int) int64 {
 
 // EnvironmentOpts controls the size and shape of the generated environment.
 type EnvironmentOpts struct {
-	DomainName         string // e.g., "contoso.com". Default: "blitz.local"
-	SystemCount        int    // number of machines. Default: 20
-	UserCount          int    // number of users. Default: 50
-	GroupCount         int    // number of groups, not counting the three of computers. Default: 10
-	NetworkCount       int    // number of subnets, not counting those added when one is full. Default: 4. Values beyond the built-in default catalog are synthesized using IdentityNetworks.
-	StorageSystemCount int    // number of storage arrays. Default: 2.
-	NetworkSystemCount int    // number of network devices. Default: 4.
+	// DomainType asks for a domain with controllers of this type. Empty means that
+	// the environment has none: Windows machines are in a workgroup.
+	DomainType DomainType
+	// DomainName is the domain's name, or without a domain only the DNS suffix of
+	// the machines. Default: "blitz.local".
+	DomainName string
+
+	SystemCount        int // number of machines. Default: 20
+	UserCount          int // number of users. Default: 50
+	GroupCount         int // number of groups, not counting the three of computers. Default: 10
+	NetworkCount       int // number of subnets, not counting those added when one is full. Default: 4. Values beyond the built-in default catalog are synthesized using IdentityNetworks.
+	StorageSystemCount int // number of storage arrays. Default: 2.
+	NetworkSystemCount int // number of network devices. Default: 4.
 
 	ObjectStoreCount     int // number of object stores. Default: 1.
 	BackupApplianceCount int // number of backup appliances. Default: 1.
@@ -357,8 +369,14 @@ var (
 // machines and software.
 func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment, error) {
 	opts = defaultOpts(opts)
+	kind, err := opts.domainType()
+	if err != nil {
+		return nil, err
+	}
+	opts.DomainType = kind
 
-	// Generate domain
+	// Generate the domain. Without a request it only serves the stages below, whose
+	// draws are then the same either way.
 	domainSeed := seeds.ResolveSeed(IdentityDomains)
 	domain := GenerateDomainIdentity(domainSeed, opts.DomainName, opts.Now)
 
@@ -390,7 +408,7 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	if len(opts.Partitions) > 0 {
 		hosts, vendors, routers = nil, nil, 0 // addPartitions sees to them
 	}
-	systems, err := genSystems(systemSeed, servicesSeed, applicationsSeed, opts.SystemCount, hosts, domain, networks, opts.Now, opts.Logger)
+	systems, err := genSystems(systemSeed, servicesSeed, applicationsSeed, opts.SystemCount, hosts, kind, domain, networks, opts.Now, opts.Logger)
 	if err != nil {
 		return nil, err
 	}
@@ -406,14 +424,27 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 		n.FQDN = fqdnFor(n.Hostname, domain.Name)
 	}
 
+	// The systems come from the domain with a certificate authority, whatever its type.
+	joined := *domain
+	joined.Type = kind
+	if kind == DomainSamba {
+		joined = sambaDomain(joined)
+	}
 	env := &Environment{
-		Domain:         domain,
+		DNSSuffix:      opts.DomainName,
+		Domain:         &joined,
 		Networks:       networks,
 		Users:          users,
 		Groups:         groups,
 		Systems:        systems,
 		StorageSystems: storageSystems,
 		NetworkSystems: networkSystems,
+	}
+	if kind == "" {
+		env.Domain, env.Groups = nil, nil
+		for _, u := range users {
+			u.SID, u.UPN, u.DN, u.GroupSIDs = "", "", "", nil
+		}
 	}
 	addMachineTypes(env, seeds.ResolveSeed(IdentityMachineTypes), opts)
 	book, err := assignAddresses(env, opts)
@@ -425,7 +456,7 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	p := newPlacer(seeds.ResolveSeed(IdentityPhysicalLocations))
 	p.place(env)
 	if len(opts.Partitions) > 0 {
-		if err := addPartitions(env, p, book, seeds, opts); err != nil {
+		if err := addPartitions(env, p, book, seeds, opts, domain); err != nil {
 			return nil, err
 		}
 	}
@@ -672,8 +703,10 @@ var (
 
 // systemBuilder builds the systems of one fleet.
 type systemBuilder struct {
-	r, rServices, rApplications *rand.Rand
+	systemSeed, servicesSeed, applicationsSeed int64
+	r, rServices, rApplications                *rand.Rand
 
+	kind     DomainType // empty for no domain
 	domain   *DomainIdentity
 	networks []*NetworkIdentity
 	now      time.Time
@@ -688,16 +721,20 @@ type systemBuilder struct {
 	used           map[string]bool // hostnames
 }
 
-func newSystemBuilder(systemSeed, servicesSeed, applicationsSeed int64, domain *DomainIdentity, networks []*NetworkIdentity, now time.Time, logger *zap.Logger) *systemBuilder {
+func newSystemBuilder(systemSeed, servicesSeed, applicationsSeed int64, kind DomainType, domain *DomainIdentity, networks []*NetworkIdentity, now time.Time, logger *zap.Logger) *systemBuilder {
 	r := rand.New(rand.NewSource(systemSeed)) // #nosec G404
 	return &systemBuilder{
-		r:             r,
-		rServices:     rand.New(rand.NewSource(servicesSeed)),     // #nosec G404
-		rApplications: rand.New(rand.NewSource(applicationsSeed)), // #nosec G404
-		domain:        domain,
-		networks:      networks,
-		now:           now,
-		logger:        logger,
+		systemSeed:       systemSeed,
+		servicesSeed:     servicesSeed,
+		applicationsSeed: applicationsSeed,
+		r:                r,
+		rServices:        rand.New(rand.NewSource(servicesSeed)),     // #nosec G404
+		rApplications:    rand.New(rand.NewSource(applicationsSeed)), // #nosec G404
+		kind:             kind,
+		domain:           domain,
+		networks:         networks,
+		now:              now,
+		logger:           logger,
 		prodBaseline: map[OSType]OSInfo{
 			OSLinux:   osInfoForTier(r, OSLinux, RoleServer, true),
 			OSWindows: osInfoForTier(r, OSWindows, RoleServer, true),
@@ -755,43 +792,16 @@ func (b *systemBuilder) build(spec osRoleSpec) (*SystemIdentity, error) {
 	return sys, nil
 }
 
-// ensureController makes the first Windows server of a drawn fleet without a domain
-// controller the controller. It keeps its hardware, address and host ID. What it gets
-// comes from RNGs of its own, so every other host stays as it is. A fleet without a
-// Windows server has no domain controller.
-func (b *systemBuilder) ensureController(systems []*SystemIdentity, systemSeed, servicesSeed, applicationsSeed int64) {
-	server := -1
-	for i, s := range systems {
-		if s.Role == RoleDC {
-			return
-		}
-		if server < 0 && s.Role == RoleServer && s.OSInfo.Type == OSWindows {
-			server = i
-		}
-	}
-	if server < 0 {
-		return
-	}
-	const id = "domain controller"
-	r := seededRNG(systemSeed, id)
-	s := systems[server].WithHostname(unusedHostname(GenerateHostname(r, StyleDC, GreekNames), b.used))
-	s.Role = RoleDC
-	s.OUPath = generateOUPath(RoleDC, b.domain.Name)
-	s.OSInfo = b.prodDCBaseline
-	if s.Tier != TierProd {
-		s.OSInfo = osInfoForTier(r, OSWindows, RoleDC, false)
-	}
-	s.Services = GenerateServicesForSystem(seededRNG(servicesSeed, id), OSWindows, RoleDC, s.Hostname)
-	s.Applications = GenerateApplicationsForSystem(seededRNG(applicationsSeed, id), OSWindows, RoleDC, s.Hostname, b.logger)
-	systems[server] = s
-}
-
 // buildFor builds a host that meets req.
 func (b *systemBuilder) buildFor(req HostRequirement) (*SystemIdentity, error) {
 	sys, err := b.build(specFor(b.r, req))
 	if err != nil {
 		return nil, err
 	}
+	if sys.Role == RoleDC && req.OS == OSWindows && b.kind == DomainSamba {
+		sys = b.demote(sys) // no controller runs Windows, so a member stands in
+	}
+	sys = b.settle(sys)
 	if len(req.Applications) > 0 {
 		installApplications(b.rApplications, sys, req.Applications)
 		sys.BuiltForApps = true
@@ -804,8 +814,9 @@ func (b *systemBuilder) buildFor(req HostRequirement) (*SystemIdentity, error) {
 // resource specs). servicesSeed and applicationsSeed seed independent RNGs
 // for service and application generation so changes to either seed only
 // re-randomize that slice. now anchors the validity of the systems' TLS certs.
-func generateSystems(systemSeed, servicesSeed, applicationsSeed int64, count int, required []HostRequirement, domain *DomainIdentity, networks []*NetworkIdentity, now time.Time, logger *zap.Logger) ([]*SystemIdentity, error) {
-	b := newSystemBuilder(systemSeed, servicesSeed, applicationsSeed, domain, networks, now, logger)
+// domain is needed without a kind too, since it names the hosts.
+func generateSystems(systemSeed, servicesSeed, applicationsSeed int64, count int, required []HostRequirement, kind DomainType, domain *DomainIdentity, networks []*NetworkIdentity, now time.Time, logger *zap.Logger) ([]*SystemIdentity, error) {
+	b := newSystemBuilder(systemSeed, servicesSeed, applicationsSeed, kind, domain, networks, now, logger)
 	systems := make([]*SystemIdentity, 0, count+len(required))
 	for i := 0; i < count; i++ {
 		// Pick OS/role using weighted selection
@@ -816,7 +827,15 @@ func generateSystems(systemSeed, servicesSeed, applicationsSeed int64, count int
 		systems = append(systems, sys)
 	}
 	// Before the required hosts, which never change a drawn one.
-	b.ensureController(systems, systemSeed, servicesSeed, applicationsSeed)
+	for i, s := range systems {
+		systems[i] = b.settle(s)
+	}
+	if kind != "" {
+		var err error
+		if systems, err = b.ensureController(systems); err != nil {
+			return nil, err
+		}
+	}
 	// Each entry's requirement needs its own host: an entry needs one host
 	// beyond every earlier entry whose requirement overlaps its own, since
 	// any of those may have taken a host it accepts. Hosts the fleet is short

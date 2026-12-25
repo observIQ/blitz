@@ -123,6 +123,9 @@ func newMachine(id, identity *datagen.SystemIdentity, env *datagen.Environment, 
 	if launched.IsZero() {
 		m.launched = m.now()
 	}
+	if env != nil && env.Domain != nil {
+		m.host.netBIOS = env.Domain.NetBIOSName
+	}
 	loads, err := m.loads(identity, env)
 	if err != nil {
 		return nil, err
@@ -462,6 +465,14 @@ func (m *machine) identify(s *software, p *process) {
 		p.parent = m.managerPID(spec.under, p.start)
 	}
 	p.pid = m.nextPID()
+	if spec.parent > 0 && s.processes[spec.parent-1].spec.waits {
+		waiter := s.processes[spec.parent-1].resource
+		waiter["process.executable.name"] = kernelName(fmt.Sprintf("tfork(%d)", p.pid))
+		if title := s.processes[spec.parent-1].spec.title; title != "" {
+			title = fmt.Sprintf(title, p.pid)
+			waiter["process.command"], waiter["process.command_line"] = title, title
+		}
+	}
 
 	res := make(map[string]any, len(m.base)+9)
 	maps.Copy(res, m.base)

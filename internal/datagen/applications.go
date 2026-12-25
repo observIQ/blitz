@@ -17,11 +17,13 @@ type ApplicationIdentity struct {
 	SystemRef   string // back-reference: hostname of owning system
 }
 
-// Names of the applications generators bind to, as the tables below spell them.
+// Names of applications that other code asks for, as the tables of applications spell
+// them. Generators bind to all but Samba.
 const (
 	AppNginx            = "nginx"
 	AppApacheHTTPServer = "Apache HTTP Server"
 	AppPostgreSQL       = "PostgreSQL"
+	AppSamba            = "Samba"
 )
 
 // appTemplate defines an application template.
@@ -128,6 +130,8 @@ var installDates = NewPool(
 // combination runs none.
 func appTemplates(os OSType, role SystemRole) []appTemplate {
 	switch {
+	case role == RoleDC && os == OSLinux:
+		return []appTemplate{sambaApp(sambaReleases[0])} // only its name counts: every controller has its own
 	case role == RoleDC:
 		return dcApps
 	case os == OSWindows && role == RoleServer:
@@ -151,7 +155,8 @@ func appTemplates(os OSType, role SystemRole) []appTemplate {
 // GenerateApplicationsForSystem returns applications appropriate for the given OS and role.
 //
 // Supported combinations:
-//   - Any role == RoleDC → DC application set (Windows-based AD services).
+//   - OSLinux + RoleDC → Samba.
+//   - Any other OS + RoleDC → Windows domain controller applications.
 //   - OSWindows + RoleServer → Windows server applications.
 //   - OSWindows + RoleWorkstation → Windows workstation applications.
 //   - OSLinux + (RoleServer | RoleRouter) → Linux server applications.

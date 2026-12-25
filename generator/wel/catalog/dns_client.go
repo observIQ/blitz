@@ -18,9 +18,9 @@ func init() {
 		EventID:      3006,
 		Level:        LevelInformation,
 		MinRole:      RoleWorkstation,
-		Generate: func(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {
-			names := []string{"dc01.contoso.com", "www.contoso.com", "mail.contoso.com", "time.windows.com"}
-			name := names[r.Intn(len(names))] // #nosec G404
+		Generate: func(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
+			names := []string{opts.siteName("dc01"), opts.siteName("www"), opts.siteName("mail"), "time.windows.com"}
+			name := opts.choose(r, names, opts.siteName("dc01"))
 			data := []EventDataField{
 				{Name: "QueryName", Value: name},
 				{Name: "QueryType", Value: "1"},
@@ -38,8 +38,8 @@ func init() {
 		EventID:      3008,
 		Level:        LevelWarning,
 		MinRole:      RoleWorkstation,
-		Generate: func(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {
-			names := []string{"unknown-host.contoso.com", "stale-record.contoso.com"}
+		Generate: func(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
+			names := []string{opts.siteName("unknown-host"), opts.siteName("stale-record")}
 			name := names[r.Intn(len(names))] // #nosec G404
 			data := []EventDataField{
 				{Name: "QueryName", Value: name},

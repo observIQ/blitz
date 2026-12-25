@@ -9,13 +9,14 @@ import (
 
 // DomainIdentity represents a simulated Active Directory domain.
 type DomainIdentity struct {
+	Type            DomainType     // what its controllers run
 	Name            string         // "contoso.com"
 	NetBIOSName     string         // "CONTOSO"
 	ForestName      string         // "contoso.com" (single-domain forest)
 	DomainSID       string         // "S-1-5-21-xxxxxxxxxx-xxxxxxxxxx-xxxxxxxxxx"
-	FunctionalLevel string         // "2016"
+	FunctionalLevel string         // "2016", or "2008 R2" with Samba
 	Sites           []string       // ["Default-First-Site-Name", "Branch-Office-01"]
-	CA              *CertAuthority // Enterprise root CA
+	CA              *CertAuthority // Enterprise root CA, nil with Samba
 }
 
 // CertAuthority represents a certificate authority for the domain.

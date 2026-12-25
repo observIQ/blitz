@@ -65,7 +65,7 @@ func (s *processScraper) Scrape(_ *rand.Rand, _ string, _ map[string]any) []outp
 				// default, and the others do not have it.
 				seconds(0, stateWait)
 			}
-			if os != datagen.OSMacOS { // the collector cannot read it there
+			if os != datagen.OSMacOS && !p.spec.partial { // the collector cannot read it there
 				const name, description = "process.disk.io", "Disk bytes transferred."
 				integer(name, description, "By", output.MetricTypeCounter, int64(math.Floor(p.used.read/block)*block), readBytes)
 				integer(name, description, "By", output.MetricTypeCounter, int64(math.Floor(p.used.write/block)*block), writtenBytes)
@@ -73,7 +73,7 @@ func (s *processScraper) Scrape(_ *rand.Rand, _ string, _ map[string]any) []outp
 			integer("process.memory.usage", "The amount of physical memory in use.", "By", output.MetricTypeSum, p.memory, noAttributes)
 			integer("process.memory.virtual", "The amount of committed virtual memory.", "By", output.MetricTypeSum, p.virtual, noAttributes)
 			integer("process.threads", "Process threads count.", "{threads}", output.MetricTypeSum, int64(p.spec.threads), noAttributes)
-			if os != datagen.OSFreeBSD { // nor this one there
+			if os != datagen.OSFreeBSD && !p.spec.partial { // nor this one there
 				integer("process.open_file_descriptors", "Number of file descriptors in use by the process.", "{count}", output.MetricTypeSum, p.files, noAttributes)
 			}
 		}

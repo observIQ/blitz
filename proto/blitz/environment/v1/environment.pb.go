@@ -40,11 +40,13 @@ type Environment struct {
 	SchemaVersion uint32 `protobuf:"varint,1,opt,name=schema_version,json=schemaVersion,proto3" json:"schema_version,omitempty"`
 	// The trace the sender is working in. Not set when it is not tracing.
 	TraceContext *TraceContext `protobuf:"bytes,2,opt,name=trace_context,json=traceContext,proto3" json:"trace_context,omitempty"`
-	// The Active Directory domain the fleet belongs to.
+	// The Active Directory domain the fleet belongs to. Not set when nobody asked
+	// for one: the Windows machines are then in a workgroup, there are no groups and
+	// no directory, and users have no SID, UPN or DN.
 	Domain *Domain `protobuf:"bytes,10,opt,name=domain,proto3" json:"domain,omitempty"`
 	// The subnets machines attach to.
 	Networks []*Network `protobuf:"bytes,11,rep,name=networks,proto3" json:"networks,omitempty"`
-	// The domain's users.
+	// The people of the organization, with or without a domain.
 	Users []*User `protobuf:"bytes,12,rep,name=users,proto3" json:"users,omitempty"`
 	// The domain's groups.
 	Groups []*Group `protobuf:"bytes,13,rep,name=groups,proto3" json:"groups,omitempty"`
@@ -72,8 +74,8 @@ type Environment struct {
 	// machine booted then, so its uptime counts from here until a simulated reboot.
 	// Not set when it is not known.
 	Start *timestamppb.Timestamp `protobuf:"bytes,31,opt,name=start,proto3" json:"start,omitempty"`
-	// What the domain's directory holds besides users and groups. Not set when
-	// it is not known.
+	// What the domain's directory holds besides users and groups. Not set without a
+	// domain, or when it is not known.
 	Directory *Directory `protobuf:"bytes,35,opt,name=directory,proto3" json:"directory,omitempty"`
 	// Accounts that software runs as, or signs in to an object store with.
 	ServiceAccounts []*ServiceAccount `protobuf:"bytes,36,rep,name=service_accounts,json=serviceAccounts,proto3" json:"service_accounts,omitempty"`
@@ -85,6 +87,9 @@ type Environment struct {
 	AccessRoles []*AccessRole `protobuf:"bytes,39,rep,name=access_roles,json=accessRoles,proto3" json:"access_roles,omitempty"`
 	// Who can use which vault of the object stores.
 	AccessPolicies []*AccessPolicy `protobuf:"bytes,40,rep,name=access_policies,json=accessPolicies,proto3" json:"access_policies,omitempty"`
+	// The end of every machine's FQDN, such as "contoso.com", whether or not there
+	// is a domain. Empty from a Blitz that did not send it yet.
+	DnsSuffix string `protobuf:"bytes,45,opt,name=dns_suffix,json=dnsSuffix,proto3" json:"dns_suffix,omitempty"`
 	// How machines relate, as far as nothing else in this message tells. See
 	// docs/environment-schema.md for what a reader adds.
 	Relationships []*Relationship `protobuf:"bytes,50,rep,name=relationships,proto3" json:"relationships,omitempty"`
@@ -302,6 +307,13 @@ func (x *Environment) GetAccessPolicies() []*AccessPolicy {
 		return x.AccessPolicies
 	}
 	return nil
+}
+
+func (x *Environment) GetDnsSuffix() string {
+	if x != nil {
+		return x.DnsSuffix
+	}
+	return ""
 }
 
 func (x *Environment) GetRelationships() []*Relationship {
@@ -1611,8 +1623,9 @@ func (x *Credential) GetDueAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// ServerCertificate is a certificate that the domain's CA issued to software on
-// a machine.
+// ServerCertificate is a certificate of software on a machine. The domain's CA
+// issued it. A Samba domain has no CA, and each of its domain controllers makes one
+// for itself, whose issuer is its own subject.
 type ServerCertificate struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The machine: its list's name in the singular, a slash, and its hostname,
@@ -1624,9 +1637,10 @@ type ServerCertificate struct {
 	Service string `protobuf:"bytes,2,opt,name=service,proto3" json:"service,omitempty"`
 	// The name of the Application that uses it. Empty when it is not for one.
 	Application string `protobuf:"bytes,3,opt,name=application,proto3" json:"application,omitempty"`
-	// The certificate template, such as "Web Server".
+	// The certificate template, such as "Web Server". Empty when the software made the
+	// certificate itself.
 	Template string `protobuf:"bytes,4,opt,name=template,proto3" json:"template,omitempty"`
-	// The username of the User who renews it.
+	// The username of the User who renews it. Empty when nobody does.
 	Owner string `protobuf:"bytes,5,opt,name=owner,proto3" json:"owner,omitempty"`
 	// The certificate.
 	Cert          *Certificate `protobuf:"bytes,6,opt,name=cert,proto3" json:"cert,omitempty"`
@@ -2614,12 +2628,17 @@ type Domain struct {
 	ForestName string `protobuf:"bytes,3,opt,name=forest_name,json=forestName,proto3" json:"forest_name,omitempty"`
 	// Security identifier, such as "S-1-5-21-1-2-3".
 	DomainSid string `protobuf:"bytes,4,opt,name=domain_sid,json=domainSid,proto3" json:"domain_sid,omitempty"`
-	// Domain functional level, such as "2016".
+	// Domain functional level, such as "2016", or "2008 R2" with Samba.
 	FunctionalLevel string `protobuf:"bytes,5,opt,name=functional_level,json=functionalLevel,proto3" json:"functional_level,omitempty"`
 	// Active Directory site names.
 	Sites []string `protobuf:"bytes,6,rep,name=sites,proto3" json:"sites,omitempty"`
-	// The domain's enterprise root certificate authority.
-	Ca            *CertAuthority `protobuf:"bytes,7,opt,name=ca,proto3" json:"ca,omitempty"`
+	// The domain's enterprise root certificate authority. Not set for a Samba domain,
+	// which has none.
+	Ca *CertAuthority `protobuf:"bytes,7,opt,name=ca,proto3" json:"ca,omitempty"`
+	// What the domain controllers run: "windows" for Active Directory on Windows
+	// Server, or "samba" for Samba on Linux. Empty from a Blitz that did not send it
+	// yet, which knew only the first.
+	Type          string `protobuf:"bytes,8,opt,name=type,proto3" json:"type,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2701,6 +2720,13 @@ func (x *Domain) GetCa() *CertAuthority {
 		return x.Ca
 	}
 	return nil
+}
+
+func (x *Domain) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
 }
 
 // CertAuthority describes a certificate authority. It carries no key material.
@@ -2912,15 +2938,16 @@ func (x *Network) GetZone() string {
 	return ""
 }
 
-// User is a domain user.
+// User is a person with an account. Without a domain, upn, sid, dn and group_sids are
+// not set.
 type User struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// First name.
 	FirstName string `protobuf:"bytes,1,opt,name=first_name,json=firstName,proto3" json:"first_name,omitempty"`
 	// Last name.
 	LastName string `protobuf:"bytes,2,opt,name=last_name,json=lastName,proto3" json:"last_name,omitempty"`
-	// Account name (sAMAccountName), such as "jsmith". Unique in the
-	// environment, so other messages refer to a user by it.
+	// Account name, such as "jsmith", which is the sAMAccountName in a domain. Unique
+	// in the environment, so other messages refer to a user by it.
 	Username string `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
 	// User principal name, such as "james.smith@contoso.com".
 	Upn string `protobuf:"bytes,4,opt,name=upn,proto3" json:"upn,omitempty"`
@@ -3179,7 +3206,8 @@ type System struct {
 	DiskGb int64 `protobuf:"varint,12,opt,name=disk_gb,json=diskGb,proto3" json:"disk_gb,omitempty"`
 	// Network interfaces.
 	Interfaces []*NetworkInterface `protobuf:"bytes,13,rep,name=interfaces,proto3" json:"interfaces,omitempty"`
-	// TLS certificate the domain's authority issued to the machine.
+	// TLS certificate that the domain's authority issued to the machine. Not set
+	// without a domain, or in a Samba domain, which has no authority.
 	Cert *Certificate `protobuf:"bytes,14,opt,name=cert,proto3" json:"cert,omitempty"`
 	// The image the machine was created from. Not set when unknown.
 	Image *HostImage `protobuf:"bytes,15,opt,name=image,proto3" json:"image,omitempty"`
@@ -3731,7 +3759,8 @@ type Certificate struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Subject common name.
 	SubjectCn string `protobuf:"bytes,1,opt,name=subject_cn,json=subjectCn,proto3" json:"subject_cn,omitempty"`
-	// The common_name of the issuing CertAuthority.
+	// The common_name of the issuing CertAuthority. In a Samba domain, which has none,
+	// it is the subject_cn of the certificate itself.
 	Issuer string `protobuf:"bytes,2,opt,name=issuer,proto3" json:"issuer,omitempty"`
 	// Serial number, in hex.
 	SerialNumber string `protobuf:"bytes,3,opt,name=serial_number,json=serialNumber,proto3" json:"serial_number,omitempty"`
@@ -6380,7 +6409,7 @@ var File_blitz_environment_v1_environment_proto protoreflect.FileDescriptor
 
 const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"\n" +
-	"&blitz/environment/v1/environment.proto\x12\x14blitz.environment.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf5\x0e\n" +
+	"&blitz/environment/v1/environment.proto\x12\x14blitz.environment.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x94\x0f\n" +
 	"\vEnvironment\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\rR\rschemaVersion\x12G\n" +
 	"\rtrace_context\x18\x02 \x01(\v2\".blitz.environment.v1.TraceContextR\ftraceContext\x124\n" +
@@ -6407,7 +6436,9 @@ const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"\vcredentials\x18% \x03(\v2 .blitz.environment.v1.CredentialR\vcredentials\x12K\n" +
 	"\fcertificates\x18& \x03(\v2'.blitz.environment.v1.ServerCertificateR\fcertificates\x12C\n" +
 	"\faccess_roles\x18' \x03(\v2 .blitz.environment.v1.AccessRoleR\vaccessRoles\x12K\n" +
-	"\x0faccess_policies\x18( \x03(\v2\".blitz.environment.v1.AccessPolicyR\x0eaccessPolicies\x12H\n" +
+	"\x0faccess_policies\x18( \x03(\v2\".blitz.environment.v1.AccessPolicyR\x0eaccessPolicies\x12\x1d\n" +
+	"\n" +
+	"dns_suffix\x18- \x01(\tR\tdnsSuffix\x12H\n" +
 	"\rrelationships\x182 \x03(\v2\".blitz.environment.v1.RelationshipR\rrelationships\x12F\n" +
 	"\rchange_events\x187 \x03(\v2!.blitz.environment.v1.ChangeEventR\fchangeEvents\x12F\n" +
 	"\ruser_programs\x188 \x03(\v2!.blitz.environment.v1.UserProgramR\fuserPrograms\x129\n" +
@@ -6601,7 +6632,7 @@ const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"\vtraceparent\x18\x01 \x01(\tR\vtraceparent\x12\x1e\n" +
 	"\n" +
 	"tracestate\x18\x02 \x01(\tR\n" +
-	"tracestate\"\xf5\x01\n" +
+	"tracestate\"\x89\x02\n" +
 	"\x06Domain\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\fnetbios_name\x18\x02 \x01(\tR\vnetbiosName\x12\x1f\n" +
@@ -6611,7 +6642,8 @@ const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"domain_sid\x18\x04 \x01(\tR\tdomainSid\x12)\n" +
 	"\x10functional_level\x18\x05 \x01(\tR\x0ffunctionalLevel\x12\x14\n" +
 	"\x05sites\x18\x06 \x03(\tR\x05sites\x123\n" +
-	"\x02ca\x18\a \x01(\v2#.blitz.environment.v1.CertAuthorityR\x02ca\"\x8d\x02\n" +
+	"\x02ca\x18\a \x01(\v2#.blitz.environment.v1.CertAuthorityR\x02ca\x12\x12\n" +
+	"\x04type\x18\b \x01(\tR\x04type\"\x8d\x02\n" +
 	"\rCertAuthority\x12\x1f\n" +
 	"\vcommon_name\x18\x01 \x01(\tR\n" +
 	"commonName\x12\x1e\n" +

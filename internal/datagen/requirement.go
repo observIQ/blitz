@@ -54,6 +54,16 @@ func (r HostRequirement) Merge(o HostRequirement) (HostRequirement, error) {
 	return m, nil
 }
 
+// NeedsController reports whether only a domain controller meets r.
+func (r HostRequirement) NeedsController() bool {
+	return len(r.Roles) > 0 && !slices.ContainsFunc(r.Roles, func(role SystemRole) bool { return role != RoleDC })
+}
+
+// NeedsWindowsController reports whether only a domain controller with Windows meets r.
+func (r HostRequirement) NeedsWindowsController() bool {
+	return r.NeedsController() && r.OS == OSWindows
+}
+
 // overlaps reports whether some system could meet both r and o.
 func (r HostRequirement) overlaps(o HostRequirement) bool {
 	_, err := r.Merge(o)

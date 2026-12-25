@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"fmt"
 	"math/rand"
 )
@@ -40,7 +41,7 @@ func init() {
 }
 
 func generateSysmonProcessCreate(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.account(PickUsername(r, opts.Usernames), "", anyService...)
 	cmdLine := commandLines[r.Intn(len(commandLines))] // #nosec G404
 	processName := filePaths[r.Intn(len(filePaths))]   // #nosec G404
 	data := []EventDataField{
@@ -55,9 +56,9 @@ func generateSysmonProcessCreate(r *rand.Rand, opts *GenerateOpts) ([]EventDataF
 		{Name: "Company", Value: "Microsoft Corporation"},
 		{Name: "OriginalFileName", Value: "svchost.exe"},
 		{Name: "CommandLine", Value: cmdLine},
-		{Name: "User", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "User", Value: user.String()},
 		{Name: "LogonGuid", Value: RandomGUID(r)},
-		{Name: "LogonId", Value: RandomLogonID(r)},
+		{Name: "LogonId", Value: cmp.Or(user.logonID, RandomLogonID(r))},
 		{Name: "TerminalSessionId", Value: "0"},
 		{Name: "IntegrityLevel", Value: "System"},
 		{Name: "Hashes", Value: fmt.Sprintf("SHA256=%s", RandomHexID(r, 32))},
@@ -66,8 +67,8 @@ func generateSysmonProcessCreate(r *rand.Rand, opts *GenerateOpts) ([]EventDataF
 		{Name: "ParentImage", Value: `C:\Windows\System32\services.exe`},
 		{Name: "ParentCommandLine", Value: `C:\Windows\System32\services.exe`},
 	}
-	return data, fmt.Sprintf("Process Create:\nImage: %s\nCommandLine: %s\nUser: %s\\%s",
-		processName, cmdLine, opts.DomainName, user)
+	return data, fmt.Sprintf("Process Create:\nImage: %s\nCommandLine: %s\nUser: %s",
+		processName, cmdLine, user)
 }
 
 func generateSysmonNetworkConnect(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
@@ -80,7 +81,7 @@ func generateSysmonNetworkConnect(r *rand.Rand, opts *GenerateOpts) ([]EventData
 		{Name: "ProcessGuid", Value: RandomGUID(r)},
 		{Name: "ProcessId", Value: RandomProcessID(r)},
 		{Name: "Image", Value: `C:\Windows\System32\svchost.exe`},
-		{Name: "User", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, PickUsername(r, opts.Usernames))},
+		{Name: "User", Value: opts.pickQualified(r, anyService...)},
 		{Name: "Protocol", Value: "tcp"},
 		{Name: "Initiated", Value: "true"},
 		{Name: "SourceIsIpv6", Value: "false"},
@@ -177,11 +178,11 @@ func generateSysmonRegistryValueSet(r *rand.Rand, opts *GenerateOpts) ([]EventDa
 
 func generateSysmonDNSQuery(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 	queries := []string{
-		"www.contoso.com", "mail.contoso.com", "dc01.contoso.com",
+		opts.siteName("www"), opts.siteName("mail"), opts.siteName("dc01"),
 		"update.microsoft.com", "login.microsoftonline.com",
 		"suspicious-domain.example.com",
 	}
-	query := queries[r.Intn(len(queries))] // #nosec G404
+	query := opts.choose(r, queries, opts.siteName("dc01"))
 	data := []EventDataField{
 		{Name: "RuleName", Value: "-"},
 		{Name: "UtcTime", Value: "2024-03-15 10:30:00.000"},
@@ -193,6 +194,5 @@ func generateSysmonDNSQuery(r *rand.Rand, opts *GenerateOpts) ([]EventDataField,
 		{Name: "QueryStatus", Value: "0"},
 		{Name: "QueryResults", Value: RandomIPv4(r)},
 	}
-	_ = opts
 	return data, fmt.Sprintf("DNS query:\nImage: C:\\Windows\\System32\\svchost.exe\nQueryName: %s", query)
 }

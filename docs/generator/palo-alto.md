@@ -108,8 +108,9 @@ also follow their captured events:
 
 - GlobalProtect records follow a portal and gateway login.
 - User-ID records come from the XML API, GlobalProtect, and Authentication
-  Portal. Domain users carry the device's domain (`blitz\jdoe` on
-  `pa-fw-01.blitz.local`), or `corp` when the device has no FQDN.
+  Portal. When the environment has a [domain](../environment.md#domain), some users
+  are domain users, who carry the device's domain (`corp\jdoe` on
+  `pa-fw-01.corp.example.com`). Otherwise all are bare names.
 - Each source address maps to one user, as User-ID maps it: every record
   from that host (TRAFFIC, THREAT, DECRYPTION, and User-ID) names the same
   user.

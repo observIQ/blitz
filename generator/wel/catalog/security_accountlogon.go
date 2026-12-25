@@ -3,6 +3,7 @@ package catalog
 import (
 	"fmt"
 	"math/rand"
+	"strings"
 )
 
 const (
@@ -46,11 +47,11 @@ func init() {
 }
 
 func generateKerberosTGTRequested(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickUser(r)
 	ip := PickIP(r, opts.IPs)
 	data := []EventDataField{
 		{Name: "TargetUserName", Value: user},
-		{Name: "TargetDomainName", Value: opts.DomainName},
+		{Name: "TargetDomainName", Value: opts.realm()},
 		{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 		{Name: "ServiceName", Value: "krbtgt"},
 		{Name: "ServiceSid", Value: "S-1-5-21-0-0-0-502"},
@@ -65,23 +66,22 @@ func generateKerberosTGTRequested(r *rand.Rand, opts *GenerateOpts) ([]EventData
 		{Name: "CertThumbprint", Value: ""},
 	}
 	msg := fmt.Sprintf("A Kerberos authentication ticket (TGT) was requested.\n\nAccount Information:\n\tAccount Name:\t\t%s\n\tSupplied Realm Name:\t%s",
-		user, opts.DomainName)
+		user, opts.realm())
 	return data, msg
 }
 
 func generateKerberosServiceTicket(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
-	services := []string{
-		"cifs/" + PickHostname(r, opts.Hostnames),
-		"ldap/" + PickHostname(r, opts.Hostnames),
-		"host/" + PickHostname(r, opts.Hostnames),
-		"HTTP/" + PickHostname(r, opts.Hostnames),
-		"MSSQLSvc/" + PickHostname(r, opts.Hostnames) + ":1433",
+	user := opts.pickUser(r)
+	hosts := make([]string, 5)
+	for i := range hosts {
+		hosts[i] = PickHostname(r, opts.Hostnames)
 	}
-	svc := services[r.Intn(len(services))] // #nosec G404
+	// The ticket is for the account of the service, which is that of its computer.
+	host, _, _ := strings.Cut(hosts[r.Intn(len(hosts))], ".") // #nosec G404
+	svc := strings.ToUpper(host) + "$"
 	data := []EventDataField{
-		{Name: "TargetUserName", Value: user},
-		{Name: "TargetDomainName", Value: opts.DomainName},
+		{Name: "TargetUserName", Value: user + "@" + opts.realm()},
+		{Name: "TargetDomainName", Value: opts.realm()},
 		{Name: "ServiceName", Value: svc},
 		{Name: "ServiceSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 		{Name: "TicketOptions", Value: RandomTicketOptions(r)},
@@ -98,10 +98,10 @@ func generateKerberosServiceTicket(r *rand.Rand, opts *GenerateOpts) ([]EventDat
 }
 
 func generateKerberosTicketRenewed(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickUser(r)
 	data := []EventDataField{
-		{Name: "TargetUserName", Value: user + "@" + opts.DomainName},
-		{Name: "TargetDomainName", Value: opts.DomainName},
+		{Name: "TargetUserName", Value: user + "@" + opts.realm()},
+		{Name: "TargetDomainName", Value: opts.realm()},
 		{Name: "ServiceName", Value: "krbtgt"},
 		{Name: "ServiceSid", Value: "S-1-5-21-0-0-0-502"},
 		{Name: "TicketOptions", Value: RandomTicketOptions(r)},
@@ -115,12 +115,12 @@ func generateKerberosTicketRenewed(r *rand.Rand, opts *GenerateOpts) ([]EventDat
 }
 
 func generateKerberosPreAuthFailed(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickUser(r)
 	status := RandomKerberosStatus(r)
 	data := []EventDataField{
 		{Name: "TargetUserName", Value: user},
 		{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
-		{Name: "ServiceName", Value: "krbtgt/" + opts.DomainName},
+		{Name: "ServiceName", Value: "krbtgt/" + opts.realm()},
 		{Name: "TicketOptions", Value: RandomTicketOptions(r)},
 		{Name: "Status", Value: status},
 		{Name: "PreAuthType", Value: "15"},
@@ -136,7 +136,7 @@ func generateKerberosPreAuthFailed(r *rand.Rand, opts *GenerateOpts) ([]EventDat
 }
 
 func generateNTLMCredentialValidation(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickUser(r)
 	host := PickHostname(r, opts.Hostnames)
 	statuses := []string{"0x0", "0xC000006D", "0xC000006A"}
 	status := statuses[r.Intn(len(statuses))] // #nosec G404

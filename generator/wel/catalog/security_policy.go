@@ -48,44 +48,48 @@ func init() {
 }
 
 func generateTokenRightAdjusted(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
-	enabledPrivs := RandomPrivilegeList(r)
-	data := append(subjectFields(r, opts),
+	_ = PickUsername(r, opts.Usernames) // drawn so that what follows stays the same
+	enabledPrivs := opts.privilegeList(r)
+	data := append(subjectFields(r, opts, anyService...),
 		EventDataField{Name: "EnabledPrivilegeList", Value: enabledPrivs},
 		EventDataField{Name: "DisabledPrivilegeList", Value: "-"},
 		EventDataField{Name: "ProcessId", Value: RandomProcessID(r)},
 		EventDataField{Name: "ProcessName", Value: `C:\Windows\System32\svchost.exe`},
 	)
 	msg := fmt.Sprintf("A token right was adjusted.\n\nSubject:\n\tAccount Name:\t\t%s\n\nProcess:\n\tProcess Name:\tC:\\Windows\\System32\\svchost.exe",
-		user)
+		data[1].Value)
 	return data, msg
 }
 
 func generateUserRightAssigned(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	target := PickUsername(r, opts.Usernames)
-	priv := Privileges[r.Intn(len(Privileges))] // #nosec G404
-	data := append(subjectFields(r, opts),
-		EventDataField{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
-		EventDataField{Name: "TargetUserName", Value: target},
-		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
+	name := PickUsername(r, opts.Usernames)
+	priv := opts.pickPrivilege(r)
+	subject := subjectFields(r, opts, systemAccount)
+	target := opts.account(name, RandomSID(r, "S-1-5-21-0-0-0"), anyService...)
+	data := append(subject,
+		EventDataField{Name: "TargetSid", Value: target.sid},
+		EventDataField{Name: "TargetUserName", Value: target.name},
+		EventDataField{Name: "TargetDomainName", Value: target.domain},
 		EventDataField{Name: "PrivilegeList", Value: priv},
 	)
 	msg := fmt.Sprintf("A user right was assigned.\n\nSubject:\n\tAccount Name:\t\t%s\n\nTarget Account:\n\tAccount Name:\t\t%s\n\nNew Right:\t%s",
-		data[1].Value, target, priv)
+		data[1].Value, target.name, priv)
 	return data, msg
 }
 
 func generateUserRightRemoved(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	target := PickUsername(r, opts.Usernames)
-	priv := Privileges[r.Intn(len(Privileges))] // #nosec G404
-	data := append(subjectFields(r, opts),
-		EventDataField{Name: "TargetSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
-		EventDataField{Name: "TargetUserName", Value: target},
-		EventDataField{Name: "TargetDomainName", Value: opts.DomainName},
+	name := PickUsername(r, opts.Usernames)
+	priv := opts.pickPrivilege(r)
+	subject := subjectFields(r, opts, systemAccount)
+	target := opts.account(name, RandomSID(r, "S-1-5-21-0-0-0"), anyService...)
+	data := append(subject,
+		EventDataField{Name: "TargetSid", Value: target.sid},
+		EventDataField{Name: "TargetUserName", Value: target.name},
+		EventDataField{Name: "TargetDomainName", Value: target.domain},
 		EventDataField{Name: "PrivilegeList", Value: priv},
 	)
 	msg := fmt.Sprintf("A user right was removed.\n\nSubject:\n\tAccount Name:\t\t%s\n\nTarget Account:\n\tAccount Name:\t\t%s\n\nRemoved Right:\t%s",
-		data[1].Value, target, priv)
+		data[1].Value, target.name, priv)
 	return data, msg
 }
 
@@ -99,7 +103,7 @@ func generateAuditPolicyChanged(r *rand.Rand, opts *GenerateOpts) ([]EventDataFi
 	subcats := []string{"Credential Validation", "Kerberos Authentication Service", "Logon", "Logoff", "Process Creation"}
 	subcat := subcats[r.Intn(len(subcats))] // #nosec G404
 
-	data := append(subjectFields(r, opts),
+	data := append(subjectFields(r, opts, systemAccount),
 		EventDataField{Name: "CategoryId", Value: cat},
 		EventDataField{Name: "SubcategoryId", Value: subcat},
 		EventDataField{Name: "SubcategoryGuid", Value: RandomGUID(r)},
@@ -111,8 +115,8 @@ func generateAuditPolicyChanged(r *rand.Rand, opts *GenerateOpts) ([]EventDataFi
 }
 
 func generateDomainPolicyChanged(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	data := append(subjectFields(r, opts),
-		EventDataField{Name: "DomainName", Value: opts.DomainName},
+	data := append(subjectFields(r, opts, systemAccount),
+		EventDataField{Name: "DomainName", Value: opts.localDomain()},
 		EventDataField{Name: "DomainSid", Value: "S-1-5-21-0-0-0"},
 		EventDataField{Name: "ForceLogoff", Value: "%%1794"},
 		EventDataField{Name: "LockoutThreshold", Value: "5"},
@@ -123,12 +127,12 @@ func generateDomainPolicyChanged(r *rand.Rand, opts *GenerateOpts) ([]EventDataF
 		EventDataField{Name: "MaxPasswordAge", Value: "7776000"},
 		EventDataField{Name: "MinPasswordLength", Value: "8"},
 		EventDataField{Name: "PasswordHistoryLength", Value: "24"},
-		EventDataField{Name: "MachineAccountQuota", Value: "10"},
-		EventDataField{Name: "MixedDomainMode", Value: "%%1794"},
-		EventDataField{Name: "DomainBehaviorVersion", Value: "7"},
+		EventDataField{Name: "MachineAccountQuota", Value: opts.ifController("10")},
+		EventDataField{Name: "MixedDomainMode", Value: opts.ifController("%%1794")},
+		EventDataField{Name: "DomainBehaviorVersion", Value: opts.ifController("7")},
 		EventDataField{Name: "OemInformation", Value: "-"},
 	)
-	msg := fmt.Sprintf("Domain Policy was changed.\n\nSubject:\n\tAccount Name:\t\t%s\n\nDomain:\t%s", data[1].Value, opts.DomainName)
+	msg := fmt.Sprintf("Domain Policy was changed.\n\nSubject:\n\tAccount Name:\t\t%s\n\nDomain:\t%s", data[1].Value, opts.localDomain())
 	return data, msg
 }
 

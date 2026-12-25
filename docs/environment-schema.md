@@ -65,6 +65,13 @@ a writer always sets it. A reader follows two rules:
   with a machine or software that is not there.
   It also refuses more than 100 top-of-rack switches in one rack, and a hyperconverged
   cluster that [its type](#types-of-hyperconverged-clusters) does not allow.
+- **`domain.type` is `windows` or `samba`.** An environment without the field comes from
+  a Blitz that knew only Windows domain controllers. A
+  [Samba domain](environment.md#samba-domains) has no `ca`.
+- **`domain` and `directory` can be missing.** The environment is then in no
+  [domain](environment.md#domain): `groups` is empty, a `System` has no `domain`,
+  `ou_path` or `cert`, and a `User` no `sid`, `upn` or `dn`. `dns_suffix` is set either
+  way, except by an older Blitz.
 - **`start` is when every machine booted**, unless a simulated reboot came later. It is
   the launch of the Blitz that built the environment, so all readers count the same
   uptime. A program that converts an environment it has built calls
@@ -124,9 +131,10 @@ With a fixed seed and a fixed `EnvironmentOpts.Now`, so does a regenerated one.
 Protobuf does not promise the same bytes across library versions or languages,
 so compare decoded messages, not bytes, between processes.
 
-A default environment is about 146 KB. One with 1,000 systems and 5,000 users is
-about 6.3 MB. Check that against the message size limit of the transport: by
-default 1 MB for NATS and 4 MB for a gRPC receiver.
+A default environment is about 110 KB, or 150 KB with a domain. One with 1,000
+systems and 5,000 users is about 3.6 MB, or 6 MB with a domain. Check that against
+the message size limit of the transport: by default 1 MB for NATS and 4 MB for a
+gRPC receiver.
 
 ## Types of hyperconverged clusters
 

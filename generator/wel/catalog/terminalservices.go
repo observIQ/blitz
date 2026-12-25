@@ -39,53 +39,53 @@ func init() {
 }
 
 func generateRDPSessionLogon(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickQualified(r)
 	sessionID := fmt.Sprintf("%d", r.Intn(10)+1) // #nosec G404
 	ip := PickIP(r, opts.IPs)
 	data := []EventDataField{
-		{Name: "User", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "User", Value: user},
 		{Name: "SessionID", Value: sessionID},
 		{Name: "Source", Value: ip},
 	}
-	return data, fmt.Sprintf("Remote Desktop Services: Session logon succeeded:\n\nUser: %s\\%s\nSession ID: %s\nSource Network Address: %s",
-		opts.DomainName, user, sessionID, ip)
+	return data, fmt.Sprintf("Remote Desktop Services: Session logon succeeded:\n\nUser: %s\nSession ID: %s\nSource Network Address: %s",
+		user, sessionID, ip)
 }
 
 func generateRDPSessionLogoff(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickQualified(r)
 	sessionID := fmt.Sprintf("%d", r.Intn(10)+1) // #nosec G404
 	data := []EventDataField{
-		{Name: "User", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "User", Value: user},
 		{Name: "SessionID", Value: sessionID},
 	}
-	return data, fmt.Sprintf("Remote Desktop Services: Session logoff succeeded:\n\nUser: %s\\%s\nSession ID: %s",
-		opts.DomainName, user, sessionID)
+	return data, fmt.Sprintf("Remote Desktop Services: Session logoff succeeded:\n\nUser: %s\nSession ID: %s",
+		user, sessionID)
 }
 
 func generateRDPSessionDisconnect(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickQualified(r)
 	sessionID := fmt.Sprintf("%d", r.Intn(10)+1) // #nosec G404
 	ip := PickIP(r, opts.IPs)
 	data := []EventDataField{
-		{Name: "User", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "User", Value: user},
 		{Name: "SessionID", Value: sessionID},
 		{Name: "Source", Value: ip},
 	}
-	return data, fmt.Sprintf("Remote Desktop Services: Session has been disconnected:\n\nUser: %s\\%s\nSession ID: %s\nSource: %s",
-		opts.DomainName, user, sessionID, ip)
+	return data, fmt.Sprintf("Remote Desktop Services: Session has been disconnected:\n\nUser: %s\nSession ID: %s\nSource: %s",
+		user, sessionID, ip)
 }
 
 func generateRDPSessionReconnect(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickQualified(r)
 	sessionID := fmt.Sprintf("%d", r.Intn(10)+1) // #nosec G404
 	ip := PickIP(r, opts.IPs)
 	data := []EventDataField{
-		{Name: "User", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "User", Value: user},
 		{Name: "SessionID", Value: sessionID},
 		{Name: "Source", Value: ip},
 	}
-	return data, fmt.Sprintf("Remote Desktop Services: Session reconnection succeeded:\n\nUser: %s\\%s\nSession ID: %s\nSource: %s",
-		opts.DomainName, user, sessionID, ip)
+	return data, fmt.Sprintf("Remote Desktop Services: Session reconnection succeeded:\n\nUser: %s\nSession ID: %s\nSource: %s",
+		user, sessionID, ip)
 }
 
 func generateRDPSessionDisconnectByOther(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {

@@ -342,8 +342,9 @@ type device struct {
 	// adminIP is the internal host the firewall's admins log in from (CLI,
 	// auth, config changes), one per device as in the capture.
 	adminIP string
-	// userDomain is the NetBIOS domain of the device's users: the first
-	// label of its FQDN's domain (blitz for pa-fw-01.blitz.local), else corp.
+	// userDomain starts the name of a domain user: the first label of the
+	// device's DNS domain (blitz\ for pa-fw-01.blitz.local), else corp\. Empty
+	// when the environment has no domain.
 	userDomain string
 	// panDBBuild is the URL database build, which rises per upgrade.
 	panDBBuild *atomic.Uint64
@@ -372,7 +373,7 @@ func newDevice(name, serial string) device {
 		seq: map[string]*atomic.Uint64{}, sessions: &atomic.Uint64{},
 		ruleUUIDs: map[string]string{}, untrustIP: generatePrivateIP(),
 		adminIP:    generatePrivateIP(),
-		userDomain: "corp", panDBBuild: &atomic.Uint64{},
+		userDomain: `corp\`, panDBBuild: &atomic.Uint64{},
 	}
 	d.panDBBuild.Store(uint64(randInt(20000, 20900))) // #nosec G115 -- positive
 	for _, lt := range logTypeCatalog {
@@ -392,22 +393,23 @@ func newDevice(name, serial string) device {
 func (d *device) setFQDN(fqdn string) {
 	d.syslogHost = fqdn
 	if _, domain, ok := strings.Cut(fqdn, "."); ok {
-		d.userDomain, _, _ = strings.Cut(domain, ".")
+		first, _, _ := strings.Cut(domain, ".")
+		d.userDomain = first + `\`
 	}
 }
 
 // userFor is the user the device's User-ID maps to a source address: a
-// domain user, or a bare GlobalProtect-style one. It is a function of the
-// address, so every record from one host names the same user, as on the
+// domain user when there is a domain, or a bare GlobalProtect-style one.
+// It is a function of the address, so every record from one host names the same user, as on the
 // device (the capture's records from a mapped host all carry its user).
 func (d device) userFor(addr string) string {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(addr))
 	switch h.Sum32() % 3 {
 	case 0:
-		return d.userDomain + `\jdoe`
+		return d.userDomain + "jdoe"
 	case 1:
-		return d.userDomain + `\asmith`
+		return d.userDomain + "asmith"
 	default:
 		return "jdoe"
 	}

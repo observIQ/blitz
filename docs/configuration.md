@@ -14,6 +14,7 @@
   - [Generator Configuration](#generator-configuration)
   - [Output Configuration](#output-configuration)
     - [Multiple Outputs (Fan-Out)](#multiple-outputs-fan-out)
+  - [Environment Domain Configuration](#environment-domain-configuration)
   - [Environment Seed Configuration](#environment-seed-configuration)
   - [Environment Change Events](#environment-change-events)
   - [Environment Failures](#environment-failures)
@@ -282,6 +283,16 @@ Notes:
   including `0` and `false`. Entries never take values from the singular
   `output` form.
 
+### Environment Domain Configuration
+
+A domain for the [simulated environment](environment.md#domain), which has none unless
+a setting asks for it.
+
+| YAML Path | Flag Name | Environment Variable | Default | Description |
+|-----------|-----------|---------------------|---------|-------------|
+| `environment.domain_name` | `--environment-domain-name` | `BLITZ_ENVIRONMENT_DOMAIN_NAME` | (empty) | DNS name of the domain, which also asks for one. A domain without a name is `blitz.local` |
+| `environment.domain_type` | `--environment-domain-type` | `BLITZ_ENVIRONMENT_DOMAIN_TYPE` | (empty) | Software of the domain controllers: `windows`, or `samba` for [Samba on Linux](environment.md#samba-domains). Setting it asks for a domain. Empty is `windows` when something else asks for one |
+
 ### Environment Seed Configuration
 
 Seeds make the [simulated environment](environment.md) reproducible. `0` or a
@@ -295,11 +306,11 @@ deterministic only within the same Blitz version, see the
 | `environment.seed_config.shared` | `--environment-seed-config-shared` | `BLITZ_ENVIRONMENT_SEED_CONFIG_SHARED` | unset | Seed for every identity type that has none of its own |
 | `environment.seed_config.systems` | `--environment-seed-config-systems` | `BLITZ_ENVIRONMENT_SEED_CONFIG_SYSTEMS` | unset | Seed for hosts |
 | `environment.seed_config.users` | `--environment-seed-config-users` | `BLITZ_ENVIRONMENT_SEED_CONFIG_USERS` | unset | Seed for users |
-| `environment.seed_config.groups` | `--environment-seed-config-groups` | `BLITZ_ENVIRONMENT_SEED_CONFIG_GROUPS` | unset | Seed for groups |
+| `environment.seed_config.groups` | `--environment-seed-config-groups` | `BLITZ_ENVIRONMENT_SEED_CONFIG_GROUPS` | unset | Seed for groups, which only a [domain](environment.md#domain) has |
 | `environment.seed_config.services` | `--environment-seed-config-services` | `BLITZ_ENVIRONMENT_SEED_CONFIG_SERVICES` | unset | Seed for services |
 | `environment.seed_config.applications` | `--environment-seed-config-applications` | `BLITZ_ENVIRONMENT_SEED_CONFIG_APPLICATIONS` | unset | Seed for applications |
 | `environment.seed_config.networks` | `--environment-seed-config-networks` | `BLITZ_ENVIRONMENT_SEED_CONFIG_NETWORKS` | unset | Seed for networks |
-| `environment.seed_config.domains` | `--environment-seed-config-domains` | `BLITZ_ENVIRONMENT_SEED_CONFIG_DOMAINS` | unset | Seed for the domain |
+| `environment.seed_config.domains` | `--environment-seed-config-domains` | `BLITZ_ENVIRONMENT_SEED_CONFIG_DOMAINS` | unset | Seed for the domain, if there is one |
 | `environment.seed_config.storage_systems` | `--environment-seed-config-storage-systems` | `BLITZ_ENVIRONMENT_SEED_CONFIG_STORAGE_SYSTEMS` | unset | Seed for storage arrays |
 | `environment.seed_config.network_systems` | `--environment-seed-config-network-systems` | `BLITZ_ENVIRONMENT_SEED_CONFIG_NETWORK_SYSTEMS` | unset | Seed for network devices |
 | `environment.seed_config.machine_types` | `--environment-seed-config-machine-types` | `BLITZ_ENVIRONMENT_SEED_CONFIG_MACHINE_TYPES` | unset | Seed for object stores, backup appliances, hyperconverged nodes, mainframes and edge gateways |

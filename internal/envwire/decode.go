@@ -1,6 +1,7 @@
 package envwire
 
 import (
+	"cmp"
 	"fmt"
 	"time"
 
@@ -56,6 +57,7 @@ func (d *decoder) environment(pb *environmentv1.Environment) *datagen.Environmen
 		Certificates:    pointers(c, "certificates", pb.GetCertificates(), d.serverCertificate),
 		AccessRoles:     pointers(c, "access_roles", pb.GetAccessRoles(), decodeAccessRole),
 		AccessPolicies:  pointers(c, "access_policies", pb.GetAccessPolicies(), d.accessPolicy),
+		DNSSuffix:       pb.GetDnsSuffix(),
 
 		Relationships: pointers(c, "relationships", pb.GetRelationships(), d.relationship),
 
@@ -76,6 +78,8 @@ func (d *decoder) domain(pb *environmentv1.Domain) *datagen.DomainIdentity {
 		FunctionalLevel: pb.GetFunctionalLevel(),
 		Sites:           texts(pb.GetSites()),
 		CA:              optional(pb.GetCa(), d.certAuthority),
+		// A Blitz that does not send the type knows only this one.
+		Type: datagen.DomainType(cmp.Or(pb.GetType(), string(datagen.DomainWindows))),
 	}
 }
 

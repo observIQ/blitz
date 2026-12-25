@@ -55,13 +55,13 @@ func init() {
 		Generate: func(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 			cmds := []string{"Get-Process", "Get-Service", "Get-EventLog", "Get-ADUser", "Invoke-WebRequest"}
 			cmd := cmds[r.Intn(len(cmds))] // #nosec G404
-			user := PickUsername(r, opts.Usernames)
+			user := opts.pickQualified(r)
 			data := []EventDataField{
-				{Name: "ContextInfo", Value: fmt.Sprintf("Severity = Informational\n\tHost Name = ConsoleHost\n\tHost Version = 5.1.19041.1\n\tHost ID = %s\n\tHost Application = C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\n\tEngine Version = 5.1.19041.1\n\tRunspace ID = %s\n\tPipeline ID = 1\n\tCommand Name = %s\n\tCommand Type = Cmdlet\n\tScript Name = \n\tCommand Path = \n\tSequence Number = 1\n\tUser = %s\\%s\n\tConnected User = \n\tShell ID = Microsoft.PowerShell",
-					RandomGUID(r), RandomGUID(r), cmd, opts.DomainName, user)},
+				{Name: "ContextInfo", Value: fmt.Sprintf("Severity = Informational\n\tHost Name = ConsoleHost\n\tHost Version = 5.1.19041.1\n\tHost ID = %s\n\tHost Application = C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\n\tEngine Version = 5.1.19041.1\n\tRunspace ID = %s\n\tPipeline ID = 1\n\tCommand Name = %s\n\tCommand Type = Cmdlet\n\tScript Name = \n\tCommand Path = \n\tSequence Number = 1\n\tUser = %s\n\tConnected User = \n\tShell ID = Microsoft.PowerShell",
+					RandomGUID(r), RandomGUID(r), cmd, user)},
 				{Name: "Payload", Value: fmt.Sprintf("CommandInvocation(%s): \"%s\"", cmd, cmd)},
 			}
-			return data, fmt.Sprintf("CommandInvocation(%s): \"%s\"\nUser = %s\\%s", cmd, cmd, opts.DomainName, user)
+			return data, fmt.Sprintf("CommandInvocation(%s): \"%s\"\nUser = %s", cmd, cmd, user)
 		},
 	})
 

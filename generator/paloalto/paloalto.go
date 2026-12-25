@@ -77,6 +77,9 @@ func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.Log
 		named.Hostname = dev.name // host.name matches the line's device name
 		static = resource.FromAppliance(&named, componentName)
 	}
+	if o.LocalUsers {
+		dev.userDomain = ""
+	}
 	dev.launched, dev.hook = o.Launched, o.ApplianceHook
 	return &Generator{
 		logger:   logger,

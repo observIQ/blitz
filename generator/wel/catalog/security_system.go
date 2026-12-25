@@ -51,7 +51,7 @@ func init() {
 }
 
 func generateAuditLogCleared(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	data := subjectFields(r, opts)
+	data := subjectFields(r, opts, systemAccount)
 	msg := fmt.Sprintf("The audit log was cleared.\n\nSubject:\n\tAccount Name:\t\t%s", data[1].Value)
 	return data, msg
 }
@@ -80,7 +80,7 @@ func generateTrustedLogonProcess(r *rand.Rand, _ *GenerateOpts) ([]EventDataFiel
 }
 
 func generateSystemTimeChanged(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	data := append(subjectFields(r, opts),
+	data := append(subjectFields(r, opts, anyService...),
 		EventDataField{Name: "PreviousTime", Value: "2024-03-15T10:30:00.0000000Z"},
 		EventDataField{Name: "NewTime", Value: "2024-03-15T10:30:01.5000000Z"},
 		EventDataField{Name: "ProcessId", Value: RandomProcessID(r)},

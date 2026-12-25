@@ -131,6 +131,7 @@ instance names. Start all three. On one computer, also give each its own
 
 ```yaml
 environment:                 # only the one of the provider, a, is used
+  domain_name: corp.example.com
   seed_config: {shared: 1741}
   failures: {enabled: true}
   change_events: {duration: 5m}
@@ -254,9 +255,13 @@ On a server with permissions, an instance publishes and subscribes to
 - **The provider's settings count.** The `environment` block of any other
   instance is not used, and Blitz warns if there is one.
 - **It suits every generator.** The provider cannot know what the others run. So
-  it adds one host or device of each kind that a generator can require (a domain
-  controller, an AIX host, a Linux host running PostgreSQL, a Palo Alto firewall)
-  unless the fleet already has one. A coordinated environment is therefore larger
+  it adds one host or device of each kind that a generator can require (an AIX
+  host, a Linux host running PostgreSQL, a Palo Alto firewall) unless the fleet
+  already has one. A domain controller is the exception. It is there only when the
+  provider asks for a [domain](environment.md#domain), so set
+  `environment.domain_name` on the provider when any instance runs `wel` with
+  `role: dc`, and leave `environment.domain_type` at `windows`. That instance exits
+  with an error otherwise. A coordinated environment is therefore larger
   than the configured counts. An instance with several entries that need the same
   kind of host may get the same host for two of them. Raise the provider's
   `environment.counts` to avoid it.

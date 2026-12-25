@@ -3,6 +3,7 @@ package catalog
 import (
 	"fmt"
 	"math/rand"
+	"strings"
 )
 
 const (
@@ -10,12 +11,21 @@ const (
 	taskDSChanges = 14081
 )
 
-var adObjectDNs = []string{
-	"CN=John Smith,OU=Users,DC=contoso,DC=com",
-	"CN=Server01,OU=Servers,DC=contoso,DC=com",
-	"CN=Domain Admins,CN=Users,DC=contoso,DC=com",
-	"CN=Default Domain Policy,CN=System,DC=contoso,DC=com",
-	"CN=NTDS Settings,CN=DC01,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=contoso,DC=com",
+// adObjects lists objects of the host's domain, without the part of the domain.
+func adObjects(opts *GenerateOpts) []string {
+	return []string{
+		"CN=John Smith,OU=Users",
+		"CN=Server01,OU=Servers",
+		"CN=Domain Admins,CN=Users",
+		"CN=Default Domain Policy,CN=System",
+		"CN=NTDS Settings,CN=" + opts.Computer + ",CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration",
+	}
+}
+
+// pickObjectDN draws the distinguished name of one of them.
+func pickObjectDN(r *rand.Rand, opts *GenerateOpts) string {
+	names := adObjects(opts)
+	return opts.under(names[r.Intn(len(names))]) // #nosec G404
 }
 
 var adObjectClasses = []string{
@@ -61,9 +71,9 @@ func init() {
 }
 
 func generateDSObjectOperation(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	objDN := adObjectDNs[r.Intn(len(adObjectDNs))]            // #nosec G404
+	objDN := pickObjectDN(r, opts)
 	objClass := adObjectClasses[r.Intn(len(adObjectClasses))] // #nosec G404
-	data := append(subjectFields(r, opts),
+	data := append(subjectFields(r, opts, systemAccount),
 		EventDataField{Name: "ObjectServer", Value: "DS"},
 		EventDataField{Name: "ObjectType", Value: objClass},
 		EventDataField{Name: "ObjectName", Value: objDN},
@@ -80,10 +90,10 @@ func generateDSObjectOperation(r *rand.Rand, opts *GenerateOpts) ([]EventDataFie
 }
 
 func generateDSObjectModified(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	objDN := adObjectDNs[r.Intn(len(adObjectDNs))]            // #nosec G404
+	objDN := pickObjectDN(r, opts)
 	objClass := adObjectClasses[r.Intn(len(adObjectClasses))] // #nosec G404
 	attr := adAttributeNames[r.Intn(len(adAttributeNames))]   // #nosec G404
-	data := append(subjectFields(r, opts),
+	data := append(subjectFields(r, opts, systemAccount),
 		EventDataField{Name: "ObjectDN", Value: objDN},
 		EventDataField{Name: "ObjectGUID", Value: RandomGUID(r)},
 		EventDataField{Name: "ObjectClass", Value: objClass},
@@ -91,7 +101,7 @@ func generateDSObjectModified(r *rand.Rand, opts *GenerateOpts) ([]EventDataFiel
 		EventDataField{Name: "AttributeSyntaxOID", Value: "2.5.5.1"},
 		EventDataField{Name: "AttributeValue", Value: "updated-value"},
 		EventDataField{Name: "OperationType", Value: "%%14674"},
-		EventDataField{Name: "DSName", Value: opts.DomainName},
+		EventDataField{Name: "DSName", Value: opts.dnsDomain()},
 		EventDataField{Name: "DSType", Value: "%%14676"},
 	)
 	msg := fmt.Sprintf("A directory service object was modified.\n\nObject:\n\tDN:\t%s\n\tClass:\t%s\n\tAttribute:\t%s",
@@ -100,13 +110,13 @@ func generateDSObjectModified(r *rand.Rand, opts *GenerateOpts) ([]EventDataFiel
 }
 
 func generateDSObjectCreated(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	objDN := adObjectDNs[r.Intn(len(adObjectDNs))]            // #nosec G404
+	objDN := pickObjectDN(r, opts)
 	objClass := adObjectClasses[r.Intn(len(adObjectClasses))] // #nosec G404
-	data := append(subjectFields(r, opts),
+	data := append(subjectFields(r, opts, systemAccount),
 		EventDataField{Name: "ObjectDN", Value: objDN},
 		EventDataField{Name: "ObjectGUID", Value: RandomGUID(r)},
 		EventDataField{Name: "ObjectClass", Value: objClass},
-		EventDataField{Name: "DSName", Value: opts.DomainName},
+		EventDataField{Name: "DSName", Value: opts.dnsDomain()},
 		EventDataField{Name: "DSType", Value: "%%14676"},
 	)
 	msg := fmt.Sprintf("A directory service object was created.\n\nObject:\n\tDN:\t%s\n\tClass:\t%s",
@@ -115,15 +125,16 @@ func generateDSObjectCreated(r *rand.Rand, opts *GenerateOpts) ([]EventDataField
 }
 
 func generateDSObjectMoved(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	objDN := adObjectDNs[r.Intn(len(adObjectDNs))]            // #nosec G404
+	objDN := pickObjectDN(r, opts)
 	objClass := adObjectClasses[r.Intn(len(adObjectClasses))] // #nosec G404
-	newDN := "CN=Moved," + objDN[len("CN=x,"):]
-	data := append(subjectFields(r, opts),
+	rdn, _, _ := strings.Cut(objDN, ",")
+	newDN := opts.under(rdn + ",OU=Moved")
+	data := append(subjectFields(r, opts, systemAccount),
 		EventDataField{Name: "ObjectDN", Value: objDN},
 		EventDataField{Name: "ObjectGUID", Value: RandomGUID(r)},
 		EventDataField{Name: "ObjectClass", Value: objClass},
 		EventDataField{Name: "NewObjectDN", Value: newDN},
-		EventDataField{Name: "DSName", Value: opts.DomainName},
+		EventDataField{Name: "DSName", Value: opts.dnsDomain()},
 		EventDataField{Name: "DSType", Value: "%%14676"},
 	)
 	msg := fmt.Sprintf("A directory service object was moved.\n\nOld DN:\t%s\nNew DN:\t%s", objDN, newDN)
@@ -131,13 +142,13 @@ func generateDSObjectMoved(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, 
 }
 
 func generateDSObjectDeleted(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	objDN := adObjectDNs[r.Intn(len(adObjectDNs))]            // #nosec G404
+	objDN := pickObjectDN(r, opts)
 	objClass := adObjectClasses[r.Intn(len(adObjectClasses))] // #nosec G404
-	data := append(subjectFields(r, opts),
+	data := append(subjectFields(r, opts, systemAccount),
 		EventDataField{Name: "ObjectDN", Value: objDN},
 		EventDataField{Name: "ObjectGUID", Value: RandomGUID(r)},
 		EventDataField{Name: "ObjectClass", Value: objClass},
-		EventDataField{Name: "DSName", Value: opts.DomainName},
+		EventDataField{Name: "DSName", Value: opts.dnsDomain()},
 		EventDataField{Name: "DSType", Value: "%%14676"},
 	)
 	msg := fmt.Sprintf("A directory service object was deleted.\n\nObject:\n\tDN:\t%s\n\tClass:\t%s",

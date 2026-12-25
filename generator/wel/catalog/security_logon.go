@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"fmt"
 	"math/rand"
 )
@@ -199,28 +200,35 @@ func init() {
 func generateLogonSuccess(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 	user := PickUsername(r, opts.Usernames)
 	logonID := RandomLogonID(r)
-	logonType := RandomLogonType(r)
+	logonType := opts.pickLogonType(r)
 	ip := PickIP(r, opts.IPs)
 
-	// Track the logon session
-	if opts.State != nil {
-		opts.State.AddLogonSession(logonID, user, opts.DomainName)
+	// Windows logs the accounts of services on as a service, and never off.
+	var services []string
+	if logonType == "5" {
+		services = anyService
+	}
+	target := opts.account(user, RandomSID(r, "S-1-5-21-0-0-0"), services...)
+	if target.logonID != "" {
+		logonID = target.logonID
+	} else if opts.State != nil {
+		opts.State.AddLogonSession(logonID, target.name, target.domain)
 	}
 
 	data := []EventDataField{
 		{Name: "SubjectUserSid", Value: "S-1-5-18"},
 		{Name: "SubjectUserName", Value: opts.Computer + "$"},
-		{Name: "SubjectDomainName", Value: opts.DomainName},
+		{Name: "SubjectDomainName", Value: cmp.Or(opts.Workgroup, opts.DomainName)},
 		{Name: "SubjectLogonId", Value: "0x3e7"},
-		{Name: "TargetUserSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
-		{Name: "TargetUserName", Value: user},
-		{Name: "TargetDomainName", Value: opts.DomainName},
+		{Name: "TargetUserSid", Value: target.sid},
+		{Name: "TargetUserName", Value: target.name},
+		{Name: "TargetDomainName", Value: target.domain},
 		{Name: "TargetLogonId", Value: logonID},
 		{Name: "LogonType", Value: logonType},
-		{Name: "LogonProcessName", Value: RandomLogonProcess(r)},
-		{Name: "AuthenticationPackageName", Value: RandomAuthPackage(r)},
+		{Name: "LogonProcessName", Value: opts.choose(r, LogonProcesses, "Kerberos")},
+		{Name: "AuthenticationPackageName", Value: opts.choose(r, AuthPackages, "Kerberos")},
 		{Name: "WorkstationName", Value: PickHostname(r, opts.Hostnames)},
-		{Name: "LogonGuid", Value: RandomGUID(r)},
+		{Name: "LogonGuid", Value: opts.logonGUID(r)},
 		{Name: "TransmittedServices", Value: "-"},
 		{Name: "LmPackageName", Value: "-"},
 		{Name: "KeyLength", Value: "128"},
@@ -235,15 +243,15 @@ func generateLogonSuccess(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, s
 	}
 
 	msg := fmt.Sprintf("An account was successfully logged on.\n\nSubject:\n\tSecurity ID:\t\tS-1-5-18\n\tAccount Name:\t\t%s$\n\tLogon Type:\t\t%s\n\nNew Logon:\n\tSecurity ID:\t\t%s\n\tAccount Name:\t\t%s",
-		opts.Computer, logonType, data[4].Value, user)
+		opts.Computer, logonType, data[4].Value, target.name)
 
 	return data, msg
 }
 
 func generateLogonFailure(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickUser(r)
 	ip := PickIP(r, opts.IPs)
-	logonType := RandomLogonType(r)
+	logonType := opts.pickLogonType(r)
 
 	// Status codes for common failure reasons
 	statusCodes := []struct{ status, subStatus, reason string }{
@@ -268,8 +276,8 @@ func generateLogonFailure(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, s
 		{Name: "FailureReason", Value: s.reason},
 		{Name: "SubStatus", Value: s.subStatus},
 		{Name: "LogonType", Value: logonType},
-		{Name: "LogonProcessName", Value: RandomLogonProcess(r)},
-		{Name: "AuthenticationPackageName", Value: RandomAuthPackage(r)},
+		{Name: "LogonProcessName", Value: opts.choose(r, LogonProcesses, "Kerberos")},
+		{Name: "AuthenticationPackageName", Value: opts.choose(r, AuthPackages, "Kerberos")},
 		{Name: "WorkstationName", Value: PickHostname(r, opts.Hostnames)},
 		{Name: "TransmittedServices", Value: "-"},
 		{Name: "LmPackageName", Value: "-"},
@@ -280,16 +288,16 @@ func generateLogonFailure(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, s
 		{Name: "IpPort", Value: RandomPort(r)},
 	}
 
-	msg := fmt.Sprintf("An account failed to log on.\n\nSubject:\n\tAccount Name:\t\t%s\n\tLogon Type:\t\t%s\n\tFailure Reason:\t\t%s",
-		user, logonType, s.reason)
+	msg := fmt.Sprintf("An account failed to log on.\n\nSubject:\n\tAccount Name:\t\t%s\n\tLogon Type:\t\t%s\n\nAccount For Which Logon Failed:\n\tAccount Name:\t\t%s\n\nFailure Information:\n\tFailure Reason:\t\t%s",
+		data[1].Value, logonType, user, s.reason)
 
 	return data, msg
 }
 
 func generateLogoff(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickUser(r)
 	logonID := RandomLogonID(r)
-	logonType := RandomLogonType(r)
+	logonType := opts.pickLogonType(r)
 
 	// Try to pick from state tracker
 	if opts.State != nil {
@@ -315,7 +323,7 @@ func generateLogoff(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string)
 }
 
 func generateUserLogoff(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickUser(r)
 	logonID := RandomLogonID(r)
 
 	if opts.State != nil {
@@ -341,18 +349,19 @@ func generateUserLogoff(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, str
 
 func generateExplicitCredLogon(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 	subjectUser := PickUsername(r, opts.Usernames)
-	targetUser := PickUsername(r, opts.Usernames)
+	targetUser := opts.pickUser(r)
 	ip := PickIP(r, opts.IPs)
 
+	subject := opts.subject(subjectUser, RandomSID(r, "S-1-5-21-0-0-0"), anyService...)
 	data := []EventDataField{
-		{Name: "SubjectUserSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
-		{Name: "SubjectUserName", Value: subjectUser},
-		{Name: "SubjectDomainName", Value: opts.DomainName},
-		{Name: "SubjectLogonId", Value: RandomLogonID(r)},
-		{Name: "LogonGuid", Value: RandomGUID(r)},
+		{Name: "SubjectUserSid", Value: subject.sid},
+		{Name: "SubjectUserName", Value: subject.name},
+		{Name: "SubjectDomainName", Value: subject.domain},
+		{Name: "SubjectLogonId", Value: cmp.Or(subject.logonID, RandomLogonID(r))},
+		{Name: "LogonGuid", Value: opts.logonGUID(r)},
 		{Name: "TargetUserName", Value: targetUser},
 		{Name: "TargetDomainName", Value: opts.DomainName},
-		{Name: "TargetLogonGuid", Value: RandomGUID(r)},
+		{Name: "TargetLogonGuid", Value: opts.logonGUID(r)},
 		{Name: "TargetServerName", Value: PickHostname(r, opts.Hostnames)},
 		{Name: "TargetInfo", Value: PickHostname(r, opts.Hostnames)},
 		{Name: "ProcessId", Value: RandomProcessID(r)},
@@ -362,13 +371,13 @@ func generateExplicitCredLogon(r *rand.Rand, opts *GenerateOpts) ([]EventDataFie
 	}
 
 	msg := fmt.Sprintf("A logon was attempted using explicit credentials.\n\nSubject:\n\tAccount Name:\t\t%s\n\nAccount Whose Credentials Were Used:\n\tAccount Name:\t\t%s",
-		subjectUser, targetUser)
+		subject.name, targetUser)
 
 	return data, msg
 }
 
 func generateSessionReconnected(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickUser(r)
 	data := []EventDataField{
 		{Name: "AccountName", Value: user},
 		{Name: "AccountDomain", Value: opts.DomainName},
@@ -383,7 +392,7 @@ func generateSessionReconnected(r *rand.Rand, opts *GenerateOpts) ([]EventDataFi
 }
 
 func generateSessionDisconnected(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickUser(r)
 	data := []EventDataField{
 		{Name: "AccountName", Value: user},
 		{Name: "AccountDomain", Value: opts.DomainName},
@@ -398,7 +407,7 @@ func generateSessionDisconnected(r *rand.Rand, opts *GenerateOpts) ([]EventDataF
 }
 
 func generateWorkstationLocked(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickUser(r)
 	data := []EventDataField{
 		{Name: "TargetUserSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 		{Name: "TargetUserName", Value: user},
@@ -411,7 +420,7 @@ func generateWorkstationLocked(r *rand.Rand, opts *GenerateOpts) ([]EventDataFie
 }
 
 func generateWorkstationUnlocked(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickUser(r)
 	data := []EventDataField{
 		{Name: "TargetUserSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 		{Name: "TargetUserName", Value: user},
@@ -424,7 +433,7 @@ func generateWorkstationUnlocked(r *rand.Rand, opts *GenerateOpts) ([]EventDataF
 }
 
 func generateScreenSaverInvoked(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickUser(r)
 	data := []EventDataField{
 		{Name: "TargetUserSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 		{Name: "TargetUserName", Value: user},
@@ -437,7 +446,7 @@ func generateScreenSaverInvoked(r *rand.Rand, opts *GenerateOpts) ([]EventDataFi
 }
 
 func generateScreenSaverDismissed(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickUser(r)
 	data := []EventDataField{
 		{Name: "TargetUserSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
 		{Name: "TargetUserName", Value: user},

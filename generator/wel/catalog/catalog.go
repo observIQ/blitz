@@ -6,6 +6,7 @@ package catalog
 import (
 	"fmt"
 	"math/rand"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -82,15 +83,55 @@ type GenerateOpts struct {
 	Computer string
 	// FQDN is the host's DNS name, written in the <Computer> element when the
 	// host is domain-joined. Empty for a workgroup host, which writes Computer.
-	FQDN       string
+	FQDN string
+	// DomainName is the domain of the users: the NetBIOS name of the host's domain,
+	// or the host's own name when it is in none, since its users are local then.
 	DomainName string
-	Role       MachineRole
-	Usernames  []string
-	IPs        []string
-	Hostnames  []string
-	State      *StateTracker
+	// DNSDomain is the DNS name of the host's domain, which principal names, distinguished
+	// names and Kerberos use. Empty derives it from DomainName.
+	DNSDomain string
+	// Workgroup is the workgroup of a host that is in no domain, which it writes as
+	// the domain of its computer account. Empty for a domain-joined host.
+	Workgroup string
+	Role      MachineRole
+	Usernames []string
+	IPs       []string
+	Hostnames []string
+	State     *StateTracker
 	// Uptime tells how long the host has been up. Nil means that it has just booted.
 	Uptime func() time.Duration
+}
+
+// choose draws one of choices, which on a host in no domain are only those that need
+// none.
+func (o *GenerateOpts) choose(r *rand.Rand, choices []string, needDomain ...string) string {
+	return chooseIf(r, choices, o.Workgroup == "", needDomain...)
+}
+
+// chooseIf draws one of choices, without the special ones unless this host has them.
+func chooseIf(r *rand.Rand, choices []string, hasSpecial bool, special ...string) string {
+	if !hasSpecial {
+		choices = slices.DeleteFunc(slices.Clone(choices), func(c string) bool { return slices.Contains(special, c) })
+	}
+	return choices[r.Intn(len(choices))] // #nosec G404
+}
+
+// ifController returns value on a domain controller, and "-" on any other host, which is
+// what Windows writes for an attribute of the domain that did not change.
+func (o *GenerateOpts) ifController(value string) string {
+	if o.controlsDomain() {
+		return value
+	}
+	return "-"
+}
+
+// logonGUID is what ties a logon to the ticket that a domain controller logged. It is
+// all zeros without one.
+func (o *GenerateOpts) logonGUID(r *rand.Rand) string {
+	if o.Workgroup != "" {
+		return "{00000000-0000-0000-0000-000000000000}"
+	}
+	return RandomGUID(r)
 }
 
 // EventDefinition defines how to generate a specific Windows Event type.
@@ -110,6 +151,10 @@ type EventDefinition struct {
 
 	// MinRole is the minimum machine role required for this event to be eligible.
 	MinRole MachineRole
+
+	// NeedsDomain is set for an event that no host outside of a domain logs. Those
+	// of a domain controller need one anyway.
+	NeedsDomain bool
 
 	// Generate produces randomized EventData fields and a rendered message.
 	Generate func(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string)
@@ -145,6 +190,23 @@ func DefaultRegistry(role MachineRole) *Registry {
 	}
 	r.buildFlattened()
 	return r
+}
+
+// WithoutDomain returns a new registry with only the events that a host in no
+// domain can log.
+func (r *Registry) WithoutDomain() *Registry {
+	local := &Registry{
+		channels: make(map[string][]*EventDefinition),
+	}
+	for ch, defs := range r.channels {
+		for _, def := range defs {
+			if !def.NeedsDomain && def.MinRole != RoleDC {
+				local.channels[ch] = append(local.channels[ch], def)
+			}
+		}
+	}
+	local.buildFlattened()
+	return local
 }
 
 // Channels returns the sorted list of channel names in the registry.
@@ -214,6 +276,9 @@ type TrackedProcess struct {
 	ProcessID   string
 	ProcessName string
 	Username    string
+
+	// The SID and the session of the user, or empty when they are not known.
+	sid, logonID string
 }
 
 // StateTracker maintains simulated machine state for correlated events.
@@ -311,17 +376,17 @@ func (s *StateTracker) LogonSessionCount() int {
 // AddProcess records a new running process.
 // If the tracker is at capacity, an existing process is evicted.
 func (s *StateTracker) AddProcess(processID, processName, username string) {
+	s.addProcess(TrackedProcess{ProcessID: processID, ProcessName: processName, Username: username})
+}
+
+func (s *StateTracker) addProcess(p TrackedProcess) {
 	s.lock()
 	defer s.mu.Unlock()
 
 	if len(s.processes) >= s.maxEntries {
 		s.evictOneProcess()
 	}
-	s.processes[processID] = &TrackedProcess{
-		ProcessID:   processID,
-		ProcessName: processName,
-		Username:    username,
-	}
+	s.processes[p.ProcessID] = &p
 }
 
 // PickProcess returns a random running process without removing it.

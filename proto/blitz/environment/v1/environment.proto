@@ -23,11 +23,13 @@ message Environment {
   // The trace the sender is working in. Not set when it is not tracing.
   TraceContext trace_context = 2;
 
-  // The Active Directory domain the fleet belongs to.
+  // The Active Directory domain the fleet belongs to. Not set when nobody asked
+  // for one: the Windows machines are then in a workgroup, there are no groups and
+  // no directory, and users have no SID, UPN or DN.
   Domain domain = 10;
   // The subnets machines attach to.
   repeated Network networks = 11;
-  // The domain's users.
+  // The people of the organization, with or without a domain.
   repeated User users = 12;
   // The domain's groups.
   repeated Group groups = 13;
@@ -59,8 +61,8 @@ message Environment {
   // Not set when it is not known.
   google.protobuf.Timestamp start = 31;
 
-  // What the domain's directory holds besides users and groups. Not set when
-  // it is not known.
+  // What the domain's directory holds besides users and groups. Not set without a
+  // domain, or when it is not known.
   Directory directory = 35;
   // Accounts that software runs as, or signs in to an object store with.
   repeated ServiceAccount service_accounts = 36;
@@ -72,6 +74,10 @@ message Environment {
   repeated AccessRole access_roles = 39;
   // Who can use which vault of the object stores.
   repeated AccessPolicy access_policies = 40;
+
+  // The end of every machine's FQDN, such as "contoso.com", whether or not there
+  // is a domain. Empty from a Blitz that did not send it yet.
+  string dns_suffix = 45;
 
   // How machines relate, as far as nothing else in this message tells. See
   // docs/environment-schema.md for what a reader adds.
@@ -365,8 +371,9 @@ message Credential {
   google.protobuf.Timestamp due_at = 5;
 }
 
-// ServerCertificate is a certificate that the domain's CA issued to software on
-// a machine.
+// ServerCertificate is a certificate of software on a machine. The domain's CA
+// issued it. A Samba domain has no CA, and each of its domain controllers makes one
+// for itself, whose issuer is its own subject.
 message ServerCertificate {
   // The machine: its list's name in the singular, a slash, and its hostname,
   // such as "object_store/ibm-obj-01". A storage system has no hostname, so its
@@ -377,9 +384,10 @@ message ServerCertificate {
   string service = 2;
   // The name of the Application that uses it. Empty when it is not for one.
   string application = 3;
-  // The certificate template, such as "Web Server".
+  // The certificate template, such as "Web Server". Empty when the software made the
+  // certificate itself.
   string template = 4;
-  // The username of the User who renews it.
+  // The username of the User who renews it. Empty when nobody does.
   string owner = 5;
   // The certificate.
   Certificate cert = 6;
@@ -560,12 +568,17 @@ message Domain {
   string forest_name = 3;
   // Security identifier, such as "S-1-5-21-1-2-3".
   string domain_sid = 4;
-  // Domain functional level, such as "2016".
+  // Domain functional level, such as "2016", or "2008 R2" with Samba.
   string functional_level = 5;
   // Active Directory site names.
   repeated string sites = 6;
-  // The domain's enterprise root certificate authority.
+  // The domain's enterprise root certificate authority. Not set for a Samba domain,
+  // which has none.
   CertAuthority ca = 7;
+  // What the domain controllers run: "windows" for Active Directory on Windows
+  // Server, or "samba" for Samba on Linux. Empty from a Blitz that did not send it
+  // yet, which knew only the first.
+  string type = 8;
 }
 
 // CertAuthority describes a certificate authority. It carries no key material.
@@ -606,14 +619,15 @@ message Network {
   string zone = 9;
 }
 
-// User is a domain user.
+// User is a person with an account. Without a domain, upn, sid, dn and group_sids are
+// not set.
 message User {
   // First name.
   string first_name = 1;
   // Last name.
   string last_name = 2;
-  // Account name (sAMAccountName), such as "jsmith". Unique in the
-  // environment, so other messages refer to a user by it.
+  // Account name, such as "jsmith", which is the sAMAccountName in a domain. Unique
+  // in the environment, so other messages refer to a user by it.
   string username = 3;
   // User principal name, such as "james.smith@contoso.com".
   string upn = 4;
@@ -680,7 +694,8 @@ message System {
   int64 disk_gb = 12;
   // Network interfaces.
   repeated NetworkInterface interfaces = 13;
-  // TLS certificate the domain's authority issued to the machine.
+  // TLS certificate that the domain's authority issued to the machine. Not set
+  // without a domain, or in a Samba domain, which has no authority.
   Certificate cert = 14;
   // The image the machine was created from. Not set when unknown.
   HostImage image = 15;
@@ -776,7 +791,8 @@ message NetworkInterface {
 message Certificate {
   // Subject common name.
   string subject_cn = 1;
-  // The common_name of the issuing CertAuthority.
+  // The common_name of the issuing CertAuthority. In a Samba domain, which has none,
+  // it is the subject_cn of the certificate itself.
   string issuer = 2;
   // Serial number, in hex.
   string serial_number = 3;

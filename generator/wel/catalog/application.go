@@ -123,16 +123,17 @@ func init() {
 			MinRole:  RoleWorkstation,
 			Generate: func(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 				product := msiProducts[r.Intn(len(msiProducts))] // #nosec G404
-				user := PickUsername(r, opts.Usernames)
+				name := PickUsername(r, opts.Usernames)
+				user := opts.account(name, RandomSID(r, "S-1-5-21-0-0-0"), systemAccount)
 				data := []EventDataField{
 					{Name: "ProductName", Value: product},
 					{Name: "ProductVersion", Value: "1.0.0"},
 					{Name: "Manufacturer", Value: "Microsoft Corporation"},
-					{Name: "UserSid", Value: RandomSID(r, "S-1-5-21-0-0-0")},
-					{Name: "UserName", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+					{Name: "UserSid", Value: user.sid},
+					{Name: "UserName", Value: user.String()},
 				}
-				return data, fmt.Sprintf("Windows Installer %s product. Product Name: %s. User: %s\\%s.",
-					ev.msg, product, opts.DomainName, user)
+				return data, fmt.Sprintf("Windows Installer %s product. Product Name: %s. User: %s.",
+					ev.msg, product, user)
 			},
 		})
 	}
@@ -161,13 +162,14 @@ func init() {
 		EventID:  326,
 		Level:    LevelInformation,
 		MinRole:  RoleWorkstation,
-		Generate: func(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {
+		Generate: func(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
+			const directory = `C:\Windows\system32\ESE\DomainController.dit`
 			dbs := []string{
 				`C:\Windows\system32\ESE\srudb.dat`,
 				`C:\ProgramData\Microsoft\Search\Data\Applications\Windows\Windows.edb`,
-				`C:\Windows\system32\ESE\DomainController.dit`,
+				directory,
 			}
-			db := dbs[r.Intn(len(dbs))] // #nosec G404
+			db := chooseIf(r, dbs, opts.controlsDomain(), directory)
 			data := []EventDataField{
 				{Name: "DatabaseName", Value: db},
 				{Name: "ProcessId", Value: RandomProcessID(r)},
@@ -184,7 +186,7 @@ func init() {
 		Level:    LevelWarning,
 		MinRole:  RoleWorkstation,
 		Generate: func(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-			user := PickUsername(r, opts.Usernames)
+			user := opts.pickUser(r)
 			data := []EventDataField{
 				{Name: "Detail", Value: fmt.Sprintf(`1 user registry handles leaked from \Registry\User\%s`, RandomSID(r, "S-1-5-21-0-0-0"))},
 			}

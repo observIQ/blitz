@@ -26,6 +26,8 @@ type Options struct {
 	// Launched is when Blitz was launched, which is when a machine booted that has
 	// not rebooted since.
 	Launched time.Time
+	// LocalUsers is set when the environment has no domain.
+	LocalUsers bool
 	// Flows are the connections that go through Appliance, Requests the ones that
 	// a web server answers, and Sessions the ones that a database has. Nil means
 	// that the generator makes them up.
@@ -62,6 +64,12 @@ func WithApplianceHook(h *condition.Hook) Option {
 // generator was made.
 func WithLaunched(t time.Time) Option {
 	return func(o *Options) { o.Launched = t }
+}
+
+// WithLocalUsers tells that the environment has no domain, so that no user name can
+// have one.
+func WithLocalUsers(local bool) Option {
+	return func(o *Options) { o.LocalUsers = local }
 }
 
 // WithFlows sets the connections that go through the appliance.
