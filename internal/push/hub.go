@@ -8,6 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
 )
@@ -24,6 +27,10 @@ type HubOptions struct {
 	Hooks Hooks
 	// Selector decides who gets a record. Nil is Broadcast.
 	Selector Selector
+	// OutputType is the output_type in the metrics, such as that of the adapter.
+	OutputType string
+	// Telemetry has the logger and the provider for the metrics.
+	Telemetry embed.TelemetrySettings
 }
 
 // Hub publishes telemetry to the active connections that its Selector picks. Generators
@@ -39,6 +46,9 @@ type HubOptions struct {
 type Hub struct {
 	registry *Registry
 	selector Selector
+	name     string // the output type
+	logger   *zap.Logger
+	metrics  *Metrics // nil if they could not be built
 	stopping chan struct{}
 	stopOnce sync.Once
 }
@@ -48,7 +58,23 @@ func NewHub(opts HubOptions) *Hub {
 	if opts.Selector == nil {
 		opts.Selector = Broadcast{}
 	}
-	return &Hub{registry: NewRegistry(opts.Hooks), selector: opts.Selector, stopping: make(chan struct{})}
+	logger := opts.Telemetry.Logger
+	if logger == nil {
+		logger = zap.NewNop()
+	}
+	metrics, err := NewMetrics(opts.Telemetry.MeterProvider)
+	if err != nil { // Safety net: a broken meter provider is no reason not to serve.
+		logger.Warn("the metrics of the push connections are off", zap.Error(err))
+		metrics = nil
+	}
+	return &Hub{
+		registry: NewRegistry(opts.Hooks), selector: opts.Selector, stopping: make(chan struct{}),
+		name: opts.OutputType, metrics: metrics,
+		// As for a fan-out: the first in a second, and then one of a hundred.
+		logger: logger.WithOptions(zap.WrapCore(func(core zapcore.Core) zapcore.Core {
+			return zapcore.NewSamplerWithOptions(core, time.Second, 1, 100)
+		})),
+	}
 }
 
 // ConnOption changes what is special about one connection.
@@ -58,6 +84,9 @@ type ConnOption func(*Conn)
 // value for each connection. The default is FireAndForget.
 func WithSemantics(s Semantics) ConnOption { return func(c *Conn) { c.semantics = s } }
 
+// WithPolicy sets what happens when the connection is slow. The default is Block.
+func WithPolicy(p Policy) ConnOption { return func(c *Conn) { c.inbox.policy = p } }
+
 // Connect registers a connection, which gets records once it is served. Use Close if
 // the handshake fails.
 func (h *Hub) Connect(id string, opts ...ConnOption) (*Conn, error) {
@@ -65,7 +94,7 @@ func (h *Hub) Connect(id string, opts ...ConnOption) (*Conn, error) {
 		return nil, ErrHubStopped
 	}
 	// Stop closes the registry last, which ends a connection that comes in between.
-	c, err := h.registry.register(id, opts)
+	c, err := h.registry.register(id, append(slices.Clone(opts), func(c *Conn) { c.onLoss = h.reportLoss }))
 	if errors.Is(err, ErrRegistryClosed) {
 		return nil, ErrHubStopped // Only Stop closes it.
 	}
@@ -106,7 +135,18 @@ func publish[T any](ctx context.Context, h *Hub, batch []T, message func(*T) *Me
 	return first
 }
 
-// fanOut hands a message to every selected connection, and waits until each has taken it.
+// reportLoss logs and counts a record that a connection did not get.
+func (h *Hub) reportLoss(c *Conn, m *Message, reason dropReasonValue) {
+	signal := string(m.Signal())
+	h.logger.Warn("a push connection missed a record", zap.String("connection", c.id), zap.String("output_type", h.name),
+		zap.String("telemetry_type", signal), zap.String("drop_reason", string(reason)))
+	if h.metrics != nil {
+		h.metrics.BlitzPushEntriesDroppedCounter.Add(context.Background(), 1, h.name, signal, reason)
+	}
+}
+
+// fanOut hands a message to every selected connection, and waits until each has
+// accepted it.
 func (h *Hub) fanOut(ctx context.Context, m *Message) error {
 	conns, err := h.audience(ctx, m)
 	if err != nil {
@@ -116,10 +156,10 @@ func (h *Hub) fanOut(ctx context.Context, m *Message) error {
 	reached := false
 	deliveries := make([]*Delivery, len(conns))
 	for i, c := range conns {
-		d := &Delivery{Message: m, sent: count.Hold(ctx), taken: make(chan struct{})}
+		d := &Delivery{Message: m, sent: count.Hold(ctx)}
 		if err := c.put(d); err != nil {
 			failed = err
-			d.Settle(err)
+			c.lose(d, dropReasonClosed, err)
 			continue
 		}
 		deliveries[i] = d
@@ -130,7 +170,7 @@ func (h *Hub) fanOut(ctx context.Context, m *Message) error {
 		}
 		theirs, err := conns[i].await(ctx, d)
 		if !theirs {
-			d.Settle(err)
+			conns[i].lose(d, dropReasonTimeout, err)
 		}
 		if err != nil {
 			failed = err
@@ -151,9 +191,6 @@ func (h *Hub) audience(ctx context.Context, m *Message) ([]*Conn, error) {
 		if h.stopped() {
 			return nil, ErrHubStopped
 		}
-		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("publish to push connections: %w", err)
-		}
 		now := h.registry.snapshot()
 		var chosen []*Conn
 		if len(now.active) > 0 {
@@ -161,6 +198,10 @@ func (h *Hub) audience(ctx context.Context, m *Message) ([]*Conn, error) {
 		}
 		if len(chosen) > 0 || !count.Counted(ctx) {
 			return chosen, nil
+		}
+		// Only now: as long as there are connections, each of them is offered the record.
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("publish to push connections: %w", err)
 		}
 		select {
 		case <-now.changed:
@@ -194,6 +235,9 @@ func (h *Hub) Stop(ctx context.Context) error {
 	for _, c := range conns {
 		select {
 		case <-c.Done():
+			if c.stuck.Load() {
+				stuck++
+			}
 		case <-ctx.Done():
 			if !isClosed(c.Done()) {
 				stuck++

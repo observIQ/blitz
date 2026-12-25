@@ -6,8 +6,9 @@
 // anything of a wire format. A wire adapter does the rest: it accepts a client, calls
 // Hub.Connect, does the handshake, and then writes what Conn.Serve gives it.
 //
-// Protocols also differ in who gets a record, which is up to a Selector, and in when it
-// is delivered, which is up to the Semantics of the connection.
+// Protocols also differ in who gets a record, which is up to a Selector, in when it is
+// delivered, which is up to the Semantics of the connection, and in what happens to a
+// slow client, which is up to its Policy.
 //
 // To stop, an adapter first takes no more clients, then calls Hub.Stop, and last waits
 // for its own goroutines.

@@ -1,6 +1,9 @@
 package push
 
-import "github.com/observiq/blitz/embed"
+import (
+	"github.com/observiq/blitz/embed"
+	"github.com/observiq/blitz/telemetry"
+)
 
 // Message is one published record. Exactly one field is set. All connections share it,
 // so nobody may change it.
@@ -11,6 +14,19 @@ type Message struct {
 	Flow   *embed.FlowRecord
 }
 
+// Signal returns which of the four it is.
+func (m *Message) Signal() telemetry.Type {
+	switch {
+	case m.Log != nil:
+		return telemetry.Logs
+	case m.Metric != nil:
+		return telemetry.Metrics
+	case m.Span != nil:
+		return telemetry.Traces
+	}
+	return telemetry.Flows
+}
+
 // Delivery is a message on its way to one connection.
 type Delivery struct {
 	// Message is what to write.
@@ -18,10 +34,10 @@ type Delivery struct {
 
 	// sent settles the hold that this delivery has on the count permit of the record.
 	sent func(error)
-	// taken closes when the delivery leaves the inbox. If that is because the
-	// connection was closed, lost is set before.
-	taken chan struct{}
-	lost  error
+	// accepted is set if the publisher has to wait, and closes when it may go on. If
+	// that is because the connection was closed, lost is set before.
+	accepted chan struct{}
+	lost     error
 }
 
 // Settle says what became of the delivery: nil if the client has it. Whoever has the

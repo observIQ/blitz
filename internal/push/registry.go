@@ -77,6 +77,9 @@ func (r *Registry) register(id string, opts []ConnOption) (*Conn, error) {
 	for _, opt := range opts {
 		opt(c)
 	}
+	if err := c.inbox.policy.validate(); err != nil {
+		return nil, err
+	}
 	r.mu.Lock()
 	old := r.snapshot()
 	_, taken := old.byID[id]

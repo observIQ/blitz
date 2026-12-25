@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/open-telemetry/weaver/refs/heads/main/schemas/semconv.schema.json
+groups:
+- id: push.entries_dropped
+  type: metric
+  metric_name: "blitz.push.entries_dropped"
+  stability: stable
+  brief: "total number of entries that a push connection did not get, counted for each connection"
+  instrument: counter
+  unit: "{entry}"
+  annotations:
+    exported: true
+  attributes:
+    - id: output_type
+      type: string
+      stability: stable
+      requirement_level: required
+      brief: "type of output"
+      examples: ["sse"]
+    - id: telemetry_type
+      type: string
+      stability: stable
+      requirement_level: required
+      brief: "telemetry signal type"
+      examples: ["logs", "metrics", "traces", "flows"]
+    - id: drop_reason
+      stability: stable
+      requirement_level: required
+      brief: "why the connection did not get the entry"
+      type:
+        members:
+          - id: full
+            value: full
+            brief: "the queue of the connection was full, and its policy drops new entries"
+            stability: stable
+          - id: evicted
+            value: evicted
+            brief: "newer entries took its place in the queue"
+            stability: stable
+          - id: timeout
+            value: timeout
+            brief: "the connection was not ready before the write timed out"
+            stability: stable
+          - id: closed
+            value: closed
+            brief: "the connection ended first"
+            stability: stable

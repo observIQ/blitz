@@ -50,7 +50,9 @@ type Conn struct {
 
 	inbox     inbox
 	served    atomic.Bool
+	stuck     atomic.Bool // set before the connection is closed for that
 	semantics Semantics
+	onLoss    func(*Conn, *Message, dropReasonValue) // or nil
 
 	// These are guarded by registry.mu.
 	pending   []transitionCall
@@ -76,6 +78,20 @@ func (c *Conn) Drain() bool { return c.registry.advance(c, StateDraining) }
 
 // Close ends the connection and takes it out of the registry.
 func (c *Conn) Close() bool { return c.registry.advance(c, StateClosed) }
+
+// giveUp closes the connection of a client that does not read.
+func (c *Conn) giveUp() {
+	c.stuck.Store(true)
+	c.Close()
+}
+
+// over returns why the connection is closed, for the metrics and as an error.
+func (c *Conn) over() (dropReasonValue, error) {
+	if c.stuck.Load() {
+		return dropReasonTimeout, ErrStuck
+	}
+	return dropReasonClosed, ErrConnClosed
+}
 
 // Draining returns a channel that closes when the connection gets no more records,
 // which is also the case when it is closed.
