@@ -99,8 +99,9 @@ func TestNew(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotNil(t, generator)
 	assert.Equal(t, logger, generator.logger)
-	assert.Equal(t, workers, generator.workers)
-	assert.Equal(t, rate, generator.rate)
+	gotWorkers, gotRate := generator.Load().Get()
+	assert.Equal(t, workers, gotWorkers)
+	assert.Equal(t, rate, gotRate)
 	assert.NotNil(t, generator.stopCh)
 }
 

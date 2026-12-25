@@ -15,6 +15,7 @@ import (
 	"github.com/observiq/blitz/generator"
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/internal/datagen"
+	"github.com/observiq/blitz/internal/generator/pacing"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/metric"
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
@@ -285,7 +286,7 @@ func TestFailedWritesBackOff(t *testing.T) {
 // TestSendsFollowTheRate pins that a healthy worker waits exactly rate
 // between sends: the write backoff adds no jitter.
 func TestSendsFollowTheRate(t *testing.T) {
-	bo := newWriteBackoff(100 * time.Millisecond)
+	bo := newWriteBackoff(pacing.NewLoad(1, 100*time.Millisecond), 0, nil)
 	for range 5 {
 		require.Equal(t, 100*time.Millisecond, bo.NextBackOff())
 		bo.Reset()
@@ -325,7 +326,7 @@ func TestResumeSendsAtTheRate(t *testing.T) {
 // TestFailedWritesNeverRetryFasterThanTheRate pins that the backoff after a
 // failed write never drops below the configured rate, even past 5 s.
 func TestFailedWritesNeverRetryFasterThanTheRate(t *testing.T) {
-	bo := newWriteBackoff(30 * time.Second)
+	bo := newWriteBackoff(pacing.NewLoad(1, 30*time.Second), 0, nil)
 	for range 4 {
 		require.GreaterOrEqual(t, bo.NextBackOff(), 30*time.Second)
 	}

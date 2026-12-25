@@ -14,6 +14,8 @@ import (
 	"github.com/observiq/blitz/internal/generators/winevt/templates"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.uber.org/zap/zaptest"
 )
 
@@ -253,4 +255,41 @@ func TestWinevtGenerator_RefusedWorkerStops(t *testing.T) {
 	gen.SetCountTracker(tracker)
 	require.NoError(t, gen.Start(t.Context()))
 	counttest.StopsWhileRefused(t, tracker, func() int { return len(writer.getWrites()) }, gen.Stop)
+}
+
+// TestWinevtGenerator_ChangesItsLoad pins that the workers and the rate change during a
+// run, and that the count still ends exactly.
+func TestWinevtGenerator_ChangesItsLoad(t *testing.T) {
+	consumer := &mockWriter{}
+	reader := sdkmetric.NewManualReader()
+	tel := embed.TelemetrySettings{MeterProvider: sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))}
+	gen, err := New(zaptest.NewLogger(t), 1, time.Hour, consumer, tel)
+	require.NoError(t, err)
+	active := func() int64 {
+		var rm metricdata.ResourceMetrics
+		require.NoError(t, reader.Collect(context.Background(), &rm))
+		for _, scope := range rm.ScopeMetrics {
+			for _, m := range scope.Metrics {
+				if m.Name == "blitz.generator.active_workers" {
+					return m.Data.(metricdata.Gauge[int64]).DataPoints[0].Value
+				}
+			}
+		}
+		return -1
+	}
+	const want = 40
+	tracker := count.NewTracker(want)
+	gen.SetCountTracker(tracker)
+	require.NoError(t, gen.Start(context.Background()))
+	require.EqualValues(t, 1, active())
+	for i, workers := range []int{3, 1, 4} {
+		require.NoError(t, gen.Load().Set(workers, time.Duration(1+i%2)*time.Millisecond))
+		require.EqualValues(t, workers, active())
+		require.Eventually(t, func() bool { return tracker.Emitted() >= int64(10*(i+1)) }, 30*time.Second, time.Millisecond)
+	}
+	require.Eventually(t, func() bool { return tracker.Emitted() >= want }, 30*time.Second, time.Millisecond)
+	require.NoError(t, gen.Stop(context.Background()))
+	require.Len(t, consumer.getWrites(), want)
+	require.EqualValues(t, 0, active())
+	require.EqualError(t, gen.Load().Set(1, time.Second), "the generator has stopped")
 }

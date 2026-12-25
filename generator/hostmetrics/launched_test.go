@@ -137,7 +137,7 @@ func TestWithoutALaunchTheUptimeCountsFromNew(t *testing.T) {
 		c.Hook = condition.NewSet(zap.NewNop(), clock, []condition.Effect{{}}).Hook(datagen.Endpoint{MachineID: "system/h"})
 	})
 	r.machine.now = clock.Now
-	clock.Advance(r.rate)
+	clock.Advance(r.interval)
 	_, booted := cpuTime(r.next())
 	require.Equal(t, bootTime, booted)
 }

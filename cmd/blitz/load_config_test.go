@@ -163,10 +163,12 @@ func TestLoadConfigDefaultsListSeeds(t *testing.T) {
 }
 
 // TestLoadConfigResolvesExpandedSeeds pins that a random seed on an entry
-// expanding across OSes is resolved once at load.
+// expanding across OSes is resolved after the load, which itself leaves it.
 func TestLoadConfigResolvesExpandedSeeds(t *testing.T) {
 	cfg, err := loadConfig(viper.New(), writeConfig(t, "generators:\n  - type: hostmetrics\n    hostmetrics:\n      os: linux,windows\n"))
 	require.NoError(t, err)
+	require.Equal(t, int64(-1), cfg.Generators[0].HostMetrics.Seed)
+	cfg.ResolveExpandedSeeds()
 	require.GreaterOrEqual(t, cfg.Generators[0].HostMetrics.Seed, int64(0))
 }
 

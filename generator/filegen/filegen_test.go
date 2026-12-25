@@ -1180,3 +1180,34 @@ func TestPercentEscapeCoversEveryDirective(t *testing.T) {
 	assert.True(t, strings.HasPrefix(got, "x %Y-"), got)
 	assert.NotContains(t, got, "%m", got)
 }
+
+// TestFileLogGenerator_NewWorkersShareTheFiles pins that the workers divide the files
+// again when their number changes, wherever each one was in the list.
+func TestFileLogGenerator_NewWorkersShareTheFiles(t *testing.T) {
+	dir := t.TempDir()
+	names := []string{"a", "b", "c"}
+	for _, name := range names {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name+".log"), []byte(name+"\n"), 0o600))
+	}
+	consumer := newMockConsumer()
+	gen, err := New(zaptest.NewLogger(t), 1, time.Millisecond, dir, true, 0, consumer, nil, embed.NopTelemetry())
+	require.NoError(t, err)
+	require.NoError(t, gen.Start(context.Background()))
+	defer func() { _ = gen.Stop(context.Background()) }()
+	for i := range 12 {
+		before := len(consumer.getWrites())
+		require.Eventually(t, func() bool { return len(consumer.getWrites()) > before+i%3 }, 5*time.Second, 100*time.Microsecond)
+		require.NoError(t, gen.Load().Set(3, time.Millisecond))
+		// The first ones can still be of before the change.
+		before = len(consumer.getWrites()) + 3
+		require.Eventually(t, func() bool {
+			writes := consumer.getWrites()
+			seen := map[string]bool{}
+			for _, r := range writes[min(before, len(writes)):] {
+				seen[r.Message] = true
+			}
+			return len(seen) == len(names)
+		}, 5*time.Second, time.Millisecond)
+		require.NoError(t, gen.Load().Set(1, time.Millisecond))
+	}
+}
