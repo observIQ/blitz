@@ -501,8 +501,8 @@ func TestStopLetsClientsFinish(t *testing.T) {
 // Connect gets there.
 func TestConnectWhileTheHubStops(t *testing.T) {
 	h := NewHub(HubOptions{})
-	h.registry.Close()
-	_, err := h.Connect("late")
+	stop := func(*Conn) { require.NoError(t, h.Stop(t.Context())) } // An option runs in between.
+	_, err := h.Connect("late", stop)
 	require.ErrorIs(t, err, ErrHubStopped)
 
 	h = NewHub(HubOptions{})
