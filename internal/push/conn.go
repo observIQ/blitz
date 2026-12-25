@@ -48,6 +48,9 @@ type Conn struct {
 	draining chan struct{}
 	done     chan struct{}
 
+	inbox  inbox
+	served atomic.Bool
+
 	// These are guarded by registry.mu.
 	pending   []transitionCall
 	reporting bool // a goroutine is calling the hooks for this connection

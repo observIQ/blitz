@@ -68,7 +68,7 @@ func (r *Registry) Register(id string) (*Conn, error) {
 	if id == "" {
 		return nil, ErrNoID
 	}
-	c := &Conn{id: id, registry: r, draining: make(chan struct{}), done: make(chan struct{})}
+	c := &Conn{id: id, registry: r, draining: make(chan struct{}), done: make(chan struct{}), inbox: inbox{wake: make(chan struct{}, 1)}}
 	r.mu.Lock()
 	old := r.snapshot()
 	_, taken := old.byID[id]
@@ -120,6 +120,7 @@ func (r *Registry) Close() {
 	}
 	r.mu.Unlock()
 	for _, c := range all {
+		c.abandon()
 		r.callHooks(c)
 	}
 }
@@ -159,6 +160,9 @@ func (r *Registry) advance(c *Conn, to State) bool {
 		r.setState(c, to)
 	}
 	r.mu.Unlock()
+	if to == StateClosed {
+		c.abandon()
+	}
 	r.callHooks(c)
 	return true
 }
@@ -170,11 +174,12 @@ func (r *Registry) setState(c *Conn, to State) {
 	if r.hooks.OnTransition != nil {
 		c.pending = append(c.pending, transitionCall{from, to})
 	}
-	if from < StateDraining && to >= StateDraining {
-		close(c.draining)
-	}
+	// First done, so that who wakes up from draining knows which of the two it is.
 	if to == StateClosed {
 		close(c.done)
+	}
+	if from < StateDraining && to >= StateDraining {
+		close(c.draining)
 	}
 }
 
