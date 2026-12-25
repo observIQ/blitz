@@ -502,7 +502,7 @@ After a crash, or when Blitz itself is killed, nobody has called `Stop`. The nex
 A push adapter speaks a protocol in which clients connect to a server and get telemetry
 pushed. A plugin can be one: it has the sockets, and Blitz has the queues, decides who
 gets a record, and counts. `Consume` cannot do that, since it is one call at a time for
-the whole plugin, and one slow client would hold up all others.
+the whole plugin, and one slow client would hold up all others. [Push Core](push.md) explains the engine.
 
 > Blitz has the code for such plugins, but no setting that uses one yet.
 

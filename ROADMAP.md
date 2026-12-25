@@ -65,15 +65,15 @@ over a local gRPC connection, next to the native generators and outputs, and in 
 several instances too. Anyone can [write one](docs/PLUGIN_AUTHORING.md) in any language, with SDKs
 for Go, Python, and Lua.
 
-## Up next
-
 ### Round 6: Push Core
 
-One publish and fan-out engine with per-protocol wire adapters, in place of a separately-built
-pub/sub stack per protocol. This is the shared foundation for every streaming, broker, and
-push-based protocol that follows.
+Blitz can be the server that clients connect to and that pushes telemetry to them. One
+[engine](docs/push.md) does the fan-out for every such protocol and treats a slow client as the
+real system would, and a small adapter speaks the protocol. The first one is the
+[`sse`](docs/output/sse.md) output for Server-Sent Events. Every streaming, broker, and push-based
+protocol that follows builds on this.
 
-## Planned
+## Up next
 
 ### Round 7: ModBus, MQTT, and Sparkplug B
 
@@ -81,6 +81,8 @@ ModBus and MQTT, each shipping as both a data generator and a real protocol serv
 slave answers register reads from any master, and an MQTT broker serves any MQTT client. Sparkplug B
 rides on the MQTT path. A YAML device-profile library covers smart manufacturing, smart grid, and
 building automation.
+
+## Planned
 
 ### Round 8: Vertical industrial protocols
 

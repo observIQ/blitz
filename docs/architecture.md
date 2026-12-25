@@ -369,6 +369,21 @@ turned into records as well.
   signal has failed for good. `Producers.JoinCount` adds the plugins to the count of
   the run
 
+### 9. internal/push Package - Protocols in which Blitz is the Server
+
+**Location:** `internal/push/`
+
+[Push Core](push.md) is the engine for protocols whose clients connect to Blitz and get
+telemetry pushed, such as Server-Sent Events.
+
+- **Registry**: Knows the connections, and is read without a lock
+- **Hub**: Hands each record to the connections that its `Selector` picks. It runs on the
+  goroutine of the generator and has none of its own
+- **Policy**: What happens when a client is slow. It is that of the real system, and a
+  setting only where the real system has one
+- **Adapter**: The contract for a wire protocol. `output/sse` is one, and `bridge` makes
+  one out of a plugin. `pushtest.Contract` tests both
+
 ## Data Flow
 
 ### 1. Configuration Loading
@@ -595,6 +610,8 @@ A [plugin](plugins.md) can add telemetry, destinations and parts of the simulate
 3. Add configuration types and overrides to the config package
 4. Construct it in the CLI's output builder (`cmd/blitz/main.go`)
 5. Add validation rules and tests, a `docs/output/<name>.md` page, and a README entry
+
+For a protocol in which clients connect to Blitz, write an adapter for [Push Core](push.md#add-an-adapter-in-go) instead of an output with its own connections.
 
 ### Configuration Extensions:
 1. Add new fields to configuration structures

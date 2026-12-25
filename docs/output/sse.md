@@ -2,7 +2,7 @@
 
 The SSE output is a server for Server-Sent Events, the streaming format that browsers read with `EventSource`. Blitz listens, clients connect over HTTP, and each log is pushed as an event to all of them. Use it to test a client or a collector that reads an event stream.
 
-It takes logs only.
+It takes logs only. [Push Core](../push.md) explains the engine behind it.
 
 ## Data Mutation
 

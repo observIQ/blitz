@@ -17,6 +17,7 @@ The last, best, most magnificent telemetry generation/simulation tool anyone wil
 - [Running Plugins](/docs/plugins.md) - How to add plugins to blitz, and which ones are in this repository
 - [Writing Plugins](/docs/PLUGIN_AUTHORING.md) - How to write a plugin in Go, Python, Lua, or any other language with gRPC
 - [Plugin Interface](/docs/plugin-interface.md) - The contract between blitz and a plugin
+- [Push Core](/docs/push.md) - The engine behind outputs that clients connect to, and how to add a protocol
 - [Traffic Between Machines](/docs/traffic.md) - How the generators show the same connections between the simulated machines
 - [Terminology](/docs/terminology.md) - The words blitz uses for its internal components: Generator, Output, Producer, Effector, and the rest
 - [Metrics Documentation](/docs/metrics.md) - Comprehensive guide to monitoring and metrics exposed by blitz

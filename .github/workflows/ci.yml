@@ -83,6 +83,7 @@ jobs:
               - 'docs/plugin-interface.md'
               - 'docs/PLUGIN_AUTHORING.md' # Has commands and code that a test runs.
               - 'docs/embed.md'
+              - 'docs/push.md'
               - 'docs/generator/**'
               - 'docs/output/**'
               - 'README.md'
