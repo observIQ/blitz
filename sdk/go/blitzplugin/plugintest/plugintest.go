@@ -14,6 +14,7 @@ import (
 	"github.com/observiq/blitz/internal/pluginhost/handshake"
 	environmentv1 "github.com/observiq/blitz/proto/blitz/environment/v1"
 	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
+	pushv1 "github.com/observiq/blitz/proto/blitz/push/v1"
 	"github.com/observiq/blitz/sdk/go/blitzplugin"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -38,6 +39,8 @@ var Epoch = time.Date(2024, time.January, 15, 9, 30, 0, 0, time.UTC)
 type Host struct {
 	// Client makes calls that the methods have no form for.
 	Client pluginv1.PluginServiceClient
+	// Push makes calls to the PushAdapter of the plugin, if it has one.
+	Push pushv1.PushAdapterServiceClient
 	// Seed is what Initialize sends. It starts as 1.
 	Seed int64
 	// Context is what Initialize and ChangeEnvironment send. It starts with
@@ -57,7 +60,7 @@ func New(t testing.TB, p blitzplugin.Plugin) *Host {
 	}
 	listener := bufconn.Listen(1 << 20)
 	server := grpc.NewServer(grpc.MaxRecvMsgSize(handshake.MaxMessageSize))
-	pluginv1.RegisterPluginServiceServer(server, service)
+	service.Register(server)
 	serving := make(chan error, 1)
 	go func() { serving <- server.Serve(listener) }()
 
@@ -87,6 +90,7 @@ func New(t testing.TB, p blitzplugin.Plugin) *Host {
 func NewHost(t testing.TB, conn grpc.ClientConnInterface) *Host {
 	return &Host{
 		Client:  pluginv1.NewPluginServiceClient(conn),
+		Push:    pushv1.NewPushAdapterServiceClient(conn),
 		Seed:    1,
 		Context: &pluginv1.EnvironmentContext{Environment: Environment(), Revision: 1},
 		t:       t,

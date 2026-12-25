@@ -1,0 +1,113 @@
+// The contract between Blitz (the host) and a plugin that is a push adapter: it
+// speaks a protocol in which clients connect and get telemetry pushed.
+//
+// It stands beside blitz.plugin.v1 and changes nothing there.
+// docs/plugin-interface.md says when a plugin needs it.
+syntax = "proto3";
+
+package blitz.push.v1;
+
+import "blitz/plugin/v1/plugin.proto";
+
+option go_package = "github.com/observiq/blitz/proto/blitz/push/v1;pushv1";
+
+// PushAdapterService is what a plugin serves beside its PluginService if it is a push
+// adapter. Such a plugin acts outside of Blitz, so it declares the capability Effector.
+// Blitz makes these calls after Start and before Stop, and they can overlap with each
+// other and with every call of the PluginService.
+//
+// The plugin has the sockets and speaks the protocol. Blitz has the queues, decides who
+// gets a record, and counts.
+service PushAdapterService {
+  // Listen takes clients. The plugin first answers that they can connect, and then
+  // names each connection whose handshake is over. When Blitz ends its side of the
+  // stream, the plugin takes no more clients and ends the call. The connections that
+  // are there go on in their own calls. There is one such call at a time.
+  rpc Listen(stream ListenRequest) returns (stream ListenResponse);
+
+  // Encode returns the frame of a record: the bytes that every client gets for it.
+  // Blitz calls it once for each record, if there is a client. An error is that of
+  // the record, which then reaches nobody.
+  rpc Encode(EncodeRequest) returns (EncodeResponse);
+
+  // Deliver has the frames of one connection. Blitz makes the call for each
+  // connection that Listen has named.
+  //
+  // The plugin answers each frame once the client counts as having it, which is
+  // when it is written, or later in a protocol with acknowledgements. Blitz sends no
+  // other frame before that, so a client that does not read holds up Blitz as the
+  // policy says.
+  //
+  // The plugin ends the call when the client leaves, also while there is no frame,
+  // and with an error when a frame cannot be written. When Blitz ends its side,
+  // the plugin closes the connection in order. When Blitz cancels the call, the plugin
+  // closes it at once, also in the middle of a write.
+  rpc Deliver(stream DeliverRequest) returns (stream DeliverResponse);
+}
+
+// ListenRequest has nothing in it. Blitz sends none, and only ends its side.
+message ListenRequest {}
+
+// ListenResponse says what has happened on the plugin's side.
+message ListenResponse {
+  // What has happened. Blitz ignores what it does not know.
+  oneof event {
+    // Clients can connect. It comes first, and once.
+    Listening listening = 1;
+    // A client has connected.
+    Connection connection = 2;
+  }
+}
+
+// Listening says that clients can connect.
+message Listening {}
+
+// Connection is a client that has finished its handshake.
+message Connection {
+  // Tells the connections of one Listen call apart.
+  uint64 id = 1;
+  // What the real system does when this client is slow.
+  Policy policy = 2;
+}
+
+// Policy is what happens when a connection is slower than the records come.
+message Policy {
+  // The queue of the connection. If none is set there is no queue, and Blitz waits
+  // until the plugin has taken the record. A number is that of the records in the
+  // queue, at least 1.
+  oneof queue {
+    // A new record is dropped when the queue is full.
+    uint32 drop = 1;
+    // Blitz waits when the queue is full.
+    uint32 buffer = 2;
+    // The oldest record makes room for a new one when the queue is full.
+    uint32 retain = 3;
+  }
+}
+
+// EncodeRequest has the record to encode.
+message EncodeRequest {
+  // The record, of one of the native signals.
+  blitz.plugin.v1.Record record = 1;
+}
+
+// EncodeResponse has the frame of the record.
+message EncodeResponse {
+  // The bytes that a client gets.
+  bytes frame = 1;
+}
+
+// DeliverRequest is what Blitz sends about a connection.
+message DeliverRequest {
+  // Always set.
+  oneof message {
+    // The id that Listen gave the connection. It comes first, and once. It gets no
+    // answer.
+    uint64 connection_id = 1;
+    // A frame to write.
+    bytes frame = 2;
+  }
+}
+
+// DeliverResponse says that the client has the last frame.
+message DeliverResponse {}

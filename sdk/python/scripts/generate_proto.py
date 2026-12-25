@@ -14,7 +14,7 @@ from grpc_tools import protoc
 SDK = Path(__file__).resolve().parents[1]
 PROTO = SDK.parents[1] / "proto"
 TARGET = SDK / "src" / "blitz_plugin" / "proto"
-# What a plugin and Blitz exchange. Other messages are none of a plugin's business.
+# What the SDK and Blitz exchange. It has no push adapters, so blitz.push.v1 is not here.
 PACKAGES = ("environment", "flow", "plugin")
 
 

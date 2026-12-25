@@ -13,6 +13,7 @@ import (
 	"github.com/observiq/blitz/internal/pluginhost/handshake"
 	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -263,6 +264,17 @@ func (p *Plugin) UpdateEnvironment(ctx context.Context, env *pluginv1.Environmen
 	}
 	process.revision = env.GetRevision()
 	return nil
+}
+
+// Connection returns the connection to the process that runs now, for services that the
+// plugin has beside its PluginService. Calls on it fail once that process is gone. They
+// are not in the way of the other calls, and Stop does not wait for them.
+func (p *Plugin) Connection() (grpc.ClientConnInterface, error) {
+	process, err := p.running()
+	if err != nil {
+		return nil, err
+	}
+	return process.conn, nil
 }
 
 // Generate runs one call to Generate and passes each part of the answer to

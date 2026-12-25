@@ -240,7 +240,8 @@ When only some records of a batch can never be delivered, call
 Blitz makes one call per capability at a time, and the SDK holds back a call until
 the one before it has ended. Calls for *different* capabilities overlap. If
 `Produce` and `Deliver` share a variable, protect it with a mutex. `Initialize`,
-`EnvironmentChanged` and `Contribute` never overlap with anything.
+`EnvironmentChanged` and `Contribute` never overlap with anything, except that the
+functions of a `PushAdapter` overlap with `EnvironmentChanged`.
 
 `emit` and `batch.Reject` may be called from several goroutines, until the function
 they were passed to returns.
@@ -261,10 +262,44 @@ first line of standard output.
 
 When Blitz stops the plugin, `Serve` returns and `main` can clean up. There are
 about two seconds before Blitz ends it by force. If side effects still run, because
-Blitz has crashed for example, the SDK calls `Effector.Stop` first. If not every
-call has ended after 1.5 seconds, `Serve` ends the program instead of returning.
+Blitz has crashed for example, the SDK calls `Effector.Stop` first, and `Stop` of a
+[push adapter](#push-adapters). If not every call has ended after 1.5 seconds, `Serve`
+ends the program instead of returning.
 
 Standard input belongs to the SDK. Its end is how Blitz asks a plugin to exit.
+
+## Push adapters
+
+A plugin can also be the server of a protocol in which clients connect and get telemetry
+pushed. Blitz has the queues and decides who gets a record. No setting of Blitz uses such
+a plugin yet. Set `PushAdapter`, which has three functions:
+
+- `Encode` returns the bytes that a client gets for a record. All clients share them.
+- `Start` opens the server. For each client, do the handshake on a goroutine of its own and
+  call `clients.Serve`, which returns when the connection is over.
+- `Stop` closes the server to new clients. The others go on until their `Serve` returns.
+
+```go
+func (a *adapter) client(clients *blitzplugin.PushClients, socket net.Conn) {
+	defer socket.Close()
+	ctx, left := context.WithCancel(context.Background())
+	go func() {
+		defer left() // The client says nothing, so the read ends when it leaves.
+		_, _ = io.Copy(io.Discard, socket)
+	}()
+	_ = clients.Serve(ctx, blitzplugin.PushBlock(), func(ctx context.Context, frame []byte) error {
+		defer context.AfterFunc(ctx, func() { _ = socket.Close() })()
+		_, err := socket.Write(frame)
+		return err
+	})
+}
+```
+
+The policy says what happens when a client is slow. Take the one of the system that you
+simulate: `PushBlock`, `PushDrop`, `PushBuffer` or `PushRetain`. These functions overlap
+with each other and with everything else but `Initialize`, so protect what they share.
+[The contract](../../docs/plugin-interface.md#push-adapters) has the details. In a test,
+the `Push` client of a `plugintest.Host` makes the calls.
 
 ## Testing
 

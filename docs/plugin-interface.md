@@ -11,8 +11,9 @@ library, and together with two `.proto` files it is all a plugin author needs:
   [environment-schema.md](environment-schema.md).
 
 A plugin that handles network flows also needs
-[`flow.proto`](../proto/blitz/flow/v1/flow.proto). Go code can import the
-generated packages under `github.com/observiq/blitz/proto/blitz`. In this page,
+[`flow.proto`](../proto/blitz/flow/v1/flow.proto), and one that is a
+[push adapter](#push-adapters) needs [`push.proto`](../proto/blitz/push/v1/push.proto).
+Go code can import the generated packages under `github.com/observiq/blitz/proto/blitz`. In this page,
 the *host* is Blitz.
 
 There are SDKs for [Go](../sdk/go/README.md), [Python](../sdk/python/README.md) and
@@ -495,6 +496,45 @@ After a crash, or when Blitz itself is killed, nobody has called `Stop`. The nex
   and FreeBSD it cannot reach one that has left the process group, such as a daemon.
   There, nobody ends them either when Blitz itself is killed.
 - While a plugin restarts, its side effects are gone. Clients have to connect again.
+
+## Push adapters
+
+A push adapter speaks a protocol in which clients connect to a server and get telemetry
+pushed. A plugin can be one: it has the sockets, and Blitz has the queues, decides who
+gets a record, and counts. `Consume` cannot do that, since it is one call at a time for
+the whole plugin, and one slow client would hold up all others.
+
+> Blitz has the code for such plugins, but no setting that uses one yet.
+
+Such a plugin serves a second service, `blitz.push.v1.PushAdapterService`, on the same
+gRPC server. It is no capability of its own, so `PluginService` knows nothing of it. The
+plugin declares Effector, because its server is a side effect. `Start` and `Stop` can do
+nothing.
+
+1. After `Start`, Blitz calls `Listen`. The plugin opens its server and answers
+   `listening`. From then on it sends a `connection` for each client that has finished its
+   handshake, with an ID and the policy for a slow client. That policy is the one of the
+   system that the plugin simulates.
+2. For each connection, Blitz calls `Deliver` and first sends the ID.
+3. For each record, Blitz calls `Encode` once, however many clients there are, and sends
+   the frame in the `Deliver` calls of those that get it. The plugin writes the frame and
+   answers. The next one only comes after that.
+4. When a client leaves, the plugin ends its `Deliver` call at once, not only at the next
+   frame.
+5. At the end, Blitz ends its side of `Listen`, and the plugin takes no more clients.
+   Then Blitz ends its side of each `Deliver` call once the client has all its frames, and
+   the plugin closes that connection.
+
+These calls overlap with each other and with all calls of `PluginService`. They have no
+deadline, except that `Encode` has the few seconds that a generator waits. When Blitz
+cancels a `Deliver` call, the plugin has to end a write that is stuck.
+
+When the plugin exits, its clients are gone, and records that were on their way to them are
+lost. After a restart Blitz calls `Listen` again.
+
+The Go SDK has [`PushAdapter`](../sdk/go/README.md#push-adapters) for this. The SDKs for
+Python and Lua have nothing for it. In Python, generate the code from `push.proto` and
+serve it without the SDK.
 
 ## Contributing to the environment
 

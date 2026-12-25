@@ -25,7 +25,8 @@ import (
 //
 // Blitz makes one call per capability at a time, but calls for different
 // capabilities do overlap, so protect what they share. Initialize,
-// EnvironmentChanged and Contribute never overlap with anything.
+// EnvironmentChanged and Contribute never overlap with anything, except that the
+// functions of a PushAdapter overlap with EnvironmentChanged.
 //
 // The context of each call ends when Blitz gives up on the call, and at the
 // latest when the function returns. Do not use it for work that goes on after
@@ -58,6 +59,10 @@ type Plugin struct {
 	// DatagenProvider declares that the plugin contributes to the simulated
 	// environment.
 	DatagenProvider *DatagenProvider
+
+	// PushAdapter is no capability of its own. It says that the plugin also serves
+	// blitz.push.v1, with which Blitz pushes telemetry to the clients of a protocol.
+	PushAdapter *PushAdapter
 }
 
 // Producer makes records.

@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"math"
 	"slices"
 	"strings"
+	"sync"
 
 	environmentv1 "github.com/observiq/blitz/proto/blitz/environment/v1"
 	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
+	pushv1 "github.com/observiq/blitz/proto/blitz/push/v1"
 	"golang.org/x/sync/semaphore"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -35,10 +38,21 @@ type Service struct {
 
 	translated map[Translation][]*pluginv1.GenerateResponse // in the turn of the Translator
 	started    bool                                         // in the turn of the Effector
+
+	// The calls of a PushAdapter overlap with all others, so they take no turn. Each holds
+	// a place here instead, so that Close can wait for them.
+	pushing *semaphore.Weighted
+	mu      sync.Mutex
+	unheard error // why the PushAdapter did not stop, when Blitz had gone
 }
 
 // NewService checks what the plugin declares, and returns the service for it.
 func NewService(p Plugin) (*Service, error) {
+	if p.PushAdapter != nil && p.Effector == nil {
+		// Its server is a side effect, although it has calls of its own to start and stop.
+		nothing := func(context.Context) error { return nil }
+		p.Effector = &Effector{Start: nothing, Stop: nothing}
+	}
 	description, err := describe(p)
 	if err != nil {
 		return nil, err
@@ -46,11 +60,13 @@ func NewService(p Plugin) (*Service, error) {
 	// The caller may still change what the pointers lead to.
 	p.Producer, p.Output, p.Translator = clone(p.Producer), clone(p.Output), clone(p.Translator)
 	p.Effector, p.DatagenProvider = clone(p.Effector), clone(p.DatagenProvider)
+	p.PushAdapter = clone(p.PushAdapter)
 	return &Service{
 		plugin:      p,
 		description: description,
 		turns:       newTurns(),
 		translated:  map[Translation][]*pluginv1.GenerateResponse{},
+		pushing:     semaphore.NewWeighted(math.MaxInt64),
 	}, nil
 }
 
@@ -60,6 +76,14 @@ func clone[T any](p *T) *T {
 	}
 	c := *p
 	return &c
+}
+
+// Register adds what the plugin serves to a gRPC server.
+func (s *Service) Register(server grpc.ServiceRegistrar) {
+	pluginv1.RegisterPluginServiceServer(server, s)
+	if s.plugin.PushAdapter != nil {
+		pushv1.RegisterPushAdapterServiceServer(server, &pushService{service: s, adapter: s.plugin.PushAdapter})
+	}
 }
 
 // Describe reports what the plugin is and can do.
@@ -261,21 +285,45 @@ func (s *Service) stop(ctx context.Context) error {
 }
 
 // Close ends side effects that Blitz did not stop, and waits until no call is
-// running. Call it once nothing can arrive anymore. It returns an error when ctx
-// ends first or when the plugin fails to stop.
+// running. The last thing that Listen does is to stop a PushAdapter, so that is over
+// too. Call it once nothing can arrive anymore. It returns an error when ctx ends first
+// or when the plugin fails to stop.
 func (s *Service) Close(ctx context.Context) error {
 	stopped := make(chan error, 1)
 	go func() { stopped <- s.stop(ctx) }() // The plugin may ignore the end of ctx.
 	select {
 	case err := <-stopped:
-		leave, idle := s.turns.enter(ctx, alone)
-		if idle == nil {
-			leave()
-		}
-		return errors.Join(err, idle)
+		return errors.Join(err, s.waitIdle(ctx))
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// waitIdle waits until no call is running, and returns an error of the PushAdapter that
+// nobody has heard of.
+func (s *Service) waitIdle(ctx context.Context) error {
+	if err := s.pushing.Acquire(ctx, math.MaxInt64); err != nil {
+		return err
+	}
+	s.pushing.Release(math.MaxInt64)
+	s.mu.Lock()
+	unheard := s.unheard
+	s.unheard = nil
+	s.mu.Unlock()
+	leave, err := s.turns.enter(ctx, alone)
+	if err == nil {
+		leave()
+	}
+	return errors.Join(unheard, err)
+}
+
+// push lets in a call of a PushAdapter, but none that Blitz has given up on, since Close
+// may be over by then. The caller runs leave when the call is over.
+func (s *Service) push(ctx context.Context) (leave func(), err error) {
+	if err := s.pushing.Acquire(ctx, 1); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	return func() { s.pushing.Release(1) }, nil
 }
 
 // call runs a call in its turn, and turns its error or panic into a gRPC error.

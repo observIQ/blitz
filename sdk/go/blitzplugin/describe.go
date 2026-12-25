@@ -90,8 +90,13 @@ func describe(p Plugin) (*pluginv1.DescribeResponse, error) {
 				&pluginv1.SurfaceClaim{Surface: claim.Surface, Mode: claim.Mode})
 		}
 	}
+	if c := p.PushAdapter; c != nil {
+		check("", false, c.Encode == nil, "PushAdapter.Encode")
+		check("", false, c.Start == nil, "PushAdapter.Start")
+		check("", false, c.Stop == nil, "PushAdapter.Stop")
+	}
 	if p.Producer == nil && p.Output == nil && p.Translator == nil && p.Effector == nil && p.DatagenProvider == nil {
-		wrong("the plugin has no capability: set Producer, Output, Translator, Effector or DatagenProvider")
+		wrong("the plugin has no capability: set Producer, Output, Translator, Effector, DatagenProvider or PushAdapter")
 	}
 	return resp, errors.Join(errs...)
 }

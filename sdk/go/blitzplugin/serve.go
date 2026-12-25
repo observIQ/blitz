@@ -16,7 +16,6 @@ import (
 	"github.com/hashicorp/go-hclog"
 	goplugin "github.com/hashicorp/go-plugin"
 	"github.com/observiq/blitz/internal/pluginhost/handshake"
-	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
 	"google.golang.org/grpc"
 )
 
@@ -37,8 +36,8 @@ var (
 // While it runs, Blitz logs what the plugin prints. What the packages log/slog and
 // log write keeps its level, unless the program has set up its own logger.
 //
-// It returns when Blitz has gone, after a last call to Effector.Stop if side
-// effects are still running. If the plugin has not ended all calls after 1.5
+// It returns when Blitz has gone, after a last call to Effector.Stop or PushAdapter.Stop
+// if side effects are still running. If the plugin has not ended all calls after 1.5
 // seconds, it ends the program instead.
 func Serve(p Plugin) {
 	config := handshake.Config()
@@ -145,7 +144,7 @@ type servedPlugin struct {
 }
 
 func (s *servedPlugin) GRPCServer(_ *goplugin.GRPCBroker, server *grpc.Server) error {
-	pluginv1.RegisterPluginServiceServer(server, s.service)
+	s.service.Register(server)
 	return nil
 }
 
