@@ -70,6 +70,7 @@ archives:
     files:
       - LICENSE
       - docs/configuration.md
+      - docs/control.md
       - docs/metrics.md
       # data_library lives inside the embeddedlibrary package as the
       # single canonical location; stage it at ./data_library/ in the
@@ -132,6 +133,12 @@ nfpms:
           group: root
       - src: docs/configuration.md
         dst: /usr/share/doc/blitz/configuration.md
+        file_info:
+          mode: 0644
+          owner: root
+          group: root
+      - src: docs/control.md
+        dst: /usr/share/doc/blitz/control.md
         file_info:
           mode: 0644
           owner: root

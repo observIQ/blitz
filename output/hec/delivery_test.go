@@ -172,9 +172,9 @@ func heldSends(t *testing.T) (count.Sends, count.Permit) {
 // reaches the queue is released.
 func TestHEC_WriteLogUnqueuedReleasesPermit(t *testing.T) {
 	counttest.ReleasesUnqueued(t, func(writeCtx, outputCtx context.Context) error {
-		h := &HEC{dataChan: make(chan hecItem), stopping: make(chan struct{})}
+		h := &HEC{dataChan: make(chan hecItem), load: newLoad(1, 1)}
 		if outputCtx.Err() != nil {
-			close(h.stopping)
+			close(h.load.stopping)
 		}
 		return h.WriteLog(writeCtx, output.LogRecord{Message: "x"})
 	})

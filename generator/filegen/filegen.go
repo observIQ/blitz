@@ -96,8 +96,7 @@ type FileLogGenerator struct {
 	embed.ProducerMarker
 
 	logger      *zap.Logger
-	workers     int
-	rate        time.Duration
+	load        *pacing.Load
 	source      string // file path or directory path or glob pattern
 	consumer    embed.LogConsumer
 	static      *resource.StaticResources
@@ -168,8 +167,7 @@ func New(logger *zap.Logger, workers int, rate time.Duration, source string, cac
 	o := generator.NewOptions(opts...)
 	return &FileLogGenerator{
 		logger:      logger,
-		workers:     workers,
-		rate:        rate,
+		load:        pacing.NewLoad(workers, rate),
 		source:      source,
 		consumer:    consumer,
 		static:      resource.FromIdentity(o.Identity, "filegen", "filegen.source", source).Under(o.Hook),
@@ -194,9 +192,10 @@ func (g *FileLogGenerator) SetSeed(seed int64) {
 // waits for a reset and replays from the first line. Replay is one ordered
 // stream, so it requires a single worker. Call it before Start.
 func (g *FileLogGenerator) SetReplay() error {
-	if g.workers != 1 {
-		return fmt.Errorf("replay mode requires exactly 1 worker, got %d workers", g.workers)
+	if workers, _ := g.load.Get(); workers != 1 {
+		return fmt.Errorf("replay mode requires exactly 1 worker, got %d workers", workers)
 	}
+	g.load.FixWorkers("a replay sends its lines in order")
 	g.replay = true
 	return nil
 }
@@ -239,10 +238,11 @@ func (g *FileLogGenerator) Name() string { return componentName }
 // Start starts the File log generator and launches workers that push
 // records to the configured consumer.
 func (g *FileLogGenerator) Start(_ context.Context) error {
+	workers, rate := g.load.Get()
 	g.logger.Info("Starting File log generator",
 		zap.String("source", g.source),
-		zap.Int("workers", g.workers),
-		zap.Duration("rate", g.rate))
+		zap.Int("workers", workers),
+		zap.Duration("rate", rate))
 
 	if g.replay {
 		lines, err := g.loadReplay()
@@ -253,9 +253,10 @@ func (g *FileLogGenerator) Start(_ context.Context) error {
 			return fmt.Errorf("no lines to replay in source %q", g.source)
 		}
 		g.logger.Info("Replaying source", zap.Int("lines", len(lines)))
-		g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 1, componentName)
-		g.wg.Add(1)
-		go g.replayWorker(lines) // #nosec G118 -- the worker is bounded by Stop() and the WaitGroup, not the Start context
+		g.load.Start(func(int) {
+			g.wg.Add(1)
+			go g.replayWorker(lines) // #nosec G118 -- the worker is bounded by Stop() and the WaitGroup, not the Start context
+		}, g.metrics.WorkersRecorder(componentName))
 		return nil
 	}
 
@@ -279,11 +280,10 @@ func (g *FileLogGenerator) Start(_ context.Context) error {
 
 	g.logger.Info("Found files to read", zap.Int("count", len(files)))
 
-	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), int64(g.workers), componentName)
-	for i := 0; i < g.workers; i++ {
+	g.load.Start(func(id int) {
 		g.wg.Add(1)
-		go g.worker(i, files) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
-	}
+		go g.worker(id, files) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
+	}, g.metrics.WorkersRecorder(componentName))
 
 	return nil
 }
@@ -304,6 +304,7 @@ func (g *FileLogGenerator) anyLines(files []string) bool {
 // Stop stops the File log generator
 func (g *FileLogGenerator) Stop(ctx context.Context) error {
 	g.logger.Info("Stopping File log generator")
+	g.load.Stop()
 
 	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(ctx, 0, componentName)
 
@@ -522,6 +523,9 @@ func filesInDirectory(dir string) ([]string, error) {
 	return files, nil
 }
 
+// Load is how much the generator sends, which can change while it runs.
+func (g *FileLogGenerator) Load() *pacing.Load { return g.load }
+
 // SetCountTracker sets the finite generation count tracker.
 func (g *FileLogGenerator) SetCountTracker(t *count.Tracker) {
 	g.tracker = t
@@ -540,19 +544,30 @@ func (g *FileLogGenerator) worker(id int, files []string) {
 	fileIdx := id
 
 	// Use exponential backoff with configured rate as initial interval
-	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
+	backoffConfig := g.load.Backoff(id, g.static.Hook())
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
 	// internal goroutine; instead we own every NextBackOff/Reset call here.
 	timer := time.NewTimer(backoffConfig.NextBackOff())
 	defer timer.Stop()
+	workers := backoffConfig.Workers()
 
 	for {
 		select {
 		case <-g.stopCh:
 			g.logger.Debug("Worker received stop signal", zap.Int("id", id))
 			return
+		case <-backoffConfig.Changed():
+			if !backoffConfig.Adapt(g.stopCh, timer) {
+				return
+			}
+			if workers != backoffConfig.Workers() {
+				// The share is every so many files from id on, so that the workers
+				// together still cover all of them.
+				workers = backoffConfig.Workers()
+				fileIdx += ((id-fileIdx)%workers + workers) % workers
+			}
 		case <-timer.C:
 			if backoffConfig.Hold(timer) {
 				continue
@@ -595,7 +610,7 @@ func (g *FileLogGenerator) worker(id int, files []string) {
 			permit.Commit()
 			backoffConfig.Reset()
 			timer.Reset(backoffConfig.NextBackOff())
-			fileIdx += g.workers
+			fileIdx += workers
 		}
 	}
 }
@@ -606,7 +621,7 @@ func (g *FileLogGenerator) worker(id int, files []string) {
 func (g *FileLogGenerator) replayWorker(lines []string) {
 	defer g.wg.Done()
 
-	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
+	backoffConfig := g.load.Backoff(0, g.static.Hook())
 
 	timer := time.NewTimer(backoffConfig.NextBackOff())
 	defer timer.Stop()
@@ -623,6 +638,10 @@ func (g *FileLogGenerator) replayWorker(lines []string) {
 		select {
 		case <-g.stopCh:
 			return
+		case <-backoffConfig.Changed():
+			if !backoffConfig.Adapt(g.stopCh, timer) {
+				return
+			}
 		case <-timer.C:
 			if backoffConfig.Hold(timer) {
 				continue

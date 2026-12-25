@@ -400,6 +400,9 @@ func (m *MultiOutput) ConsumeFlows(ctx context.Context, recs []embed.FlowRecord)
 	return m.enqueue(ctx, m.flows, multiItem{sig: telemetry.Flows, sc: trace.SpanContextFromContext(ctx), flows: slices.Clone(recs)})
 }
 
+// Child returns the output that was given to NewMultiOutput at position i.
+func (m *MultiOutput) Child(i int) Output { return m.children[i].out }
+
 // SetLaunched tells the children that want to know when Blitz was launched.
 func (m *MultiOutput) SetLaunched(t time.Time) {
 	for _, c := range m.children {

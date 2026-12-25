@@ -9,6 +9,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 DOCS_DIR="${REPO_ROOT}/docs/man"
 BIN_DIR="${REPO_ROOT}/dist"
 CONFIG_MD="${REPO_ROOT}/docs/configuration.md"
+CONTROL_MD="${REPO_ROOT}/docs/control.md"
 METRICS_MD="${REPO_ROOT}/docs/metrics.md"
 
 if ! command -v go >/dev/null 2>&1; then
@@ -37,6 +38,10 @@ if [ ! -f "${CONFIG_MD}" ]; then
   echo "Missing ${CONFIG_MD}" >&2
   exit 1
 fi
+if [ ! -f "${CONTROL_MD}" ]; then
+  echo "Missing ${CONTROL_MD}" >&2
+  exit 1
+fi
 if [ ! -f "${METRICS_MD}" ]; then
   echo "Missing ${METRICS_MD}" >&2
   exit 1
@@ -56,6 +61,8 @@ OUTPUT_DOCS="${REPO_ROOT}/docs/output"
   echo
   # Remove TOC section (from "## Table of Contents" to the blank line before "Blitz supports configuration")
   sed '/^## Table of Contents$/,/^Blitz supports configuration/{ /^Blitz supports configuration/!d; }' "${CONFIG_MD}"
+  echo
+  cat "${CONTROL_MD}"
   echo
   cat "${METRICS_MD}"
   echo

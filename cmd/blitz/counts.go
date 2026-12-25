@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/control"
 	"go.uber.org/zap"
 )
 
@@ -95,6 +97,18 @@ func (c *finiteCounts) reset() {
 	for _, f := range c.all {
 		f.tracker.Reset()
 	}
+}
+
+// status returns the state of every count.
+func (c *finiteCounts) status() []control.CountStatus {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var all []control.CountStatus
+	for _, f := range c.all {
+		entry, _, _ := strings.Cut(f.entry, " ") // Without the type.
+		all = append(all, control.CountStatus{Entry: entry, Count: f.tracker.Count(), Delivered: f.tracker.Emitted()})
+	}
+	return all
 }
 
 // countRound is the time between two resets, for one that waits for the counts.
@@ -232,7 +246,7 @@ func waitForFinish(ctx context.Context, logger *zap.Logger, clock clockwork.Cloc
 		if missed != nil {
 			logger.Error("Generation count can never be reached, idling", zap.Error(missed))
 		} else {
-			logger.Info("Generation count reached, idling (SIGUSR1 to restart)")
+			logger.Info("Generation count reached, idling (SIGUSR1 or blitz control restart starts it over)")
 		}
 		select {
 		case <-ctx.Done():

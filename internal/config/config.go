@@ -39,6 +39,8 @@ type Config struct {
 	// Coordination connects several Blitz instances into one simulation. It is
 	// off unless it names a server.
 	Coordination Coordination `yaml:"coordination,omitempty" mapstructure:"coordination,omitempty"`
+	// Control lets others change the load while Blitz runs. It is off by default.
+	Control Control `yaml:"control,omitempty" mapstructure:"control,omitempty"`
 	// Plugins lists the plugins to run. ApplyPlugins fills it, not viper.
 	Plugins []Plugin `yaml:"plugins,omitempty" mapstructure:"-"`
 	// OnFinish controls behavior when finite generation completes.
@@ -105,6 +107,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.Coordination.Validate(); err != nil {
+		return err
+	}
+	if err := c.Control.Validate(); err != nil {
 		return err
 	}
 	if err := validatePlugins(c.Plugins); err != nil {

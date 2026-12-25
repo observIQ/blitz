@@ -34,8 +34,7 @@ type Generator struct {
 	embed.ProducerMarker
 
 	logger   *zap.Logger
-	workers  int
-	rate     time.Duration
+	load     *pacing.Load
 	computer string
 	domain   string
 	role     catalog.MachineRole
@@ -213,8 +212,7 @@ func New(cfg Config) (*Generator, error) {
 
 	return &Generator{
 		logger:   cfg.Logger,
-		workers:  cfg.Workers,
-		rate:     cfg.Rate,
+		load:     pacing.NewLoad(cfg.Workers, cfg.Rate),
 		computer: cfg.Computer,
 		domain:   cfg.Domain,
 		role:     cfg.Role,
@@ -239,25 +237,25 @@ func (g *Generator) Name() string { return componentName }
 // Start launches the worker goroutines that yield generated records
 // to the configured consumer. Start returns once workers are running.
 func (g *Generator) Start(_ context.Context) error {
+	workers, rate := g.load.Get()
 	g.logger.Info("Starting WEL generator",
-		zap.Int("workers", g.workers),
-		zap.Duration("rate", g.rate),
+		zap.Int("workers", workers),
+		zap.Duration("rate", rate),
 		zap.String("role", string(g.role)),
 		zap.Strings("channels", g.channels),
 	)
 
-	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), int64(g.workers), componentName)
-
-	for i := 0; i < g.workers; i++ {
+	g.load.Start(func(id int) {
 		g.wg.Add(1)
-		go g.worker(i) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
-	}
+		go g.worker(id) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
+	}, g.metrics.WorkersRecorder(componentName))
 	return nil
 }
 
 // Stop stops the generator.
 func (g *Generator) Stop(ctx context.Context) error {
 	g.logger.Info("Stopping WEL generator")
+	g.load.Stop()
 
 	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(ctx, 0, componentName)
 
@@ -283,6 +281,9 @@ func (g *Generator) SupportedTelemetry() []telemetry.Type {
 	return []telemetry.Type{telemetry.Logs}
 }
 
+// Load is how much the generator sends, which can change while it runs.
+func (g *Generator) Load() *pacing.Load { return g.load }
+
 // SetCountTracker wires the finite-generation count tracker. With it set, each
 // worker acquires from the tracker before emitting, so the generator honors the
 // configured record budget instead of running unbounded.
@@ -296,7 +297,7 @@ func (g *Generator) worker(workerID int) {
 
 	rng := rand.New(rand.NewSource(time.Now().UnixNano() + int64(workerID))) // #nosec G404
 
-	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
+	backoffConfig := g.load.Backoff(workerID, g.static.Hook())
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -309,6 +310,10 @@ func (g *Generator) worker(workerID int) {
 		case <-g.stopCh:
 			g.logger.Debug("WEL worker stopping", zap.Int("worker_id", workerID))
 			return
+		case <-backoffConfig.Changed():
+			if !backoffConfig.Adapt(g.stopCh, timer) {
+				return
+			}
 		case <-timer.C:
 			if backoffConfig.Hold(timer) {
 				continue

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"github.com/observiq/blitz/generator/winevt"
 	"github.com/observiq/blitz/internal/build"
 	"github.com/observiq/blitz/internal/config"
+	"github.com/observiq/blitz/internal/control"
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/dispatch"
 	"github.com/observiq/blitz/internal/envshare"
@@ -105,12 +107,15 @@ func init() {
 
 	// Add library command group
 	rootCmd.AddCommand(newLibraryCommand())
+
+	// Add the command group for a running blitz
+	rootCmd.AddCommand(newControlCommand())
 }
 
 func main() {
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
+		os.Exit(exitCode(err))
 	}
 }
 
@@ -121,10 +126,15 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	startTime := time.Now()
 	launched := runClock.Now() // when the simulated machines boot
 
-	cfg, err := loadConfig(viper.GetViper(), configFile)
+	path := configFile
+	cfg, err := loadConfig(viper.GetViper(), path)
 	if err != nil {
 		return err
 	}
+	// A reload compares with this, so it has to stay as the file has it.
+	started := *cfg
+	started.Generators = slices.Clone(cfg.Generators)
+	cfg.ResolveExpandedSeeds()
 
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("failed to validate config: %w", err)
@@ -135,6 +145,9 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		return fmt.Errorf("failed to initialize logger: %w", err)
 	}
 	defer func() { _ = logger.Sync() }()
+
+	restartSignal, reloadSignal, stopSignals := catchSignals(logger)
+	defer stopSignals()
 
 	// Create signal context for graceful shutdown.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -204,6 +217,17 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 			zap.String("endpoint", cfg.Telemetry.Traces.OTLPEndpoint))
 	}
 
+	// Take the socket or the port of the controller now, so that a run that cannot have
+	// it fails before it does anything. Requests wait until the generators run.
+	var controller *control.Server
+	if cfg.Control.Enabled {
+		if controller, err = control.Listen(ctx, cfg.Control, logger); err != nil {
+			logger.Error("Failed to start the controller", zap.Error(err))
+			return err
+		}
+		defer controller.Stop()
+	}
+
 	// Plugins start before there is an environment, because one can contribute to
 	// it. They stop last, because outputs can still have records for them.
 	var settled map[string]string
@@ -246,8 +270,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	}()
 
 	// Build the simulated identity environment once, up front, so every
-	// generator resolves its host identity from the same fleet. A
-	// live-reconfigure path (deferred) would rebuild this and swap it in.
+	// generator resolves its host identity from the same fleet.
 	// A coordinated instance takes the one its simulation shares, so it first
 	// joins the others. It leaves them once its generators have stopped.
 	node, err := dispatch.NewCoordination(logger, cfg.Coordination, tel)
@@ -452,9 +475,6 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 
 	counts.dropUnused(logger)
 
-	// Set up SIGUSR1 restart signal handler
-	setupRestartSignal(ctx, logger, &counts)
-
 	svc, err := service.New(logger, generators, outputs, tel)
 	if err != nil {
 		logger.Error("Failed to create service", zap.Error(err))
@@ -471,6 +491,12 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	}
 	serviceOwnsOutputs = true
 
+	ctl := newController(logger, cfg, generators, outputs, &counts, &started, path)
+	go followSignals(ctx, logger, ctl, restartSignal, reloadSignal)
+	if controller != nil {
+		controller.Serve(ctl)
+	}
+
 	// Record process-level startup latency (best effort; a metric-build failure
 	// must not fail startup). Per-module and session startup are recorded by the
 	// runtime.
@@ -483,6 +509,9 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		logger.Error("Generation count can never be reached, exiting", zap.Error(runErr))
 	}
 
+	if controller != nil {
+		controller.Stop() // Before what it changes.
+	}
 	stopErr := svc.Stop()
 	stopPlugins()
 	if stopErr != nil {
@@ -934,10 +963,9 @@ func consumersFor(out output.Output, tel embed.TelemetrySettings) dispatch.Embed
 	return consumers
 }
 
-// loadConfig decodes the CLI config from v (the config file at path,
-// BLITZ_ env vars, and the flags init binds) with deprecated keys migrated
-// and list entries given their type defaults, seeds resolved.
-func loadConfig(v *viper.Viper, path string) (*config.Config, error) {
+// readFile reads the config file at path into v, if there is one, and lets the BLITZ_
+// env vars override it. It returns the content of the file.
+func readFile(v *viper.Viper, path string) ([]byte, error) {
 	// Configure Viper to handle env overrides. Only BLITZ_ env vars count, so
 	// an unrelated variable such as OUTPUTS cannot replace or break the config.
 	v.SetConfigType("yaml")
@@ -956,6 +984,19 @@ func loadConfig(v *viper.Viper, path string) (*config.Config, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to read config file %s: %w", path, err)
 		}
+	}
+	return raw, nil
+}
+
+// loadConfig decodes the CLI config from v (the config file at path,
+// BLITZ_ env vars, and the flags init binds) with deprecated keys migrated
+// and list entries given their type defaults. It can be called again to see
+// what has changed, so it leaves the random seeds that ResolveExpandedSeeds
+// picks to the caller.
+func loadConfig(v *viper.Viper, path string) (*config.Config, error) {
+	raw, err := readFile(v, path)
+	if err != nil {
+		return nil, err
 	}
 
 	config.MigrateDeprecatedKeys(v)
@@ -979,6 +1020,5 @@ func loadConfig(v *viper.Viper, path string) (*config.Config, error) {
 	if err := config.ApplyPlugins(v, raw, cfg); err != nil {
 		return nil, err
 	}
-	cfg.ResolveExpandedSeeds()
 	return cfg, nil
 }

@@ -43,8 +43,7 @@ type ApacheLogGenerator struct {
 	embed.ProducerMarker
 
 	logger   *zap.Logger
-	workers  int
-	rate     time.Duration
+	load     *pacing.Load
 	consumer embed.LogConsumer
 	static   *resource.StaticResources
 	requests *traffic.Requests // nil to make every one up
@@ -77,8 +76,7 @@ func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.Log
 	o := generator.NewOptions(opts...)
 	return &ApacheLogGenerator{
 		logger:   logger,
-		workers:  workers,
-		rate:     rate,
+		load:     pacing.NewLoad(workers, rate),
 		consumer: consumer,
 		static:   resource.FromIdentity(o.Identity, componentName, "apache.format", "common").Under(o.Hook),
 		requests: o.Requests,
@@ -93,17 +91,15 @@ func (g *ApacheLogGenerator) Name() string { return componentName }
 // Start launches the worker goroutines that push generated records to
 // the configured consumer. Start returns once workers are running.
 func (g *ApacheLogGenerator) Start(_ context.Context) error {
+	workers, rate := g.load.Get()
 	g.logger.Info("Starting Apache log generator",
-		zap.Int("workers", g.workers),
-		zap.Duration("rate", g.rate))
+		zap.Int("workers", workers),
+		zap.Duration("rate", rate))
 
-	// Record initial active workers count
-	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), int64(g.workers), componentName)
-
-	for i := 0; i < g.workers; i++ {
+	g.load.Start(func(id int) {
 		g.wg.Add(1)
-		go g.worker(i) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
-	}
+		go g.worker(id) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
+	}, g.metrics.WorkersRecorder(componentName))
 
 	return nil
 }
@@ -112,6 +108,7 @@ func (g *ApacheLogGenerator) Start(_ context.Context) error {
 // This function expects to be called exactly once.
 func (g *ApacheLogGenerator) Stop(ctx context.Context) error {
 	g.logger.Info("Stopping Apache log generator")
+	g.load.Stop()
 
 	// Record zero active workers
 	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(ctx, 0, componentName)
@@ -133,6 +130,9 @@ func (g *ApacheLogGenerator) Stop(ctx context.Context) error {
 	}
 }
 
+// Load is how much the generator sends, which can change while it runs.
+func (g *ApacheLogGenerator) Load() *pacing.Load { return g.load }
+
 // SetCountTracker sets the finite generation count tracker.
 func (g *ApacheLogGenerator) SetCountTracker(t *count.Tracker) {
 	g.tracker = t
@@ -144,7 +144,7 @@ func (g *ApacheLogGenerator) worker(workerID int) {
 
 	g.logger.Debug("Starting worker", zap.Int("worker_id", workerID))
 
-	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
+	backoffConfig := g.load.Backoff(workerID, g.static.Hook())
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -157,6 +157,10 @@ func (g *ApacheLogGenerator) worker(workerID int) {
 		case <-g.stopCh:
 			g.logger.Debug("Worker stopping", zap.Int("worker_id", workerID))
 			return
+		case <-backoffConfig.Changed():
+			if !backoffConfig.Adapt(g.stopCh, timer) {
+				return
+			}
 		case <-timer.C:
 			if backoffConfig.Hold(timer) {
 				continue

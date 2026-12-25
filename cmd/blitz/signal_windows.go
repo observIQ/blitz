@@ -3,14 +3,13 @@
 package main
 
 import (
-	"context"
+	"os"
 
 	"go.uber.org/zap"
 )
 
-// setupRestartSignal is a no-op on Windows. SIGUSR1 is not available.
-func setupRestartSignal(_ context.Context, logger *zap.Logger, counts *finiteCounts) {
-	if len(counts.all) > 0 {
-		logger.Warn("SIGUSR1 restart signal is not supported on Windows")
-	}
+// catchSignals returns no signals, since Windows has neither SIGUSR1 nor SIGUSR2.
+func catchSignals(logger *zap.Logger) (restart, reload <-chan os.Signal, stop func()) {
+	logger.Debug("Windows has no SIGUSR1 and SIGUSR2, use blitz control to restart the count and to reload the configuration")
+	return nil, nil, func() {}
 }

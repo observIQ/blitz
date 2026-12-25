@@ -169,7 +169,7 @@ output:
   - Each line also waits about one `rate` (1s by default) before the next. The wait is jittered by up to 50% either way.
   - On stdout, each line also waits for the next buffer flush, up to `output.stdout.flushInterval` (100ms by default). Over 100,000 lines that adds up to about three hours (about half that on average), so lower the interval for a faster replay.
   - With `generator.count` set lower than the line count, it ends once that many lines are delivered instead. A failed line then gives its place to the next line, so it can be left in the retry queue unsent.
-  - `onFinish: idle` keeps blitz running after the last line. SIGUSR1 then replays again from the first line, including when it arrives mid-replay (see [Finite Generation](../finite-generation.md)).
+  - `onFinish: idle` keeps blitz running after the last line. SIGUSR1 or `blitz control restart` then replays again from the first line, including when it arrives mid-replay (see [Finite Generation](../finite-generation.md)).
   - Embedded hosts have no count, so there the generator stops emitting after one pass and keeps running until the host stops it. Without a count, replay also does not wait for each line's result, so an output with several workers can reorder lines.
 - **Empty input**: a source with no non-empty lines fails at startup.
 - **Unreadable file**: any file in the source that cannot be read, a glob match that cannot be stat'd (such as a dangling symlink), or a matched directory that cannot be listed fails at startup.

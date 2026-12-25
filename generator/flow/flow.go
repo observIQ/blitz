@@ -13,13 +13,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cenkalti/backoff/v4"
 	"github.com/jonboulle/clockwork"
 
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator"
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/generator/resource"
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/generator/pacing"
 	"github.com/observiq/blitz/internal/traffic"
@@ -34,8 +34,7 @@ type Generator struct {
 	embed.ProducerMarker
 
 	logger   *zap.Logger
-	workers  int
-	rate     time.Duration
+	load     *pacing.Load
 	scenario Scenario
 	seed     int64
 	consumer embed.FlowConsumer
@@ -100,8 +99,7 @@ func New(logger *zap.Logger, workers int, rate time.Duration, scenario Scenario,
 	}
 	return &Generator{
 		logger:    logger,
-		workers:   workers,
-		rate:      rate,
+		load:      pacing.NewLoad(workers, rate),
 		scenario:  scenario,
 		seed:      seed,
 		consumer:  consumer,
@@ -124,6 +122,9 @@ func (g *Generator) SupportedTelemetry() []telemetry.Type {
 	return []telemetry.Type{telemetry.Flows}
 }
 
+// Load is how much the generator sends, which can change while it runs.
+func (g *Generator) Load() *pacing.Load { return g.load }
+
 // SetCountTracker sets the finite generation count tracker.
 func (g *Generator) SetCountTracker(t *count.Tracker) { g.tracker = t }
 
@@ -140,21 +141,22 @@ func (g *Generator) Start(_ context.Context) error {
 	}
 	// seed-2: the ddos-target victim, a public host with its own stream too.
 	g.victim = endpoint(rand.New(rand.NewSource(g.seed-2)), false) // #nosec G404 -- synthetic identity, not security
+	workers, rate := g.load.Get()
 	g.logger.Info("Starting flow generator",
-		zap.Int("workers", g.workers), zap.Duration("rate", g.rate), zap.String("scenario", string(g.scenario)),
+		zap.Int("workers", workers), zap.Duration("rate", rate), zap.String("scenario", string(g.scenario)),
 		zap.Int64("seed", g.seed), zap.Stringer("exporter", g.exporter))
 	g.logTraffic()
-	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), int64(g.workers), componentName)
-	for i := 0; i < g.workers; i++ {
+	g.load.Start(func(id int) {
 		g.wg.Add(1)
-		go g.worker(i) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
-	}
+		go g.worker(id) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
+	}, g.metrics.WorkersRecorder(componentName))
 	return nil
 }
 
 // Stop stops the generator and waits for workers to drain.
 func (g *Generator) Stop(ctx context.Context) error {
 	g.logger.Info("Stopping flow generator")
+	g.load.Stop()
 	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(ctx, 0, componentName)
 	g.stopOnce.Do(func() { close(g.stopCh) })
 	done := make(chan struct{})
@@ -177,13 +179,17 @@ func (g *Generator) worker(workerID int) {
 	// Failed writes back off exponentially, as in the log generators. The
 	// timer is driven from this goroutine only: ExponentialBackOff is not safe
 	// for concurrent use.
-	bo := pacing.Follow(newWriteBackoff(g.rate), g.static.Hook())
+	bo := newWriteBackoff(g.load, workerID, g.static.Hook())
 	timer := g.clock.NewTimer(bo.NextBackOff())
 	defer timer.Stop()
 	for {
 		select {
 		case <-g.stopCh:
 			return
+		case <-bo.Changed():
+			if !bo.Adapt(g.stopCh, timer) {
+				return
+			}
 		case <-timer.Chan():
 			if bo.Hold(timer) {
 				continue
@@ -233,7 +239,8 @@ func (g *Generator) logTraffic() {
 		g.logger.Info("no traffic of the simulated machines goes through this device, so its flows are all with other addresses")
 		return
 	}
-	rate := float64(g.workers) / g.rate.Seconds()
+	workers, interval := g.load.Get()
+	rate := float64(workers) / interval.Seconds()
 	if needed := g.flows.Needed(); needed > rate {
 		g.logger.Warn("the flow generator is too slow for all the connections that go through its device, so its flows cover only a part of them",
 			zap.Float64("records_per_second", rate), zap.Float64("needed_records_per_second", needed))
@@ -295,12 +302,8 @@ func (g *Generator) unused(ip net.IP) net.IP {
 
 // newWriteBackoff paces a worker: rate between sends, growing exponentially
 // to 5 s (or rate, when longer) while writes fail.
-func newWriteBackoff(rate time.Duration) *backoff.ExponentialBackOff {
-	bo := backoff.NewExponentialBackOff()
-	bo.InitialInterval = rate
-	bo.MaxInterval = max(5*time.Second, rate)
-	bo.MaxElapsedTime = 0      // never stop retrying
+func newWriteBackoff(load *pacing.Load, workerID int, hook *condition.Hook) *pacing.Backoff {
+	bo := load.Backoff(workerID, hook)
 	bo.RandomizationFactor = 0 // healthy sends keep exactly rate apart
-	bo.Reset()                 // start from rate, not the library's 500 ms default
 	return bo
 }

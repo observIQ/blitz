@@ -25,8 +25,7 @@ type WinevtGenerator struct {
 	embed.ProducerMarker
 
 	logger   *zap.Logger
-	workers  int
-	rate     time.Duration
+	load     *pacing.Load
 	consumer embed.LogConsumer
 
 	wg      sync.WaitGroup
@@ -55,8 +54,7 @@ func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.Log
 
 	return &WinevtGenerator{
 		logger:   logger,
-		workers:  workers,
-		rate:     rate,
+		load:     pacing.NewLoad(workers, rate),
 		consumer: consumer,
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
@@ -68,23 +66,23 @@ func (g *WinevtGenerator) Name() string { return componentName }
 
 // Start starts the Windows Event generator.
 func (g *WinevtGenerator) Start(_ context.Context) error {
+	workers, rate := g.load.Get()
 	g.logger.Info("Starting Windows Event generator",
-		zap.Int("workers", g.workers),
-		zap.Duration("rate", g.rate),
+		zap.Int("workers", workers),
+		zap.Duration("rate", rate),
 	)
 
-	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), int64(g.workers), componentName)
-
-	for i := 0; i < g.workers; i++ {
+	g.load.Start(func(id int) {
 		g.wg.Add(1)
-		go g.worker(i) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
-	}
+		go g.worker(id) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
+	}, g.metrics.WorkersRecorder(componentName))
 	return nil
 }
 
 // Stop stops the generator.
 func (g *WinevtGenerator) Stop(ctx context.Context) error {
 	g.logger.Info("Stopping Windows Event generator")
+	g.load.Stop()
 
 	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(ctx, 0, componentName)
 
@@ -105,6 +103,9 @@ func (g *WinevtGenerator) Stop(ctx context.Context) error {
 	}
 }
 
+// Load is how much the generator sends, which can change while it runs.
+func (g *WinevtGenerator) Load() *pacing.Load { return g.load }
+
 // SetCountTracker sets the finite generation count tracker.
 func (g *WinevtGenerator) SetCountTracker(t *count.Tracker) {
 	g.tracker = t
@@ -114,7 +115,7 @@ func (g *WinevtGenerator) worker(workerID int) {
 	defer g.wg.Done()
 	g.logger.Debug("Starting worker", zap.Int("worker_id", workerID))
 
-	backoffConfig := pacing.NewWriteBackoff(g.rate, nil)
+	backoffConfig := g.load.Backoff(workerID, nil)
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -127,6 +128,10 @@ func (g *WinevtGenerator) worker(workerID int) {
 		case <-g.stopCh:
 			g.logger.Debug("Worker stopping", zap.Int("worker_id", workerID))
 			return
+		case <-backoffConfig.Changed():
+			if !backoffConfig.Adapt(g.stopCh, timer) {
+				return
+			}
 		case <-timer.C:
 			permit, wait, ok := g.tracker.Acquire()
 			if !ok {

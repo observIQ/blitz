@@ -136,6 +136,14 @@ func (o *runOutputs) native(tel embed.TelemetrySettings) routing.Native {
 	return native.Only(o.builtIn.SupportedTelemetry())
 }
 
+// entry returns the built-in output of the entry at i. There has to be one.
+func (o *runOutputs) entry(i int) output.Output {
+	if m, ok := o.builtIn.(*output.MultiOutput); ok {
+		return m.Child(i)
+	}
+	return o.builtIn
+}
+
 // SetLaunched tells the built-in outputs when Blitz was launched.
 func (o *runOutputs) SetLaunched(t time.Time) {
 	if out, ok := o.builtIn.(interface{ SetLaunched(time.Time) }); ok {

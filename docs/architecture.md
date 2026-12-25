@@ -88,6 +88,7 @@ type Config struct {
     Environment  EnvironmentConfig `yaml:"environment,omitempty"`
     Telemetry    Telemetry         `yaml:"telemetry,omitempty"`
     Coordination Coordination      `yaml:"coordination,omitempty"`
+    Control      Control           `yaml:"control,omitempty"`
     Plugins      []Plugin          `yaml:"plugins,omitempty"`
     OnFinish     string            `yaml:"onFinish,omitempty"`
 }
@@ -106,6 +107,7 @@ type Config struct {
 - **Metrics**: The port for blitz's own Prometheus metrics endpoint
 - **Environment**: The simulated deployment's identities and seeds (see [environment.md](environment.md))
 - **Telemetry**: OTLP export of blitz's own spans and logs
+- **Control**: The controller that changes the load while Blitz runs (see [control.md](control.md))
 - **Coordination**: The link to other instances in one simulation (see [coordination.md](coordination.md))
 - **Plugins**: The programs that add to Blitz (see [plugins.md](plugins.md))
 - **OnFinish**: What a finite run does when its count is reached

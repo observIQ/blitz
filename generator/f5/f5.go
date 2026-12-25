@@ -122,6 +122,7 @@ type Generator struct {
 
 	wg       sync.WaitGroup
 	stopCh   chan struct{}
+	load     *pacing.Load
 	stopOnce sync.Once
 }
 
@@ -182,6 +183,7 @@ func New(logger *zap.Logger, cfg Config, consumer embed.LogConsumer, tel embed.T
 		now:      time.Now,
 		launched: o.Launched,
 		stopCh:   make(chan struct{}),
+		load:     pacing.NewLoad(cfg.Workers, cfg.Rate),
 	}
 	g.buildWeights()
 	return g, nil
@@ -298,29 +300,33 @@ func (g *Generator) presentWeights() ([]float64, float64) {
 // Name returns the module identifier.
 func (g *Generator) Name() string { return componentName }
 
+// Load is how much the generator sends, which can change while it runs.
+func (g *Generator) Load() *pacing.Load { return g.load }
+
 // SetCountTracker sets the finite generation count tracker. Must be called
 // before Start.
 func (g *Generator) SetCountTracker(t *count.Tracker) { g.tracker = t }
 
 // Start launches the worker goroutines.
 func (g *Generator) Start(_ context.Context) error {
+	workers, rate := g.load.Get()
 	g.logger.Info("Starting F5 generator",
-		zap.Int("workers", g.cfg.Workers),
-		zap.Duration("rate", g.cfg.Rate),
+		zap.Int("workers", workers),
+		zap.Duration("rate", rate),
 		zap.Int("products", len(g.products)),
 		zap.Int64("seed", g.cfg.Seed),
 	)
-	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), int64(g.cfg.Workers), componentName)
-	for i := 0; i < g.cfg.Workers; i++ {
+	g.load.Start(func(id int) {
 		g.wg.Add(1)
-		go g.runWorker(i) // #nosec G118 -- workers bounded by Stop() and the WaitGroup
-	}
+		go g.runWorker(id) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
+	}, g.metrics.WorkersRecorder(componentName))
 	return nil
 }
 
 // Stop signals workers to drain and waits for them to exit.
 func (g *Generator) Stop(ctx context.Context) error {
 	g.logger.Info("Stopping F5 generator")
+	g.load.Stop()
 	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 0, componentName)
 	g.stopOnce.Do(func() { close(g.stopCh) })
 
@@ -344,13 +350,17 @@ func (g *Generator) runWorker(workerIdx int) {
 	r := rand.New(rand.NewSource(g.cfg.Seed + int64(workerIdx))) // #nosec G404 -- seeded for determinism contract
 	c := &catalog.Ctx{Device: g.device}
 
-	ticker := pacing.NewTicker(g.cfg.Rate, g.sources...)
+	ticker := g.load.Ticker(workerIdx, g.sources...)
 	defer ticker.Stop()
 
 	for {
 		select {
 		case <-g.stopCh:
 			return
+		case <-ticker.Changed():
+			if !ticker.Adapt(g.stopCh) {
+				return
+			}
 		case <-ticker.C:
 			if ticker.Hold() {
 				continue

@@ -121,6 +121,7 @@ type Generator struct {
 
 	wg      sync.WaitGroup
 	stopCh  chan struct{}
+	load    *pacing.Load
 	tracker *count.Tracker
 
 	// start anchors emitted timestamps; set in Start before any worker
@@ -170,6 +171,7 @@ func New(logger *zap.Logger, cfg Config, consumer embed.LogConsumer, tel embed.T
 		static:   resource.FromIdentity(cfg.Identity, componentName, "fix.version", cfg.Version.String()).Under(cfg.Hook),
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
+		load:     pacing.NewLoad(cfg.Workers, cfg.Rate),
 		clock:    time.Now,
 	}, nil
 }
@@ -184,24 +186,27 @@ func (g *Generator) Start(_ context.Context) error {
 	if g.cfg.Seed < 0 {
 		g.cfg.Seed = time.Now().UnixNano()
 	}
+	workers, rate := g.load.Get()
 	g.logger.Info("Starting FIX generator",
-		zap.Int("workers", g.cfg.Workers),
-		zap.Duration("rate", g.cfg.Rate),
+		zap.Int("workers", workers),
+		zap.Duration("rate", rate),
 		zap.String("version", g.cfg.Version.String()),
 		zap.Int64("seed", g.cfg.Seed),
 	)
-	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), int64(g.cfg.Workers), componentName)
 	g.start = g.cfg.Start
 	if g.start.IsZero() {
 		g.start = time.Now()
 	}
 	g.start = g.start.UTC()
-	for i := 0; i < g.cfg.Workers; i++ {
+	g.load.Start(func(id int) {
 		g.wg.Add(1)
-		go g.runWorker(i) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
-	}
+		go g.runWorker(id) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
+	}, g.metrics.WorkersRecorder(componentName))
 	return nil
 }
+
+// Load is how much the generator sends, which can change while it runs.
+func (g *Generator) Load() *pacing.Load { return g.load }
 
 // SetCountTracker sets the finite generation count tracker.
 func (g *Generator) SetCountTracker(t *count.Tracker) {
@@ -212,6 +217,7 @@ func (g *Generator) SetCountTracker(t *count.Tracker) {
 // when all workers have stopped or ctx is canceled.
 func (g *Generator) Stop(ctx context.Context) error {
 	g.logger.Info("Stopping FIX generator")
+	g.load.Stop()
 	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 0, componentName)
 	close(g.stopCh)
 
@@ -238,13 +244,17 @@ func (g *Generator) runWorker(workerIdx int) {
 	target := g.cfg.TargetCompID
 	sess := state.NewSession(sender, target)
 
-	ticker := pacing.NewTicker(g.cfg.Rate, condition.Source{Hook: g.static.Hook(), Share: 1})
+	ticker := g.load.Ticker(workerIdx, condition.Source{Hook: g.static.Hook(), Share: 1})
 	defer ticker.Stop()
 
 	for {
 		select {
 		case <-g.stopCh:
 			return
+		case <-ticker.Changed():
+			if !ticker.Adapt(g.stopCh) {
+				return
+			}
 		case <-ticker.C:
 			if ticker.Hold() {
 				continue

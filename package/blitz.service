@@ -20,6 +20,9 @@ NoNewPrivileges=yes
 ProtectSystem=full
 ProtectHome=true
 PrivateTmp=true
+# For the socket of the controller. Only the blitz user can open it.
+RuntimeDirectory=blitz
+RuntimeDirectoryMode=0700
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true

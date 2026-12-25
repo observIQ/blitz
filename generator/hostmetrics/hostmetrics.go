@@ -92,7 +92,7 @@ type Generator struct {
 	embed.ProducerMarker
 
 	logger   *zap.Logger
-	rate     time.Duration
+	scrapes  *pacing.Load
 	osType   string
 	hostname string
 	static   *resource.StaticResources
@@ -105,6 +105,8 @@ type Generator struct {
 	tracker  *count.Tracker
 	// machine is the state behind the process scraper, nil without it.
 	machine *machine
+	// interval is the time that the next scrape covers. Only the worker uses it.
+	interval time.Duration
 	// load is that of the machine when a hardware generator shows it too, so that
 	// high utilization and high power draw fall together. Otherwise it is nil.
 	load *workload.Load
@@ -164,7 +166,8 @@ func New(cfg Config) (*Generator, error) {
 
 	return &Generator{
 		logger:   cfg.Logger.Named("generator-hostmetrics"),
-		rate:     cfg.Rate,
+		scrapes:  singleWorker(cfg.Rate),
+		interval: cfg.Rate,
 		osType:   sys.OSInfo.Type.SemconvOSType(),
 		hostname: sys.Hostname,
 		static:   static,
@@ -176,6 +179,13 @@ func New(cfg Config) (*Generator, error) {
 		machine:  m,
 		load:     load,
 	}, nil
+}
+
+// singleWorker returns the load of the one worker that a simulated host has.
+func singleWorker(rate time.Duration) *pacing.Load {
+	l := pacing.NewLoad(1, rate)
+	l.FixWorkers("a simulated host has one")
+	return l
 }
 
 // sharedLoad returns the load of the machine when a hardware generator describes
@@ -232,6 +242,9 @@ func syntheticIdentity(cfg Config) *datagen.SystemIdentity {
 // Name returns the module identifier for ProducerModule.
 func (g *Generator) Name() string { return generatorType }
 
+// Load is how much the generator sends, which can change while it runs.
+func (g *Generator) Load() *pacing.Load { return g.scrapes }
+
 // SetCountTracker sets the count tracker for finite generation.
 func (g *Generator) SetCountTracker(tracker *count.Tracker) {
 	g.tracker = tracker
@@ -240,18 +253,19 @@ func (g *Generator) SetCountTracker(tracker *count.Tracker) {
 // Start launches the single worker: one simulated host emits one sample per
 // series per rate interval.
 func (g *Generator) Start(_ context.Context) error {
+	_, rate := g.scrapes.Get()
 	g.logger.Info("Starting host metrics generator",
-		zap.Duration("rate", g.rate),
+		zap.Duration("rate", rate),
 		zap.String("os.type", g.osType),
 		zap.String("hostname", g.hostname),
 		zap.Int("scrapers", len(g.scrapers)),
 		zap.Int64("seed", g.seed),
 	)
 
-	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 1, generatorType)
-
-	g.wg.Add(1)
-	go g.worker()
+	g.scrapes.Start(func(int) {
+		g.wg.Add(1)
+		go g.worker()
+	}, g.metrics.WorkersRecorder(generatorType))
 
 	return nil
 }
@@ -259,6 +273,7 @@ func (g *Generator) Start(_ context.Context) error {
 // Stop signals the worker to drain and waits for it to exit.
 func (g *Generator) Stop(ctx context.Context) error {
 	g.logger.Info("Stopping host metrics generator")
+	g.scrapes.Stop()
 
 	close(g.stopCh)
 
@@ -293,18 +308,26 @@ func (g *Generator) worker() {
 
 	// The interval belongs to the collector on the host, so it stops with the
 	// host but does not follow its load.
-	ticker := pacing.NewTicker(g.rate, condition.Source{Hook: g.static.Hook(), Share: 1, Steady: true})
+	ticker := g.scrapes.Ticker(0, condition.Source{Hook: g.static.Hook(), Share: 1, Steady: true})
 	defer ticker.Stop()
 
+	last := g.static.Hook().Time() // of the last scrape
 	for {
 		select {
 		case <-g.stopCh:
 			return
+		case <-ticker.Changed():
+			if !ticker.Adapt(g.stopCh) { // Safety net: this worker never pauses.
+				return
+			}
+			// The wait has started again, so what has passed of it comes on top.
+			g.interval = g.static.Hook().Time().Sub(last) + ticker.Rate()
 		case <-ticker.C:
 			if ticker.Hold() {
 				continue
 			}
 			g.scrape(r)
+			last, g.interval = g.static.Hook().Time(), ticker.Rate()
 		}
 	}
 }
@@ -326,7 +349,7 @@ func (g *Generator) scrape(r *rand.Rand) {
 	// never mutate it — so handing out the zero-allocation shared map is safe.
 	res := g.static.Record()
 	if g.machine != nil {
-		g.machine.advance(g.rate)
+		g.machine.advance(g.interval)
 	}
 	hook := g.static.Hook()
 	state := hook.Now()

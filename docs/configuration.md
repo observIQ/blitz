@@ -23,6 +23,7 @@
   - [Plugins](#plugins)
   - [Run Configuration](#run-configuration)
   - [Coordination Configuration](#coordination-configuration)
+  - [Controller Configuration](#controller-configuration)
 - [Example Configurations](#example-configurations)
   - [Basic TCP Output Configuration](#basic-tcp-output-configuration)
   - [High-Performance UDP Configuration](#high-performance-udp-configuration)
@@ -434,6 +435,14 @@ Several Blitz instances can share one simulated environment over a NATS server.
 This is off unless `coordination.servers` is set. See
 [Coordinating Several Instances](coordination.md) for every option.
 
+### Controller Configuration
+
+The load of a running Blitz can change through a Unix socket, HTTP or HTTPS.
+This is off unless `control.enabled` is `true`. On every system but Windows,
+SIGUSR2 reloads the load settings of the configuration file without it. See
+[Controlling a Running Blitz](control.md) for every option, and for what needs
+a restart.
+
 ## Example Configurations
 
 ### Basic TCP Output Configuration
@@ -661,6 +670,9 @@ Duration values (like `generator.json.rate`, `generator.winevt.rate`, or `genera
 - `plugins[].name` - Must consist of lowercase letters, digits and hyphens, and be there only once
 - `plugins[].path` - Must be an absolute path
 - `plugins[].rate` - Must be > 0
+- `control.transport` - Must be one of: `socket`, `http`, `https`
+- `control.address` - Must be `host:port`, and a loopback address with `control.transport: http`
+- `control.tls.cert`, `control.tls.key` - Required when `control.transport` is `https`
 - `logging.level` - Must be one of: `debug`, `info`, `warn`, `error`
 - `logging.type` - Must be one of: `stdout`, `file`
 - `logging.file.path` - Required when `logging.type` is `file`

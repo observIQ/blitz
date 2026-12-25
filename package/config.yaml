@@ -18,3 +18,9 @@ generator:
 
 output:
   type: nop
+
+# To change the load while blitz runs, uncomment this. Then, for example:
+#   sudo -u blitz blitz control status --config /etc/blitz/config.yaml
+# control:
+#   enabled: true
+#   socket: /run/blitz/control.sock

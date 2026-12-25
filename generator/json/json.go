@@ -70,8 +70,7 @@ type JSONLogGenerator struct {
 	embed.ProducerMarker
 
 	logger   *zap.Logger
-	workers  int
-	rate     time.Duration
+	load     *pacing.Load
 	logType  string
 	consumer embed.LogConsumer
 	static   *resource.StaticResources
@@ -114,8 +113,7 @@ func New(logger *zap.Logger, workers int, rate time.Duration, logType string, co
 	o := generator.NewOptions(opts...)
 	return &JSONLogGenerator{
 		logger:   logger,
-		workers:  workers,
-		rate:     rate,
+		load:     pacing.NewLoad(workers, rate),
 		logType:  logType,
 		consumer: consumer,
 		static:   resource.FromIdentity(o.Identity, componentName).Under(o.Hook),
@@ -130,17 +128,15 @@ func (g *JSONLogGenerator) Name() string { return componentName }
 // Start launches the worker goroutines that push generated records to
 // the configured consumer.
 func (g *JSONLogGenerator) Start(_ context.Context) error {
+	workers, rate := g.load.Get()
 	g.logger.Info("Starting JSON log generator",
-		zap.Int("workers", g.workers),
-		zap.Duration("rate", g.rate))
+		zap.Int("workers", workers),
+		zap.Duration("rate", rate))
 
-	// Record initial active workers count
-	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), int64(g.workers), componentName)
-
-	for i := 0; i < g.workers; i++ {
+	g.load.Start(func(id int) {
 		g.wg.Add(1)
-		go g.worker(i) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
-	}
+		go g.worker(id) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
+	}, g.metrics.WorkersRecorder(componentName))
 
 	return nil
 }
@@ -149,6 +145,7 @@ func (g *JSONLogGenerator) Start(_ context.Context) error {
 // This function expects to be called exactly once.
 func (g *JSONLogGenerator) Stop(ctx context.Context) error {
 	g.logger.Info("Stopping JSON log generator")
+	g.load.Stop()
 
 	// Record zero active workers
 	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(ctx, 0, componentName)
@@ -170,6 +167,9 @@ func (g *JSONLogGenerator) Stop(ctx context.Context) error {
 	}
 }
 
+// Load is how much the generator sends, which can change while it runs.
+func (g *JSONLogGenerator) Load() *pacing.Load { return g.load }
+
 // SetCountTracker sets the finite generation count tracker.
 func (g *JSONLogGenerator) SetCountTracker(t *count.Tracker) {
 	g.tracker = t
@@ -182,7 +182,7 @@ func (g *JSONLogGenerator) worker(workerID int) {
 	g.logger.Debug("Starting worker", zap.Int("worker_id", workerID))
 
 	r := rand.New(rand.NewSource(time.Now().UnixNano() + int64(workerID))) // #nosec G404
-	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
+	backoffConfig := g.load.Backoff(workerID, g.static.Hook())
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -195,6 +195,10 @@ func (g *JSONLogGenerator) worker(workerID int) {
 		case <-g.stopCh:
 			g.logger.Debug("Worker stopping", zap.Int("worker_id", workerID))
 			return
+		case <-backoffConfig.Changed():
+			if !backoffConfig.Adapt(g.stopCh, timer) {
+				return
+			}
 		case <-timer.C:
 			if backoffConfig.Hold(timer) {
 				continue

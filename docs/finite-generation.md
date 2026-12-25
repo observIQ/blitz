@@ -90,7 +90,7 @@ With several `outputs:`, an entry counts once every output has delivered it. If 
 
 A simulated machine that is down sends nothing and takes no permit, so the rest of the count waits for it or goes to the generators on other machines. The run still delivers exactly the count. With a `count` for each generator in a [list](#several-generators), no other generator can stand in, so the count waits for its own machine.
 
-When every generator that delivers the count is on a machine that never comes back, or its records have to go through a [plugin](plugins.md) that has failed for good, and no plugin that makes records can deliver it either, the count can never be reached. Blitz then starts no further record and waits for those on their way. If they are not enough, it does not wait forever. With `onFinish: exit` it shuts down with a non-zero exit code and an error such as `812 of 5000 records delivered, every machine is down for good`. With `onFinish: idle` it logs the error and stays idle until SIGUSR1 or a stop. The error names each reason once.
+When every generator that delivers the count is on a machine that never comes back, or its records have to go through a [plugin](plugins.md) that has failed for good, and no plugin that makes records can deliver it either, the count can never be reached. Blitz then starts no further record and waits for those on their way. If they are not enough, it does not wait forever. With `onFinish: exit` it shuts down with a non-zero exit code and an error such as `812 of 5000 records delivered, every machine is down for good`. With `onFinish: idle` it logs the error and stays idle until a [restart](#restarting-generation) or a stop. The error names each reason once.
 
 In a [list with several counts](#several-generators), one of them can be out of reach while the others are not. The other generators still deliver theirs. After that, the run ends as above, and the error says which generators fell short, such as `generators[1] (wel): 12 of 50 records delivered, every machine is down for good`.
 
@@ -105,7 +105,7 @@ The `onFinish` setting controls what happens when the generation count is reache
 | Value  | Behavior |
 |--------|----------|
 | `exit` | (Default) Blitz shuts down gracefully after the count is reached. |
-| `idle` | Blitz stops generating but stays running. Generation can be restarted with SIGUSR1. |
+| `idle` | Blitz stops generating but stays running. Generation [can be restarted](#restarting-generation). |
 
 **YAML:**
 
@@ -132,7 +132,7 @@ BLITZ_ONFINISH=idle
 
 A filegen generator in replay mode (`generator.filegen.mode: replay`) is finite without a count: its count is the number of lines in its input, so the run ends at the end of the input. A lower `count` ends it early. A run-level `generator.count` takes precedence over the generator's own `count`, as for any generator, so a lower generator `count` has no effect when a run-level count is set. A replay must be the only generator. See [Replay Mode](generator/filegen.md#replay-mode).
 
-## Restarting Generation (SIGUSR1)
+## Restarting Generation
 
 When using `onFinish: idle`, you can restart generation by sending SIGUSR1 to the Blitz process:
 
@@ -140,9 +140,11 @@ When using `onFinish: idle`, you can restart generation by sending SIGUSR1 to th
 kill -USR1 $(pidof blitz)
 ```
 
+With [the controller](control.md) on, `blitz control restart` does the same, also on Windows.
+
 This resets the count to its original value, allowing another round of generation. With several counts it resets all of them, also those of generators that are still short of theirs. This can be repeated as many times as needed. An entry in flight when the reset lands does not count toward the new round.
 
-**Note:** SIGUSR1 is only supported on Unix-like systems (Linux, macOS). On Windows, the signal handler is a no-op and a warning is logged at startup.
+**Note:** Windows has no SIGUSR1. Without a count, a restart changes nothing, and the log says so.
 
 ## Per-Telemetry-Type Semantics
 

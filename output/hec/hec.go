@@ -60,12 +60,14 @@ type HEC struct {
 	dataChan chan hecItem
 	ctx      context.Context
 	cancel   context.CancelFunc
-	workers  []*worker
-	metrics  *hecMetrics
+	load     *load
+	// workers are all that were ever started. Those from load.workers on pause.
+	// load.mu guards the slice.
+	workers []*worker
+	metrics *hecMetrics
 
-	stopping chan struct{} // closed by Stop
 	// sending is held for reading by each send on dataChan, and for writing to close
-	// it. A send gives up as soon as Stop closes stopping, so it does not hold up Stop.
+	// it. A send gives up as soon as Stop closes load.stopping, so it does not hold up Stop.
 	sending sync.RWMutex
 }
 
@@ -79,6 +81,7 @@ type worker struct {
 	httpClient *http.Client
 	baseURL    string
 	dataChan   chan hecItem
+	load       *load
 	ctx        context.Context
 	done       chan struct{}
 	// bodies is used by the goroutine of run only.
@@ -193,7 +196,7 @@ func New(logger *zap.Logger, opts ...Option) (*HEC, error) {
 		cfg:      cfg,
 		hostname: hostname,
 		dataChan: make(chan hecItem, DefaultChannelSize),
-		stopping: make(chan struct{}),
+		load:     newLoad(cfg.workers, cfg.batchSize),
 		ctx:      ctx,
 		cancel:   cancel,
 		metrics:  m,
@@ -214,7 +217,7 @@ func New(logger *zap.Logger, opts ...Option) (*HEC, error) {
 
 	// Create workers
 	for i := range cfg.workers {
-		w, err := newWorker(i, h.logger, cfg, hostname, h.dataChan, ctx, m)
+		w, err := newWorker(i, h)
 		if err != nil {
 			cancel()
 			return nil, fmt.Errorf("create worker %d: %w", i, err)
@@ -249,7 +252,7 @@ func (h *HEC) enqueue(ctx context.Context, item hecItem) error {
 	h.sending.RLock()
 	defer h.sending.RUnlock()
 	select {
-	case <-h.stopping:
+	case <-h.load.stopping:
 		return errStopping
 	default:
 	}
@@ -258,7 +261,7 @@ func (h *HEC) enqueue(ctx context.Context, item hecItem) error {
 		return nil
 	case <-ctx.Done():
 		return fmt.Errorf("context cancelled while waiting to write data: %w", ctx.Err())
-	case <-h.stopping:
+	case <-h.load.stopping:
 		return errStopping
 	}
 }
@@ -269,9 +272,12 @@ var errStopping = errors.New("HEC output is shutting down")
 // Stop gracefully shuts down all workers
 func (h *HEC) Stop(ctx context.Context) error {
 	h.logger.Info("Stopping HEC output")
+	h.load.mu.Lock()
+	h.load.stopped = true
+	workers := h.workers
+	close(h.load.stopping)
+	h.load.mu.Unlock()
 	h.metrics.recordActiveWorkers(ctx, 0)
-
-	close(h.stopping)
 
 	// Close the channel to signal workers to drain remaining items and stop.
 	// Do NOT cancel the context yet — workers need it for in-flight HTTP requests
@@ -281,7 +287,7 @@ func (h *HEC) Stop(ctx context.Context) error {
 	h.sending.Unlock()
 
 	// Wait for all workers to finish draining
-	for _, w := range h.workers {
+	for _, w := range workers {
 		select {
 		case <-w.done:
 		case <-ctx.Done():
@@ -296,7 +302,8 @@ func (h *HEC) Stop(ctx context.Context) error {
 	return nil
 }
 
-func newWorker(id int, logger *zap.Logger, cfg Config, hostname string, dataChan chan hecItem, ctx context.Context, m *hecMetrics) (*worker, error) {
+func newWorker(id int, h *HEC) (*worker, error) {
+	cfg, m := h.cfg, h.metrics
 	scheme := "https"
 	if !cfg.enableTLS {
 		scheme = "http"
@@ -321,17 +328,18 @@ func newWorker(id int, logger *zap.Logger, cfg Config, hostname string, dataChan
 
 	w := &worker{
 		id:        id,
-		logger:    logger.With(zap.Int("worker_id", id), zap.String("channel_id", channelID)),
+		logger:    h.logger.With(zap.Int("worker_id", id), zap.String("channel_id", channelID)),
 		cfg:       cfg,
-		hostname:  hostname,
+		hostname:  h.hostname,
 		channelID: channelID,
 		httpClient: &http.Client{
 			Transport: transport,
 			Timeout:   DefaultHTTPTimeout,
 		},
 		baseURL:  baseURL,
-		dataChan: dataChan,
-		ctx:      ctx,
+		dataChan: h.dataChan,
+		load:     h.load,
+		ctx:      h.ctx,
 		done:     make(chan struct{}),
 		bodies:   newBodyBuilder(cfg.compression, cfg.maxContentLen),
 		metrics:  m,
@@ -372,7 +380,8 @@ func (w *worker) run() {
 		go w.processResends()
 	}
 
-	batch := make([]hecItem, 0, w.cfg.batchSize)
+	load := w.load.view()
+	batch := make([]hecItem, 0, min(load.batchSize, DefaultChannelSize))
 	timer := time.NewTimer(w.cfg.batchTimeout)
 	defer timer.Stop()
 
@@ -380,21 +389,52 @@ func (w *worker) run() {
 		w.sendBatch(batch)
 		batch = batch[:0]
 	}
+	// adopt takes over a changed load.
+	adopt := func() {
+		load = w.load.view()
+		if len(batch) > 0 && (w.id >= load.workers || len(batch) >= load.batchSize) {
+			flush()
+			timer.Reset(w.cfg.batchTimeout)
+		}
+	}
+	exit := func() {
+		if len(batch) > 0 {
+			flush()
+		}
+		w.stopACKPoller()
+		w.logger.Info("HEC worker exiting - output stopped")
+	}
 	for {
+		// A change goes before the next event. When both are there, a worker that has just
+		// sent something would otherwise take one more, although it has to pause.
 		select {
-		case item, ok := <-w.dataChan:
+		case <-load.changed:
+			adopt()
+		default:
+		}
+		// A paused worker leaves the events to the others, so it needs another sign
+		// that the output stops.
+		items, stopping := w.dataChan, (<-chan struct{})(nil)
+		if w.id >= load.workers {
+			items, stopping = nil, w.load.stopping
+		}
+		select {
+		case <-load.changed:
+			adopt()
+
+		case <-stopping:
+			exit()
+			return
+
+		case item, ok := <-items:
 			if !ok {
-				// Channel closed — flush remaining batch and exit
-				if len(batch) > 0 {
-					flush()
-				}
-				w.stopACKPoller()
-				w.logger.Info("HEC worker exiting - channel closed")
+				// Channel closed, so all that was in it is in the batches.
+				exit()
 				return
 			}
 
 			batch = append(batch, item)
-			if len(batch) >= w.cfg.batchSize {
+			if len(batch) >= load.batchSize {
 				flush()
 				timer.Reset(w.cfg.batchTimeout)
 			}

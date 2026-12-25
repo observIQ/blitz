@@ -52,7 +52,7 @@ type Generator struct {
 	embed.ProducerMarker
 
 	logger   *zap.Logger
-	rate     time.Duration
+	load     *pacing.Load
 	machine  *machine
 	static   *resource.StaticResources
 	consumer embed.MetricConsumer
@@ -86,9 +86,11 @@ func New(cfg Config) (*Generator, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build generator metrics: %w", err)
 	}
+	load := pacing.NewLoad(1, cfg.Rate)
+	load.FixWorkers("a machine has one that reads its sensors")
 	return &Generator{
 		logger:   cfg.Logger.Named("generator-hardware"),
-		rate:     cfg.Rate,
+		load:     load,
 		machine:  newMachine(cfg.Machine, cfg.Hook, cfg.Launched),
 		static:   resource.FromMachine(cfg.Machine, generatorType).Under(cfg.Hook),
 		consumer: cfg.Consumer,
@@ -110,6 +112,9 @@ func Source(m datagen.Machine, hook *condition.Hook) condition.Source {
 // Name returns the module identifier for ProducerModule.
 func (g *Generator) Name() string { return generatorType }
 
+// Load is how much the generator sends, which can change while it runs.
+func (g *Generator) Load() *pacing.Load { return g.load }
+
 // SetCountTracker sets the count tracker for finite generation.
 func (g *Generator) SetCountTracker(tracker *count.Tracker) { g.tracker = tracker }
 
@@ -120,21 +125,24 @@ func (g *Generator) SupportedTelemetry() []telemetry.Type {
 
 // Start launches the single worker.
 func (g *Generator) Start(_ context.Context) error {
+	_, rate := g.load.Get()
 	g.logger.Info("Starting hardware generator",
-		zap.Duration("rate", g.rate),
+		zap.Duration("rate", rate),
 		zap.String("machine", g.machine.id),
 		zap.Int("components", g.machine.components()),
 		zap.Bool("management_controller", g.machine.source.OutOfBand),
 	)
-	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 1, generatorType)
-	g.wg.Add(1)
-	go g.worker()
+	g.load.Start(func(int) {
+		g.wg.Add(1)
+		go g.worker()
+	}, g.metrics.WorkersRecorder(generatorType))
 	return nil
 }
 
 // Stop signals the worker to drain and waits for it to exit.
 func (g *Generator) Stop(ctx context.Context) error {
 	g.logger.Info("Stopping hardware generator")
+	g.load.Stop()
 	close(g.stopCh)
 	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(ctx, 0, generatorType)
 
@@ -154,12 +162,16 @@ func (g *Generator) Stop(ctx context.Context) error {
 
 func (g *Generator) worker() {
 	defer g.wg.Done()
-	ticker := pacing.NewTicker(g.rate, g.machine.source)
+	ticker := g.load.Ticker(0, g.machine.source)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-g.stopCh:
 			return
+		case <-ticker.Changed():
+			if !ticker.Adapt(g.stopCh) {
+				return
+			}
 		case <-ticker.C:
 			if !ticker.Hold() {
 				g.scrape()

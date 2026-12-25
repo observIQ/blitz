@@ -120,8 +120,7 @@ type Generator struct {
 	embed.ProducerMarker
 
 	logger   *zap.Logger
-	workers  int
-	rate     time.Duration
+	load     *pacing.Load
 	hostname string
 	static   *resource.StaticResources
 	database condition.Peers
@@ -180,8 +179,7 @@ func New(cfg Config) (*Generator, error) {
 
 	return &Generator{
 		logger:   cfg.Logger.Named("generator-traces"),
-		workers:  cfg.Workers,
-		rate:     cfg.Rate,
+		load:     pacing.NewLoad(cfg.Workers, cfg.Rate),
 		hostname: sys.Hostname,
 		static:   resource.FromIdentity(sys, generatorType).Under(cfg.Hook),
 		consumer: cfg.Consumer,
@@ -217,6 +215,9 @@ func syntheticIdentity(cfg Config) *datagen.SystemIdentity {
 // Name returns the module identifier for ProducerModule.
 func (g *Generator) Name() string { return generatorType }
 
+// Load is how much the generator sends, which can change while it runs.
+func (g *Generator) Load() *pacing.Load { return g.load }
+
 // SetCountTracker sets the count tracker for finite generation.
 //
 // **Counting semantics:** one permit equals one *trace*, not one
@@ -230,19 +231,18 @@ func (g *Generator) SetCountTracker(tracker *count.Tracker) {
 
 // Start launches the worker goroutines.
 func (g *Generator) Start(_ context.Context) error {
+	workers, rate := g.load.Get()
 	g.logger.Info("Starting traces generator",
-		zap.Int("workers", g.workers),
-		zap.Duration("rate", g.rate),
+		zap.Int("workers", workers),
+		zap.Duration("rate", rate),
 		zap.String("hostname", g.hostname),
 		zap.Int64("seed", g.seed),
 	)
 
-	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), int64(g.workers), generatorType)
-
-	for i := range g.workers {
+	g.load.Start(func(id int) {
 		g.wg.Add(1)
-		go g.worker(i)
-	}
+		go g.worker(id)
+	}, g.metrics.WorkersRecorder(generatorType))
 
 	return nil
 }
@@ -272,6 +272,7 @@ func (g *Generator) Start(_ context.Context) error {
 // post-Stop ConsumeTraces calls.
 func (g *Generator) Stop(ctx context.Context) error {
 	g.logger.Info("Stopping traces generator")
+	g.load.Stop()
 
 	close(g.stopCh)
 
@@ -311,13 +312,17 @@ func (g *Generator) worker(id int) {
 	seed := g.seed + int64(id)
 	r := mathrand.New(mathrand.NewSource(seed)) // #nosec G404 -- seeded for determinism contract
 
-	ticker := pacing.NewTicker(g.rate, condition.Source{Hook: g.static.Hook(), Share: 1})
+	ticker := g.load.Ticker(id, condition.Source{Hook: g.static.Hook(), Share: 1})
 	defer ticker.Stop()
 
 	for {
 		select {
 		case <-g.stopCh:
 			return
+		case <-ticker.Changed():
+			if !ticker.Adapt(g.stopCh) {
+				return
+			}
 		case <-ticker.C:
 			if ticker.Hold() {
 				continue

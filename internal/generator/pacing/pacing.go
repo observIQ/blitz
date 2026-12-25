@@ -12,6 +12,7 @@ import (
 // machine that the generator describes (see condition.Pacer).
 type Backoff struct {
 	*backoff.ExponentialBackOff
+	follower
 	pacer *condition.Pacer
 }
 
@@ -21,17 +22,19 @@ type Backoff struct {
 // first interval at the library's 500ms default. The hook is that of the
 // generator's machine, or nil.
 func NewWriteBackoff(rate time.Duration, hook *condition.Hook) *Backoff {
-	bo := backoff.NewExponentialBackOff()
-	bo.InitialInterval = rate
-	bo.MaxInterval = max(5*time.Second, rate)
-	bo.MaxElapsedTime = 0
-	bo.Reset()
-	return Follow(bo, hook)
+	b := &Backoff{
+		ExponentialBackOff: backoff.NewExponentialBackOff(),
+		pacer:              condition.NewPacer(condition.Source{Hook: hook, Share: 1}),
+	}
+	b.MaxElapsedTime = 0
+	b.setRate(rate)
+	return b
 }
 
-// Follow makes bo follow the state of a machine.
-func Follow(bo *backoff.ExponentialBackOff, hook *condition.Hook) *Backoff {
-	return &Backoff{bo, condition.NewPacer(condition.Source{Hook: hook, Share: 1})}
+func (b *Backoff) setRate(rate time.Duration) {
+	b.InitialInterval = rate
+	b.MaxInterval = max(5*time.Second, rate)
+	b.Reset()
 }
 
 // NextBackOff returns how long to set the worker's timer to. Call Hold when it
@@ -57,23 +60,33 @@ func (b *Backoff) Hold(timer interface{ Reset(time.Duration) bool }) bool {
 type Ticker struct {
 	C     <-chan time.Time
 	Stop  func()
-	timer *time.Timer // nil without a hook
+	plain *time.Ticker // nil with a hook
+	timer *time.Timer  // nil without one
 	pacer *condition.Pacer
-	rate  time.Duration
+	follower
 }
 
 // NewTicker returns a ticker for a generator that speaks for the given sources,
 // whose shares add up to 1. Without a hook it is a plain time.Ticker.
 func NewTicker(rate time.Duration, sources ...condition.Source) *Ticker {
-	t := &Ticker{rate: rate, pacer: condition.NewPacer(sources...)}
+	t := &Ticker{follower: follower{rate: rate}, pacer: condition.NewPacer(sources...)}
 	if !t.pacer.Hooked() {
-		ticker := time.NewTicker(rate)
-		t.C, t.Stop = ticker.C, ticker.Stop
+		t.plain = time.NewTicker(rate)
+		t.C, t.Stop = t.plain.C, t.plain.Stop
 		return t
 	}
 	t.timer = time.NewTimer(t.pacer.Start(rate))
 	t.C, t.Stop = t.timer.C, func() { t.timer.Stop() }
 	return t
+}
+
+// restart begins an interval at the present rate.
+func (t *Ticker) restart() {
+	if t.plain != nil {
+		t.plain.Reset(t.rate)
+		return
+	}
+	t.timer.Reset(t.pacer.Start(t.rate))
 }
 
 // Hold is Backoff.Hold for a ticker. Call it once after every tick, since it

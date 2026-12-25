@@ -63,8 +63,7 @@ type Generator struct {
 	embed.ProducerMarker
 
 	logger   *zap.Logger
-	workers  int
-	rate     time.Duration
+	load     *pacing.Load
 	consumer embed.LogConsumer
 	static   *resource.StaticResources
 	requests *traffic.Requests // nil to make every one up
@@ -101,8 +100,7 @@ func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.Log
 	o := generator.NewOptions(opts...)
 	return &Generator{
 		logger:   logger,
-		workers:  workers,
-		rate:     rate,
+		load:     pacing.NewLoad(workers, rate),
 		consumer: consumer,
 		static:   resource.FromIdentity(o.Identity, componentName).Under(o.Hook),
 		requests: o.Requests,
@@ -117,15 +115,16 @@ func (g *Generator) Name() string { return componentName }
 // Start launches the worker goroutines that push generated records to
 // the configured consumer.
 func (g *Generator) Start(_ context.Context) error {
+	workers, rate := g.load.Get()
 	g.logger.Info("Starting NGINX log generator",
-		zap.Int("workers", g.workers),
-		zap.Duration("rate", g.rate),
+		zap.Int("workers", workers),
+		zap.Duration("rate", rate),
 	)
 
-	for i := 0; i < g.workers; i++ {
+	g.load.Start(func(id int) {
 		g.wg.Add(1)
-		go g.worker(i) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
-	}
+		go g.worker(id) // #nosec G118 -- workers are bounded by Stop() and the WaitGroup, not the Start context
+	}, g.metrics.WorkersRecorder(componentName))
 
 	return nil
 }
@@ -133,6 +132,8 @@ func (g *Generator) Start(_ context.Context) error {
 // Stop stops the NGINX log generator and waits for all workers to finish.
 func (g *Generator) Stop(ctx context.Context) error {
 	g.logger.Info("Stopping NGINX log generator")
+	g.load.Stop()
+	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(ctx, 0, componentName)
 
 	close(g.stopCh)
 
@@ -151,6 +152,9 @@ func (g *Generator) Stop(ctx context.Context) error {
 	}
 }
 
+// Load is how much the generator sends, which can change while it runs.
+func (g *Generator) Load() *pacing.Load { return g.load }
+
 // SetCountTracker sets the finite generation count tracker.
 func (g *Generator) SetCountTracker(t *count.Tracker) {
 	g.tracker = t
@@ -160,10 +164,7 @@ func (g *Generator) SetCountTracker(t *count.Tracker) {
 func (g *Generator) worker(workerID int) {
 	defer g.wg.Done()
 
-	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 1, componentName)
-	defer g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 0, componentName)
-
-	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
+	backoffConfig := g.load.Backoff(workerID, g.static.Hook())
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -176,6 +177,10 @@ func (g *Generator) worker(workerID int) {
 		case <-g.stopCh:
 			g.logger.Debug("Worker stopping", zap.Int("worker_id", workerID))
 			return
+		case <-backoffConfig.Changed():
+			if !backoffConfig.Adapt(g.stopCh, timer) {
+				return
+			}
 		case <-timer.C:
 			if backoffConfig.Hold(timer) {
 				continue
