@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1028,11 +1030,128 @@ func TestTimestampsWithAZAreUTC(t *testing.T) {
 		"a=%Y-%m-%dT%H:%M:%S.000000Z b": "a=2026-01-04T21:00:05.000000Z b",
 		"a=%Y-%m-%dT%H:%M:%S.000 b":     "a=2026-01-05T02:30:05.000 b",
 		"%Y-%m-%dT%H:%M:%S.0Z %H:%M":    "2026-01-04T21:00:05.0Z 02:30",
+		"a=%Y-%m-%dT%H:%M:%S.%6NZ b":    "a=2026-01-04T21:00:05.006000Z b",
+		"a=%Y-%m-%dT%H:%M:%S.%NZ b":     "a=2026-01-04T21:00:05.006000000Z b",
+		"a=%Y-%m-%dT%H:%M:%S.%LZ b":     "a=2026-01-04T21:00:05.006Z b",
+		"a=%Y-%m-%dT%H:%M:%S.%sZ b":     "a=2026-01-04T21:00:05.006000000Z b",
 	} {
 		assert.Equal(t, want, g.renderDirectives(in, at), in)
 	}
-	// %6N is not a directive, so only the rest of it can be right.
-	assert.Contains(t, g.renderDirectives("%Y-%m-%dT%H:%M:%S.%6NZ", at), "2026-01-04T21:00:05.")
+}
+
+// TestFractionZoneAndEpochDirectives pins the directives that Go has no layout for, on a
+// time outside UTC with a fraction that needs zero padding.
+func TestFractionZoneAndEpochDirectives(t *testing.T) {
+	at := time.Date(2026, time.March, 5, 14, 7, 9, 12_345_678, time.FixedZone("EST", -5*3600))
+	g := &FileLogGenerator{logger: zaptest.NewLogger(t)}
+	for in, want := range map[string]string{
+		"%N":                   "012345678",
+		"%3N":                  "012",
+		"%6N":                  "012345",
+		"%L":                   "012",
+		"%f":                   "012345",
+		"%S,%3N":               "09,012",
+		"%S.%L":                "09.012",
+		"%S.%f":                "09.012345",
+		"%s":                   "1772737629",
+		"%s.%N":                "1772737629.012345678",
+		"t=%s.%6N d":           "t=1772737629.012345 d",
+		"%S.%s":                "09.012345678",
+		"%S,%s":                "09,012345678",
+		"%S%:z":                "09-05:00",
+		"TZ%:::z h":            "TZ-05 h",
+		"%S.%3N%z":             "09.012-0500",
+		"%Y %:z %Z":            "2026 -05:00 EST",
+		"%::z %9N":             "%::z %9N",
+		"50% of %svchost%":     "50% of %svchost%",
+		"%NUMBER% %Nodes %N_1": "%NUMBER% %Nodes %N_1",
+		"%Nx %3Nx":             "%Nx 012x",
+		"a.%svchost":           "a.%svchost",
+		"%%s %%3N %%:z":        "%s %3N %:z",
+	} {
+		assert.Equal(t, want, g.processTimestampsAt(in, at), in)
+	}
+
+	// The offset keeps the parts that are not zero.
+	for offset, want := range map[int]string{
+		0:                "+00 +00:00",
+		5*3600 + 1800:    "+05:30 +05:30",
+		-(3600*3 + 1800): "-03:30 -03:30",
+		3600 + 60 + 1:    "+01:01:01 +01:01",
+		-(9*3600 + 30):   "-09:00:30 -09:00",
+	} {
+		assert.Equal(t, want, g.renderDirectives("%:::z %:z", at.In(time.FixedZone("", offset))), "offset %d", offset)
+	}
+}
+
+// TestCiscoMnemonicsStay pins that a message ID, which starts with a percent sign and
+// often with a directive letter, is not read as a directive.
+func TestCiscoMnemonicsStay(t *testing.T) {
+	g := &FileLogGenerator{logger: zaptest.NewLogger(t)}
+	at := time.Date(2026, time.March, 5, 14, 7, 9, 0, time.UTC)
+	for _, id := range []string{
+		"%ASA-4-113008:", "%FTD-5-430001:", "%SEC_LOGIN-SW1-5-LOGIN_SUCCESS:", "%SYS-SW1-6-LOGOUT:",
+		"%ETHPORT-5-IF_UP:", "%HA_EM-6-LOG:", "%SFF8472-5-THRESHOLD_VIOLATION:", "%SYSLOG-3-X:",
+		"%AUTHPRIV-3-SYSTEM_MSG:", "%RADIUS-3-RADIUS_ERROR:", "%VSHA_SYSLOG_CONFIG_I:",
+		"%IP-4-DUPADDR:", "%PM-4-ERR_DISABLE:", "%IP-VRRP-6-STATECHANGE:", "%L2TP-3-CRITICAL:", "%L2-SPAN-6-SESSION_UP:",
+	} {
+		assert.Equal(t, "2026 "+id+" 14", g.renderDirectives("%Y "+id+" %H", at), id)
+	}
+}
+
+// TestDatesAreNoMnemonics pins that a date with dashes, digits and letters around its
+// directives is still rendered, and not taken for a message ID.
+func TestDatesAreNoMnemonics(t *testing.T) {
+	g := &FileLogGenerator{logger: zaptest.NewLogger(t)}
+	at := time.Date(2026, time.March, 5, 14, 7, 9, 0, time.UTC)
+	for format, want := range map[string]string{
+		"%Y-%m-%d":              "2026-03-05",
+		"%Y%m%d-%H%M%S":         "20260305-140709",
+		"%d-%b-%Y":              "05-Mar-2026",
+		"%YT%H-5-X":             "2026T14-5-X",
+		"%Y-1-X":                "2026-1-X",
+		"%YQ1-2026":             "2026Q1-2026",
+		"%dTH-%b":               "05TH-Mar",
+		"%HZ-%d":                "14Z-05",
+		"%Y-%m-%dT%H_%M_%S-0-A": "2026-03-05T14_07_09-0-A",
+		"%H00-%M":               "1400-07",
+		"%y%m%d-1-A":            "260305-1-A",
+	} {
+		assert.Equal(t, want, g.renderDirectives(format, at), format)
+	}
+}
+
+// TestLibraryLeavesNoDirective renders every line of the data library, so that a new
+// file cannot bring in a directive that filegen does not know.
+func TestLibraryLeavesNoDirective(t *testing.T) {
+	// Text in library files that has a percent sign and is no directive: Cisco message
+	// IDs, URL escapes and an SQL wildcard. Add to it only for such text.
+	literal := regexp.MustCompile(`%[A-Z][A-Z0-9_]+(?:-[A-Z0-9_]+)*-[0-7]-|%VSHA_SYSLOG|%3C|%3E|%2F|%svchost%`)
+	leftover := regexp.MustCompile(`%[-_0^#]*[0-9]*:*[A-Za-z]`)
+
+	g := &FileLogGenerator{logger: zap.NewNop()}
+	lines := 0
+	fsys := os.DirFS(filepath.Join("embeddedlibrary", "data_library"))
+	require.NoError(t, fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(fsys, path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			lines++
+			out := g.processTimestamps(line)
+			for _, text := range literal.FindAllString(line, -1) {
+				assert.Contains(t, out, text, "%s:%d", path, i+1)
+			}
+			rest := literal.ReplaceAllString(out, "")
+			assert.Empty(t, leftover.FindAllString(rest, -1), "%s:%d", path, i+1)
+		}
+		return nil
+	}))
+	require.Greater(t, lines, 1000, "the library was not read")
 }
 
 // TestWarnIfCollision pins that a bare-name source resolved to the library

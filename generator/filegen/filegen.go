@@ -863,14 +863,65 @@ const isoSeconds = "%Y-%m-%dT%H:%M:%S"
 
 // utcFraction matches an ISO 8601 time with a fraction and a literal Z, which says
 // that the time is in UTC. The two most common forms are in commonTimestampPatterns.
-var utcFraction = regexp.MustCompile(isoSeconds + `\.(?:[0-9]+|%6N|%[Lfs])Z`)
+var utcFraction = regexp.MustCompile(isoSeconds + `\.(?:[0-9]+|%[36]?N|%[Lfs])Z`)
 
-// directivePattern matches one ctime directive.
-var directivePattern = regexp.MustCompile(`%[YymdoqbhBdeagAHIlpPMSLfsZzwxFTXrRnct%]`)
+// directivePattern matches one time directive. The first three alternatives match text
+// that only looks like one and stays as written: a Cisco message ID such as
+// %ASA-6-302013, and %s or %N at the start of a word, as in the SQL pattern '%svchost%'
+// or the Windows variable %NUMBER_OF_PROCESSORS%. Z is not part of a word here, since
+// it marks a time in UTC.
+// %s behind a dot or a comma is matched with it, since it is then a fraction.
+var directivePattern = regexp.MustCompile(`%[A-Z][A-Z0-9_]+(?:-[A-Z0-9_]+)*-[0-7]-[A-Z0-9_]` +
+	`|[.,]?%s[a-z]` +
+	`|%N[A-Ya-z_]` +
+	`|[.,]%s` +
+	`|%(?::::|:)z` +
+	`|%[36]?N` +
+	`|%[YymdoqbhBdeagAHIlpPMSLfsZzwxFTXrRnct%]`)
+
+// renderDirective renders one match of directivePattern.
+func (g *FileLogGenerator) renderDirective(directive string, now time.Time) string {
+	// The fraction of the second, which is cut to the width of the directive.
+	nanos := fmt.Sprintf("%09d", now.Nanosecond())
+
+	switch directive {
+	case "%L", "%3N":
+		return nanos[:3]
+	case "%f", "%6N":
+		return nanos[:6]
+	case "%N":
+		return nanos
+	case ".%s", ",%s":
+		return directive[:1] + nanos
+	case "%s":
+		return strconv.FormatInt(now.Unix(), 10)
+	case "%:z":
+		return now.Format("-07:00")
+	case "%:::z":
+		// As many parts of the offset as are not zero, hours at least.
+		offset := now.Format("-07:00:00")
+		return strings.TrimSuffix(strings.TrimSuffix(offset, ":00"), ":00")
+	}
+	if len(directive) != 2 {
+		return directive // a message ID or a word
+	}
+
+	formatted, err := ctime.Format(directive, now)
+	if err != nil {
+		// safety net: ctime knows every other directive of directivePattern
+		g.logger.Debug("Failed to format ctime directive", zap.String("directive", directive), zap.Error(err))
+		return directive
+	}
+	return formatted
+}
 
 // processTimestamps replaces timestamp directives in the line with actual formatted timestamps
 func (g *FileLogGenerator) processTimestamps(line string) string {
-	now := time.Now()
+	return g.processTimestampsAt(line, time.Now())
+}
+
+// processTimestampsAt is processTimestamps for a given time.
+func (g *FileLogGenerator) processTimestampsAt(line string, now time.Time) string {
 	if !strings.Contains(line, "%%") {
 		return g.renderDirectives(line, now)
 	}
@@ -900,21 +951,10 @@ func (g *FileLogGenerator) renderDirectives(line string, now time.Time) string {
 		}
 	}
 
-	// Then process all individual ctime directives using the ctime package
-	// This handles all remaining directives according to the ctime standard
-	result = directivePattern.ReplaceAllStringFunc(result, func(directive string) string {
-		// For each directive, use the ctime package to format it
-		// We use ctime.Format to handle the directive properly
-		formatted, err := ctime.Format(directive, now)
-		if err != nil {
-			// If formatting fails, return the original directive unchanged
-			g.logger.Debug("Failed to format ctime directive", zap.String("directive", directive), zap.Error(err))
-			return directive
-		}
-		return formatted
+	// Then render the directives one by one
+	return directivePattern.ReplaceAllStringFunc(result, func(directive string) string {
+		return g.renderDirective(directive, now)
 	})
-
-	return result
 }
 
 // SupportedTelemetry returns the telemetry types this generator produces.

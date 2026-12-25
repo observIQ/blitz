@@ -64,6 +64,7 @@ The File generator automatically processes timestamp directives in log files, re
 | `%c` | Complete date and time | `Thu Jan 13 15:30:45 2026` |
 | `%Y-%m-%dT%H:%M:%SZ` | ISO 8601 UTC | `2026-01-13T15:30:45Z` |
 | `%Y-%m-%dT%H:%M:%S.000Z` | ISO 8601 UTC with a fixed fraction | `2026-01-13T15:30:45.000Z` |
+| `%Y-%m-%dT%H:%M:%S.%6NZ` | ISO 8601 UTC with microseconds | `2026-01-13T15:30:45.123456Z` |
 | `%Y-%m-%dT%H:%M:%S` | ISO 8601 local | `2026-01-13T15:30:45` |
 | `%Y-%m-%d` | ISO date only | `2026-01-13` |
 | `%H:%M:%S` | Time only | `15:30:45` |
@@ -74,6 +75,18 @@ The File generator automatically processes timestamp directives in log files, re
 | `%EPOCH_MS` | Unix epoch milliseconds | `1768318245123` |
 | `%EPOCH_US` | Unix epoch microseconds | `1768318245123456` |
 | `%EPOCH_NS` | Unix epoch nanoseconds | `1768318245123456789` |
+| `%s` | Unix epoch seconds | `1768318245` |
+| `%3N`, `%L` | Milliseconds of the second | `123` |
+| `%6N`, `%f` | Microseconds of the second | `123456` |
+| `%N` | Nanoseconds of the second | `123456789` |
+| `%z` | UTC offset | `-0500` |
+| `%:z` | UTC offset with a colon | `-05:00` |
+| `%:::z` | UTC offset, as short as it can be | `-05` or `+05:30` |
+| `%Z` | Time zone abbreviation | `EST` |
+
+Right after a `.` or a `,`, `%s` is the nanoseconds of the second (`%S.%s`).
+
+Some text with a percent sign is no directive and stays as written: a Cisco message ID (such as `%ASA-6-302013`), `%s` right before a lower-case letter (such as `%svchost%`), and `%N` right before a letter other than `Z`, or before `_` (such as `%NUMBER_OF_PROCESSORS%`).
 
 ## Configuration
 
@@ -146,7 +159,7 @@ output:
     path: /tmp/replayed.log
 ```
 
-- **Byte for byte**: a line with no timestamp directives is emitted exactly as it appears in the file, without its line ending (a CRLF line loses its `\r` as well as its `\n`), so captures with hard-coded timestamps replay identically on every run. Directives, if a line has any, render at the current time as they do in random mode. Any `%` followed by a directive character is a directive, so `%%` renders as a single `%`; a line with a literal `%` before a directive character does not replay byte for byte.
+- **Byte for byte**: a line with no timestamp directives is emitted exactly as it appears in the file, without its line ending (a CRLF line loses its `\r` as well as its `\n`), so captures with hard-coded timestamps replay identically on every run. Directives, if a line has any, render at the current time as they do in random mode. Any `%` followed by a directive character is a directive, apart from the cases listed under [Timestamp Directives](#timestamp-directives), so `%%` renders as a single `%`; a line with any other literal `%` before a directive character does not replay byte for byte.
 - **Ordering**: replay is a single ordered stream, so it requires `workers: 1`. Any other value fails config validation.
 - **One generator**: a replay must be the only generator in the run. A `generators:` list that holds a replay and any other entry fails config validation. To replay several captures, put them in one directory.
 - **Ending the run**: the run ends once the last line is delivered.
