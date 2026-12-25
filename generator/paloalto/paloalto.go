@@ -197,6 +197,9 @@ func (g *Generator) generateAndWrite(ctx context.Context, _ int) error {
 			Resource: g.static.Record(),
 			// The line carries the firewall's own BSD syslog header.
 			SyslogFramed: true,
+			// The add-on's input type for a firewall, which it splits into
+			// pan:traffic, pan:threat and so on when it indexes.
+			SplunkSourceType: "pan:firewall",
 		},
 	}
 

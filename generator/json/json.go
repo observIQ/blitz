@@ -359,9 +359,10 @@ func formatAsJSON(data logtypes.LogData, static *resource.StaticResources) (embe
 			return parsed, nil
 		},
 		Metadata: embed.LogRecordMetadata{
-			Timestamp: timestamp,
-			Severity:  severity,
-			Resource:  static.Record("json.type", jsonType),
+			Timestamp:        timestamp,
+			Severity:         severity,
+			Resource:         static.Record("json.type", jsonType),
+			SplunkSourceType: "_json",
 		},
 	}, nil
 }

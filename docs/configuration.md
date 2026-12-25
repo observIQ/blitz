@@ -655,6 +655,8 @@ Duration values (like `generator.json.rate`, `generator.winevt.rate`, or `genera
 - `output.hec.batchTimeout` - Must be > 0 (duration format)
 - `output.hec.ackPollInterval` - Must be > 0 when `output.hec.enableAck` is true
 - `output.hec.ackTimeout` - Must be > 0 when `output.hec.enableAck` is true
+- `output.hec.compression` - Must be one of: `none`, `gzip`
+- `output.hec.maxContentLength` - Must be between 0 and 838860800
 - `output.prometheus-remote-write.batchTimeout` - Must be > 0 when `generator.count` or any `generators:` entry `count` is set
 - `plugins[].name` - Must consist of lowercase letters, digits and hyphens, and be there only once
 - `plugins[].path` - Must be an absolute path

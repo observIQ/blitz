@@ -13,6 +13,18 @@ const (
 	HECEventFormatParsed = "parsed"
 )
 
+// HEC compression types
+const (
+	// HECCompressionNone sends requests uncompressed
+	HECCompressionNone = "none"
+	// HECCompressionGzip compresses requests with gzip
+	HECCompressionGzip = "gzip"
+)
+
+// MaxHECMaxContentLength is the highest request size limit in bytes, as in the
+// collector's Splunk HEC exporter.
+const MaxHECMaxContentLength = 800 * 1024 * 1024
+
 // Default HEC output configuration values
 const (
 	DefaultHECPort            = 8088
@@ -25,7 +37,8 @@ const (
 	DefaultHECACKTimeout      = 5 * time.Minute
 	DefaultHECMaxRetries      = 3
 	DefaultHECSource          = "blitz"
-	DefaultHECSourceType      = "_json"
+	DefaultHECSourceType      = "" // by event
+	DefaultHECCompression     = HECCompressionNone
 	DefaultHECEnableTLS       = true
 )
 
@@ -57,10 +70,17 @@ type HECOutputConfig struct {
 
 	// Source is the default source metadata for HEC events
 	Source string `yaml:"source,omitempty" mapstructure:"source,omitempty"`
-	// SourceType is the default sourcetype metadata for HEC events
+	// SourceType is the sourcetype of every HEC event (empty = each event gets that
+	// of its log)
 	SourceType string `yaml:"sourceType,omitempty" mapstructure:"sourceType,omitempty"`
 	// Index is the target index for HEC events (empty = token default)
 	Index string `yaml:"index,omitempty" mapstructure:"index,omitempty"`
+
+	// Compression is how to compress requests: "none" or "gzip"
+	Compression string `yaml:"compression,omitempty" mapstructure:"compression,omitempty"`
+	// MaxContentLength is the maximum size of a request in bytes, after
+	// compression (0 = no limit)
+	MaxContentLength int `yaml:"maxContentLength,omitempty" mapstructure:"maxContentLength,omitempty"`
 
 	// EnableTLS enables TLS for HEC connections
 	EnableTLS bool `yaml:"enableTLS,omitempty" mapstructure:"enableTLS,omitempty"`
@@ -110,6 +130,16 @@ func (c *HECOutputConfig) Validate() error {
 	case "", HECEventFormatRaw, HECEventFormatParsed:
 	default:
 		return fmt.Errorf("HEC output event format must be one of: raw, parsed; got %q", c.EventFormat)
+	}
+
+	switch c.Compression {
+	case "", HECCompressionNone, HECCompressionGzip:
+	default:
+		return fmt.Errorf("HEC output compression must be one of: none, gzip; got %q", c.Compression)
+	}
+
+	if c.MaxContentLength < 0 || c.MaxContentLength > MaxHECMaxContentLength {
+		return fmt.Errorf("HEC output max content length must be between 0 and %d, got %d", MaxHECMaxContentLength, c.MaxContentLength)
 	}
 
 	if c.EnableTLS {

@@ -315,9 +315,10 @@ func formatAsApacheCombined(data *apacheCombinedLogData, static *resource.Static
 		Message:   combinedLine,
 		ParseFunc: parseApacheCombined,
 		Metadata: embed.LogRecordMetadata{
-			Timestamp: data.timestamp,
-			Severity:  data.severity,
-			Resource:  static.Record(),
+			Timestamp:        data.timestamp,
+			Severity:         data.severity,
+			Resource:         static.Record(),
+			SplunkSourceType: "access_combined",
 		},
 	}, nil
 }

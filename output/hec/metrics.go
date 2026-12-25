@@ -5,6 +5,8 @@ import (
 
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/output"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // outputType is the output_type attribute value for HEC metrics.
@@ -51,8 +53,9 @@ func (m *hecMetrics) recordRequestLatency(ctx context.Context, millis float64) {
 	m.out.BlitzOutputRequestLatencyHistogram.Record(ctx, millis, outputType, "logs")
 }
 
-func (m *hecMetrics) recordSendError(ctx context.Context, _ string) {
-	m.out.BlitzOutputSendErrorsCounter.Add(ctx, 1, outputType, "logs")
+func (m *hecMetrics) recordSendError(ctx context.Context, errorType string) {
+	m.out.BlitzOutputSendErrorsCounter.Add(ctx, 1, outputType, "logs",
+		metric.WithAttributeSet(attribute.NewSet(attribute.String("error_type", errorType))))
 }
 
 func (m *hecMetrics) recordBatchSize(ctx context.Context, size int64) {

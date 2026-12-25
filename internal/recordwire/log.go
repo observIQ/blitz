@@ -14,6 +14,8 @@ import (
 const (
 	originalKey = "log.record.original"
 	framedKey   = "blitz.log.syslog_framed"
+	// The Splunk HEC exporter of the collector reads the sourcetype here too.
+	sourceTypeKey = "com.splunk.sourcetype"
 )
 
 // EncodeLog converts a log record. It runs ParseFunc, and a line that does not
@@ -28,6 +30,9 @@ func EncodeLog(rec embed.LogRecord) (*pluginv1.Record, error) {
 	}
 	if rec.Metadata.SyslogFramed {
 		extra[framedKey] = true
+	}
+	if rec.Metadata.SplunkSourceType != "" {
+		extra[sourceTypeKey] = rec.Metadata.SplunkSourceType
 	}
 	attributes := rec.Metadata.Attributes
 	if len(extra) > 0 {
@@ -71,6 +76,10 @@ func DecodeLog(rec *pluginv1.Record) (embed.LogRecord, error) {
 	if framed, ok := attributes[framedKey].(bool); ok {
 		out.Metadata.SyslogFramed = framed
 		delete(attributes, framedKey)
+	}
+	if sourceType, ok := attributes[sourceTypeKey].(string); ok {
+		out.Metadata.SplunkSourceType = sourceType
+		delete(attributes, sourceTypeKey)
 	}
 
 	body := decodeValue(log.GetBody())

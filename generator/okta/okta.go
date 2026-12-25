@@ -447,9 +447,10 @@ func (g *Generator) generateOktaLog(r *rand.Rand) (embed.LogRecord, error) {
 			return parsed, nil
 		},
 		Metadata: embed.LogRecordMetadata{
-			Timestamp: now,
-			Severity:  event.severity,
-			Resource:  g.static.Record(),
+			Timestamp:        now,
+			Severity:         event.severity,
+			Resource:         g.static.Record(),
+			SplunkSourceType: "OktaIM2:log",
 		},
 	}, nil
 }

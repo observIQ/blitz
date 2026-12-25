@@ -163,7 +163,8 @@ func (g *WinevtGenerator) generateAndWrite(ctx context.Context) error {
 	logRecord := embed.LogRecord{
 		Message: data,
 		Metadata: embed.LogRecordMetadata{
-			Severity: "WARN",
+			Severity:         "WARN",
+			SplunkSourceType: "XmlWinEventLog",
 		},
 	}
 

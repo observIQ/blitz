@@ -46,6 +46,10 @@ type LogRecordMetadata struct {
 	// device's own timestamp and hostname header. A syslog output sends it
 	// as written, adding only a PRI when it has none.
 	SyslogFramed bool
+	// SplunkSourceType is the sourcetype that Splunk deployments use for
+	// Message, empty when there is no established one. Of the built-in
+	// outputs, only HEC sends it.
+	SplunkSourceType string
 }
 
 // MetricType represents the type of a metric data point.

@@ -26,6 +26,8 @@ type Config struct {
 	source          string
 	sourceType      string
 	index           string
+	compression     string
+	maxContentLen   int
 	enableTLS       bool
 	tlsConfig       *tls.Config
 	tel             embed.TelemetrySettings
@@ -136,7 +138,8 @@ func WithSource(source string) Option {
 	}
 }
 
-// WithSourceType sets the default sourcetype metadata for HEC events
+// WithSourceType sets the sourcetype of every HEC event. Empty gives each event that
+// of its record.
 func WithSourceType(sourceType string) Option {
 	return func(cfg *Config) error {
 		cfg.sourceType = sourceType
@@ -148,6 +151,23 @@ func WithSourceType(sourceType string) Option {
 func WithIndex(index string) Option {
 	return func(cfg *Config) error {
 		cfg.index = index
+		return nil
+	}
+}
+
+// WithCompression sets how requests are compressed: "none" or "gzip"
+func WithCompression(compression string) Option {
+	return func(cfg *Config) error {
+		cfg.compression = compression
+		return nil
+	}
+}
+
+// WithMaxContentLength sets the maximum size of a request in bytes, after
+// compression. 0 means no limit.
+func WithMaxContentLength(size int) Option {
+	return func(cfg *Config) error {
+		cfg.maxContentLen = size
 		return nil
 	}
 }

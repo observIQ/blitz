@@ -809,6 +809,8 @@ func buildOutput(logger *zap.Logger, out config.Output, tel embed.TelemetrySetti
 			hecout.WithSource(out.HEC.Source),
 			hecout.WithSourceType(out.HEC.SourceType),
 			hecout.WithIndex(out.HEC.Index),
+			hecout.WithCompression(out.HEC.Compression),
+			hecout.WithMaxContentLength(out.HEC.MaxContentLength),
 			hecout.WithEnableTLS(out.HEC.EnableTLS),
 			hecout.WithTelemetry(tel),
 		}

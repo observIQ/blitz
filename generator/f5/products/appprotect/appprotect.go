@@ -29,7 +29,7 @@ import (
 )
 
 func init() {
-	catalog.Register(catalog.Product{Name: "nginx-app-protect", Host: catalog.HostNGINX, Build: build})
+	catalog.Register(catalog.Product{Name: "nginx-app-protect", Host: catalog.HostNGINX, SplunkSourceType: "nginx:app:protect", Build: build})
 }
 
 // pri is local0.info: App Protect's logger sends every event at info.

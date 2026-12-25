@@ -29,6 +29,9 @@ type Ctx struct {
 	FQDN string
 	// Device is the unit's stable identity, shared read-only by all workers.
 	Device *Device
+	// SplunkSourceType is the sourcetype of the line, preset to that of the
+	// product. A product with several kinds of lines sets it in Build.
+	SplunkSourceType string
 
 	state    map[string]state
 	settings map[string]any
@@ -98,8 +101,11 @@ const (
 // (e.g. "asm", "afm"). Host is the machine it logs from. Build returns one
 // syslog-shaped log line for the product, drawing all randomness from r; the
 // generator sets c.Hostname to the product's host before calling it.
+// SplunkSourceType is the sourcetype a sender gives the product's lines in
+// Splunk, empty when there is no established one.
 type Product struct {
-	Name  string
-	Host  Host
-	Build func(r *rand.Rand, c *Ctx) string
+	Name             string
+	Host             Host
+	SplunkSourceType string
+	Build            func(r *rand.Rand, c *Ctx) string
 }

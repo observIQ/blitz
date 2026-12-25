@@ -229,7 +229,7 @@ blitzOutputRequestSizeHistogram.Record(ctx, 1, outputTypeValue, telemetryTypeVal
 | **Meter** | `output` |
 | **Stability** | Stable |
 | **Description** | total number of send errors |
-| **Attributes** |`output_type`, `telemetry_type` |
+| **Attributes** |`output_type`, `telemetry_type`, `error_type` |
 
 **Attributes:**
 
@@ -237,6 +237,7 @@ blitzOutputRequestSizeHistogram.Record(ctx, 1, outputTypeValue, telemetryTypeVal
 |------|------|----------|--------|
 | `output_type` | string | ✓ | - |
 | `telemetry_type` | string | ✓ | - |
+| `error_type` | string | ○ | - |
 
 **Usage:**
 ```go

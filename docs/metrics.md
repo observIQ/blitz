@@ -64,7 +64,7 @@ For detailed generator metric documentation, see [`generator/monitoring.md`](../
 | `blitz.output.entry_rate` | Float64 Counter | `{entry}/s` | Rate of telemetry entries processed per second |
 | `blitz.output.request_size` | Histogram | `By` | Size of output requests in bytes |
 | `blitz.output.request_latency` | Float64 Histogram | `ms` | Latency of output requests |
-| `blitz.output.send_errors` | Counter | `{error}` | Total number of send errors |
+| `blitz.output.send_errors` | Counter | `{error}` | Total number of send errors. The `hec` output adds an [`error_type`](output/hec.md#metrics) |
 | `blitz.output.queue_size` | Observable Gauge | `{entry}` | Current number of entries in the output queue |
 | `blitz.output.fanout_dropped` | Counter | `{entry}` | Entries dropped for one fan-out output because its forwarding queue was full. Also carries `telemetry_type` and `output` (the list position, e.g. `outputs[1]`) |
 | `blitz.output.fanout_write_errors` | Counter | `{entry}` | Entries a fan-out output accepted into its queue but then failed to write (the error is also logged at Warn). Also carries `telemetry_type` and `output` |

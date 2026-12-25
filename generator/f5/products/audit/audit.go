@@ -26,7 +26,9 @@ import (
 	"github.com/observiq/blitz/internal/datagen"
 )
 
-func init() { catalog.Register(catalog.Product{Name: "audit", Build: build}) }
+func init() {
+	catalog.Register(catalog.Product{Name: "audit", SplunkSourceType: "f5:bigip:syslog", Build: build})
+}
 
 var (
 	users = []string{"admin", "root", "operator"}

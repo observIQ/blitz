@@ -369,6 +369,9 @@ func formatAsNginxCombined(data *nginxLogData, static *resource.StaticResources)
 			Timestamp: data.timestamp,
 			Severity:  data.severity,
 			Resource:  static.Record(),
+			// Not nginx:plus:access: its field extraction does not allow for the
+			// request time in this line.
+			SplunkSourceType: "access_combined",
 		},
 	}, nil
 }

@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	stdjson "encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/goccy/go-json"
@@ -58,6 +62,11 @@ type HEC struct {
 	cancel   context.CancelFunc
 	workers  []*worker
 	metrics  *hecMetrics
+
+	stopping chan struct{} // closed by Stop
+	// sending is held for reading by each send on dataChan, and for writing to close
+	// it. A send gives up as soon as Stop closes stopping, so it does not hold up Stop.
+	sending sync.RWMutex
 }
 
 // worker represents a single HEC worker with its own channel UUID and HTTP client
@@ -72,6 +81,8 @@ type worker struct {
 	dataChan   chan hecItem
 	ctx        context.Context
 	done       chan struct{}
+	// bodies is used by the goroutine of run only.
+	bodies *bodyBuilder
 
 	// Metrics
 	metrics *hecMetrics
@@ -125,6 +136,7 @@ func New(logger *zap.Logger, opts ...Option) (*HEC, error) {
 		maxRetries:      config.DefaultHECMaxRetries,
 		source:          config.DefaultHECSource,
 		sourceType:      config.DefaultHECSourceType,
+		compression:     config.DefaultHECCompression,
 		enableTLS:       config.DefaultHECEnableTLS,
 	}
 
@@ -152,6 +164,14 @@ func New(logger *zap.Logger, opts ...Option) (*HEC, error) {
 	if cfg.enableACK && cfg.ackTimeout <= 0 {
 		return nil, fmt.Errorf("ACK timeout must be greater than 0 with ACK enabled, got %s", cfg.ackTimeout)
 	}
+	switch cfg.compression {
+	case "", config.HECCompressionNone, config.HECCompressionGzip:
+	default:
+		return nil, fmt.Errorf("compression must be one of: none, gzip; got %q", cfg.compression)
+	}
+	if cfg.maxContentLen < 0 || cfg.maxContentLen > config.MaxHECMaxContentLength {
+		return nil, fmt.Errorf("max content length must be between 0 and %d, got %d", config.MaxHECMaxContentLength, cfg.maxContentLen)
+	}
 	if cfg.workers <= 0 {
 		cfg.workers = config.DefaultHECWorkers
 	}
@@ -173,6 +193,7 @@ func New(logger *zap.Logger, opts ...Option) (*HEC, error) {
 		cfg:      cfg,
 		hostname: hostname,
 		dataChan: make(chan hecItem, DefaultChannelSize),
+		stopping: make(chan struct{}),
 		ctx:      ctx,
 		cancel:   cancel,
 		metrics:  m,
@@ -187,6 +208,8 @@ func New(logger *zap.Logger, opts ...Option) (*HEC, error) {
 		zap.String("event_format", cfg.eventFormat),
 		zap.Bool("enable_ack", cfg.enableACK),
 		zap.Bool("enable_tls", cfg.enableTLS),
+		zap.String("compression", cfg.compression),
+		zap.Int("max_content_length", cfg.maxContentLen),
 	)
 
 	// Create workers
@@ -209,29 +232,53 @@ func New(logger *zap.Logger, opts ...Option) (*HEC, error) {
 	return h, nil
 }
 
-// WriteLog sends data to the HEC output channel for processing by workers.
+// WriteLog sends data to the HEC output channel for processing by workers. Once Stop has
+// begun, it returns an error.
 func (h *HEC) WriteLog(ctx context.Context, data output.LogRecord) error {
 	item := newHECItem(ctx, data)
+	if err := h.enqueue(ctx, item); err != nil {
+		return item.fail(err)
+	}
+	h.metrics.recordLogsReceived(ctx, 1)
+	return nil
+}
+
+// enqueue waits for room in dataChan, until ctx ends or Stop begins. The caller settles an
+// item that is refused, without the lock, since that runs code of others.
+func (h *HEC) enqueue(ctx context.Context, item hecItem) error {
+	h.sending.RLock()
+	defer h.sending.RUnlock()
+	select {
+	case <-h.stopping:
+		return errStopping
+	default:
+	}
 	select {
 	case h.dataChan <- item:
-		h.metrics.recordLogsReceived(ctx, 1)
 		return nil
 	case <-ctx.Done():
-		return item.fail(fmt.Errorf("context cancelled while waiting to write data: %w", ctx.Err()))
-	case <-h.ctx.Done():
-		return item.fail(fmt.Errorf("HEC output is shutting down"))
+		return fmt.Errorf("context cancelled while waiting to write data: %w", ctx.Err())
+	case <-h.stopping:
+		return errStopping
 	}
 }
+
+// errStopping refuses a record once Stop has begun.
+var errStopping = errors.New("HEC output is shutting down")
 
 // Stop gracefully shuts down all workers
 func (h *HEC) Stop(ctx context.Context) error {
 	h.logger.Info("Stopping HEC output")
 	h.metrics.recordActiveWorkers(ctx, 0)
 
+	close(h.stopping)
+
 	// Close the channel to signal workers to drain remaining items and stop.
 	// Do NOT cancel the context yet — workers need it for in-flight HTTP requests
 	// during the drain phase.
+	h.sending.Lock()
 	close(h.dataChan)
+	h.sending.Unlock()
 
 	// Wait for all workers to finish draining
 	for _, w := range h.workers {
@@ -286,6 +333,7 @@ func newWorker(id int, logger *zap.Logger, cfg Config, hostname string, dataChan
 		dataChan: dataChan,
 		ctx:      ctx,
 		done:     make(chan struct{}),
+		bodies:   newBodyBuilder(cfg.compression, cfg.maxContentLen),
 		metrics:  m,
 	}
 
@@ -324,15 +372,13 @@ func (w *worker) run() {
 		go w.processResends()
 	}
 
-	batch := make([]output.LogRecord, 0, w.cfg.batchSize)
-	var sends count.Sends
+	batch := make([]hecItem, 0, w.cfg.batchSize)
 	timer := time.NewTimer(w.cfg.batchTimeout)
 	defer timer.Stop()
 
 	flush := func() {
-		w.sendBatch(batch, sends)
+		w.sendBatch(batch)
 		batch = batch[:0]
-		sends = nil
 	}
 	for {
 		select {
@@ -347,10 +393,7 @@ func (w *worker) run() {
 				return
 			}
 
-			batch = append(batch, item.rec)
-			if item.sent != nil {
-				sends = append(sends, item.sent)
-			}
+			batch = append(batch, item)
 			if len(batch) >= w.cfg.batchSize {
 				flush()
 				timer.Reset(w.cfg.batchTimeout)
@@ -373,15 +416,8 @@ func (w *worker) processResends() {
 		resp, err := w.postEvents(item.payload)
 		if err != nil {
 			w.logger.Error("Failed to resend batch", zap.Error(err))
+			w.metrics.recordSendError(context.Background(), err.kind)
 			item.sends.Settle(err)
-			continue
-		}
-		if resp.Code != 0 {
-			w.logger.Error("HEC returned error on resend",
-				zap.Int("code", resp.Code),
-				zap.String("text", resp.Text),
-			)
-			item.sends.Settle(fmt.Errorf("HEC error code %d: %s", resp.Code, resp.Text))
 			continue
 		}
 		// Track the new ackId from the resend, preserving the accumulated retry count
@@ -406,53 +442,75 @@ func (w *worker) stopACKPoller() {
 	w.tracker.failAll(errors.New("HEC output stopped before the batch was acknowledged"))
 }
 
-func (w *worker) sendBatch(batch []output.LogRecord, sends count.Sends) {
+// sendBatch sends items in as many requests as the size limit asks for.
+func (w *worker) sendBatch(items []hecItem) {
 	ctx := context.Background()
-	batchLen := int64(len(batch))
-	w.metrics.recordBatchSize(ctx, batchLen)
-
-	payload, err := w.buildPayload(batch)
+	raw, ends, err := w.encodeBatch(items)
 	if err != nil {
 		w.logger.Error("Failed to build HEC payload", zap.Error(err))
-		w.metrics.recordSendError(ctx, "encode")
-		sends.Settle(err)
+		w.metrics.recordBatchSize(ctx, int64(len(items)))
+		w.metrics.recordSendError(ctx, errorTypeEncode)
+		sendsOf(items).Settle(err)
 		return
 	}
+
+	start := 0
+	for len(items) > 0 {
+		payload, n, need := w.bodies.next(raw, start, ends)
+		if n == 0 {
+			err := fmt.Errorf("event needs a request of %d bytes, over the limit of %d", need, w.cfg.maxContentLen)
+			w.logger.Error("Dropping an event that is too large", zap.Error(err))
+			w.metrics.recordSendError(ctx, errorTypeEventTooLarge)
+			n = 1
+			sendsOf(items[:n]).Settle(err)
+		} else {
+			w.sendRequest(payload, n, sendsOf(items[:n]))
+		}
+		start = ends[n-1]
+		items, ends = items[n:], ends[n:]
+	}
+}
+
+// sendsOf returns the settle functions of the items that a count run tracks.
+func sendsOf(items []hecItem) count.Sends {
+	var sends count.Sends
+	for _, item := range items {
+		if item.sent != nil {
+			sends = append(sends, item.sent)
+		}
+	}
+	return sends
+}
+
+// sendRequest posts one request with the given number of events.
+func (w *worker) sendRequest(payload []byte, events int, sends count.Sends) {
+	ctx := context.Background()
+	w.metrics.recordBatchSize(ctx, int64(events))
 
 	// The batch POST covers many records from many emit spans, so it is a
 	// standalone operation span carrying the batch size. The indexing
 	// confirmation is traced separately in the ACK poller.
 	_, span := output.StartSendSpan(w.ctx, w.cfg.tel, "blitz.output.hec.send")
-	span.SetAttributes(attribute.Int("blitz.batch.size", len(batch)))
+	span.SetAttributes(attribute.Int("blitz.batch.size", events))
 	defer span.End()
 
 	startTime := time.Now()
 	resp, err := w.postEvents(payload)
 	latency := output.DurationMillis(time.Since(startTime))
 
+	if resp != nil {
+		w.metrics.recordRequestLatency(ctx, latency)
+		w.metrics.recordRequestSize(ctx, int64(len(payload)))
+	}
 	if err != nil {
 		span.RecordError(err)
-		w.logger.Error("Failed to send HEC events", zap.Error(err), zap.Int("batch_size", len(batch)))
-		w.metrics.recordSendError(ctx, "transport")
+		w.logger.Error("Failed to send HEC events", zap.Error(err), zap.Int("batch_size", events))
+		w.metrics.recordSendError(ctx, err.kind)
 		sends.Settle(err)
 		return
 	}
 
-	w.metrics.recordRequestLatency(ctx, latency)
-	w.metrics.recordRequestSize(ctx, int64(len(payload)))
-
-	if resp.Code != 0 {
-		w.logger.Error("HEC returned error",
-			zap.Int("code", resp.Code),
-			zap.String("text", resp.Text),
-			zap.Int("batch_size", len(batch)),
-		)
-		w.metrics.recordSendError(ctx, "hec_error")
-		sends.Settle(fmt.Errorf("HEC error code %d: %s", resp.Code, resp.Text))
-		return
-	}
-
-	w.metrics.recordLogRate(ctx, float64(batchLen))
+	w.metrics.recordLogRate(ctx, float64(events))
 
 	// With ACKs on, the batch counts once Splunk confirms it was indexed.
 	if w.tracker != nil && resp.AckID != nil {
@@ -462,32 +520,66 @@ func (w *worker) sendBatch(batch []output.LogRecord, sends count.Sends) {
 	}
 
 	w.logger.Debug("HEC batch sent successfully",
-		zap.Int("batch_size", len(batch)),
+		zap.Int("batch_size", events),
 		zap.Int64p("ack_id", resp.AckID),
 	)
 }
 
-func (w *worker) buildPayload(batch []output.LogRecord) ([]byte, error) {
+// encodeBatch returns the events of items one after the other, and where each one
+// ends.
+func (w *worker) encodeBatch(items []hecItem) (raw []byte, ends []int, err error) {
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
+	ends = make([]int, 0, len(items))
 
-	for _, record := range batch {
-		event := w.formatEvent(record)
-		if err := encoder.Encode(event); err != nil {
-			return nil, fmt.Errorf("encode event: %w", err)
+	for _, item := range items {
+		if err := encoder.Encode(w.formatEvent(item.rec)); err != nil {
+			return nil, nil, fmt.Errorf("encode event: %w", err)
 		}
+		ends = append(ends, buf.Len())
 	}
 
-	return buf.Bytes(), nil
+	return buf.Bytes(), ends, nil
+}
+
+// jsonSourceType is Splunk's own sourcetype for JSON.
+const jsonSourceType = "_json"
+
+// sourceType returns the sourcetype of an event, empty to leave it to Splunk. Parsed
+// says that the event is sent as an object instead of its line.
+func (w *worker) sourceType(record output.LogRecord, parsed bool) string {
+	if w.cfg.sourceType != "" {
+		return w.cfg.sourceType
+	}
+	named := record.Metadata.SplunkSourceType
+	if named != "" && !parsed {
+		return named
+	}
+	switch isObject := isJSONObject(record.Message); {
+	case named != "" && isObject:
+		return named
+	case parsed || isObject:
+		// The sourcetype of a line that is not JSON does not fit its parsed form.
+		return jsonSourceType
+	}
+	return ""
+}
+
+// isJSONObject reports whether a line is one JSON object. Under _json, Splunk drops
+// text that is not JSON and still accepts the request.
+func isJSONObject(line string) bool {
+	line = strings.TrimLeft(line, " \t\r\n")
+	return strings.HasPrefix(line, "{") && stdjson.Valid([]byte(line))
 }
 
 func (w *worker) formatEvent(record output.LogRecord) hecEvent {
 	var eventData any
+	isParsed := false
 
 	if w.cfg.eventFormat == config.HECEventFormatParsed && record.ParseFunc != nil {
 		parsed, err := record.ParseFunc(record.Message)
 		if err == nil {
-			eventData = parsed
+			eventData, isParsed = parsed, true
 		} else {
 			// Fall back to raw on parse error
 			eventData = record.Message
@@ -505,42 +597,57 @@ func (w *worker) formatEvent(record output.LogRecord) hecEvent {
 		Time:       timestamp,
 		Host:       w.hostname,
 		Source:     w.cfg.source,
-		SourceType: w.cfg.sourceType,
+		SourceType: w.sourceType(record, isParsed),
 		Index:      w.cfg.index,
 		Event:      eventData,
 	}
 }
 
-func (w *worker) postEvents(payload []byte) (*hecResponse, error) {
+// postEvents sends one request. The response is nil when there was none from HEC,
+// and is there beside the error when HEC refused the request.
+func (w *worker) postEvents(payload []byte) (*hecResponse, *sendError) {
 	url := w.baseURL + eventEndpoint
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
+		return nil, transportError(fmt.Errorf("create request: %w", err))
 	}
 
 	req.Header.Set("Authorization", "Splunk "+w.cfg.token)
 	req.Header.Set("Content-Type", "application/json")
+	if w.cfg.compression == config.HECCompressionGzip {
+		req.Header.Set("Content-Encoding", "gzip")
+	}
 	if w.cfg.enableACK {
 		req.Header.Set("X-Splunk-Request-Channel", w.channelID)
 	}
 
 	resp, err := w.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("send request: %w", err)
+		return nil, transportError(fmt.Errorf("send request: %w", err))
 	}
 	defer resp.Body.Close()
 
+	accepted := resp.StatusCode >= 200 && resp.StatusCode <= 299
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize))
 	var hecResp hecResponse
-	if err := json.NewDecoder(resp.Body).Decode(&hecResp); err != nil {
-		return nil, fmt.Errorf("decode response (status %d): %w", resp.StatusCode, err)
+	decodeErr := json.NewDecoder(bytes.NewReader(body)).Decode(&hecResp)
+	switch {
+	case decodeErr == nil && hecResp.Code != 0:
+		if accepted && (hecResp.Code == hecCodeNearQueueCapacity || hecResp.Code == hecCodeNearACKCapacity) {
+			return &hecResp, nil
+		}
+		return &hecResp, codeError(hecResp)
+	case !accepted:
+		// A body without a HEC error code, as from a proxy.
+		return nil, statusError(resp.StatusCode)
+	case decodeErr == nil:
+		return &hecResp, nil
+	case readErr != nil:
+		return nil, transportError(fmt.Errorf("read response: %w", readErr))
+	default:
+		return nil, &sendError{errorTypeInvalidResponse, fmt.Errorf("decode response (status %d): %w", resp.StatusCode, decodeErr)}
 	}
-	// A body without a HEC error code, as from a proxy, still fails on its status.
-	if hecResp.Code == 0 && (resp.StatusCode < 200 || resp.StatusCode > 299) {
-		return nil, fmt.Errorf("unexpected status %d", resp.StatusCode)
-	}
-
-	return &hecResp, nil
 }
 
 // SupportedTelemetry returns the telemetry types this output can consume.

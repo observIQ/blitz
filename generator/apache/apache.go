@@ -349,9 +349,10 @@ func formatAsApacheCLF(data *apacheLogData, static *resource.StaticResources) (e
 			return parseApacheCLF(message)
 		},
 		Metadata: embed.LogRecordMetadata{
-			Timestamp: data.timestamp,
-			Severity:  data.severity,
-			Resource:  static.Record(),
+			Timestamp:        data.timestamp,
+			Severity:         data.severity,
+			Resource:         static.Record(),
+			SplunkSourceType: "access_common",
 		},
 	}, nil
 }

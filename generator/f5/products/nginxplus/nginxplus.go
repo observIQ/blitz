@@ -29,7 +29,7 @@ import (
 )
 
 func init() {
-	catalog.Register(catalog.Product{Name: "nginx-plus", Host: catalog.HostNGINX, Build: build})
+	catalog.Register(catalog.Product{Name: "nginx-plus", Host: catalog.HostNGINX, SplunkSourceType: "nginx:plus:access", Build: build})
 }
 
 // access holds an access line's variable values.
@@ -73,6 +73,7 @@ var (
 
 func build(r *rand.Rand, c *catalog.Ctx) string {
 	if r.Intn(10) == 0 { // about one line in ten is an error
+		c.SplunkSourceType = "nginx:plus:error"
 		m := errMsgs[r.Intn(len(errMsgs))]
 		uri := uris[r.Intn(len(uris))]
 		up := fmt.Sprintf("%s:%d", datagen.RandomPrivateIPv4(r), []int{8080, 8443, 9000}[r.Intn(3)])

@@ -26,7 +26,9 @@ import (
 	"github.com/observiq/blitz/internal/datagen"
 )
 
-func init() { catalog.Register(catalog.Product{Name: "dns", Build: build}) }
+func init() {
+	catalog.Register(catalog.Product{Name: "dns", SplunkSourceType: "f5:bigip:syslog", Build: build})
+}
 
 // pri is local0.info, where tmm writes DNS logging-profile output.
 var pri = catalog.PRI(catalog.Local0, 6)

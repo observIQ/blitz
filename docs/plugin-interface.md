@@ -342,6 +342,10 @@ appears once.
 - The attribute `blitz.log.syslog_framed`, set to `true`, marks a line that
   already has its syslog header, so a syslog output adds none. It is an
   instruction to the output and not part of the telemetry.
+- The attribute `com.splunk.sourcetype`, set to text, is the sourcetype that the line
+  has in Splunk. The `hec` output sends it, and the other built-in outputs do not write
+  it. The logs of the built-in generators have it when there is
+  [an established one](output/hec.md#sourcetypes).
 
 **Metrics**
 

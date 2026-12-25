@@ -135,6 +135,12 @@ groups:
       requirement_level: required
       brief: "telemetry signal type"
       examples: ["logs", "metrics", "traces", "flows"]
+    - id: error_type
+      type: string
+      stability: stable
+      requirement_level: recommended
+      brief: "what went wrong, set by the hec output: http_<status>, hec_<code>, timeout, transport, invalid_response, encode, event_too_large or resend_queue_full"
+      examples: ["http_503", "hec_4", "timeout"]
 
 - id: output.queue_size
   type: metric

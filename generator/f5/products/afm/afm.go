@@ -30,7 +30,9 @@ import (
 	"github.com/observiq/blitz/internal/datagen"
 )
 
-func init() { catalog.Register(catalog.Product{Name: "afm", Build: build}) }
+func init() {
+	catalog.Register(catalog.Product{Name: "afm", SplunkSourceType: "f5:bigip:syslog", Build: build})
+}
 
 // pri is local0.info.
 var pri = catalog.PRI(catalog.Local0, 6)

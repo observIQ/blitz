@@ -15,6 +15,7 @@ import (
 
 // Attribute name constants
 const (
+	attrErrorType     = "error_type"
 	attrOutput        = "output"
 	attrOutputType    = "output_type"
 	attrTelemetryType = "telemetry_type"

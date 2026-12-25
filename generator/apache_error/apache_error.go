@@ -415,9 +415,10 @@ func formatAsApacheError(data *apacheErrorLogData, static *resource.StaticResour
 		Message:   errorLine,
 		ParseFunc: parseApacheError,
 		Metadata: embed.LogRecordMetadata{
-			Timestamp: data.timestamp,
-			Severity:  data.severity,
-			Resource:  static.Record(),
+			Timestamp:        data.timestamp,
+			Severity:         data.severity,
+			Resource:         static.Record(),
+			SplunkSourceType: "apache_error",
 		},
 	}, nil
 }

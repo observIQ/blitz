@@ -264,13 +264,13 @@ func (p *ackPoller) poll() {
 			zap.Int("max_retries", p.maxRetries),
 		)
 
-		p.metrics.recordACKRetried(ctx, 1)
-
 		// Resend the payload with the accumulated retry count
 		select {
 		case p.resendCh <- resendItem{payload: batch.payload, retryCount: newRetryCount, sends: batch.sends}:
+			p.metrics.recordACKRetried(ctx, 1)
 		default:
 			p.logger.Warn("Resend channel full, dropping batch")
+			p.metrics.recordSendError(ctx, errorTypeResendQueueFull)
 			batch.sends.Settle(errors.New("HEC resend channel full"))
 		}
 	}

@@ -371,7 +371,7 @@ func (g *Generator) runWorker(workerIdx int) {
 				permit.Release()
 				continue
 			}
-			if err := g.emit(count.WithPermit(context.Background(), permit), line, static); err != nil {
+			if err := g.emit(count.WithPermit(context.Background(), permit), line, c.SplunkSourceType, static); err != nil {
 				permit.Release()
 				continue
 			}
@@ -389,7 +389,7 @@ const (
 
 // emit counts one line, then pushes it to the consumer, its severity read
 // from the line's PRI.
-func (g *Generator) emit(ctx context.Context, line string, static *resource.StaticResources) error {
+func (g *Generator) emit(ctx context.Context, line, sourceType string, static *resource.StaticResources) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	rec := embed.LogRecord{
@@ -398,7 +398,8 @@ func (g *Generator) emit(ctx context.Context, line string, static *resource.Stat
 			Severity: catalog.SeverityFromPRI(line),
 			Resource: static.Record(),
 			// Every product's line carries the device's own <PRI> and header.
-			SyslogFramed: true,
+			SyslogFramed:     true,
+			SplunkSourceType: sourceType,
 		},
 	}
 	g.metrics.BlitzGeneratorEntriesCounter.Add(context.Background(), 1, componentName)
@@ -422,6 +423,7 @@ func (g *Generator) build(r *rand.Rand, c *catalog.Ctx) (string, *resource.Stati
 	}
 	h := g.hosts[p.Host]
 	c.Hostname, c.FQDN = h.name, h.fqdn
+	c.SplunkSourceType = p.SplunkSourceType
 	c.Booted = h.static.Hook().Booted(c.Now, g.launched)
 	c.Rebooted = h.static.Hook().Booted(c.Now, time.Time{})
 	return p.Build(r, c), h.static, true

@@ -26,7 +26,9 @@ import (
 	"github.com/observiq/blitz/internal/datagen"
 )
 
-func init() { catalog.Register(catalog.Product{Name: "asm", Build: build}) }
+func init() {
+	catalog.Register(catalog.Product{Name: "asm", SplunkSourceType: "f5:bigip:asm:syslog", Build: build})
+}
 
 // pri is local0.info, the remote logging profile's default facility.
 var pri = catalog.PRI(catalog.Local0, 6)

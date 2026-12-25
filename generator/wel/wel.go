@@ -365,6 +365,8 @@ func (g *Generator) generateAndWrite(ctx context.Context, rng *rand.Rand) error 
 		Metadata: embed.LogRecordMetadata{
 			Severity: record.LevelName,
 			Resource: attrs,
+			// Splunk has one sourcetype for the XML events of every channel.
+			SplunkSourceType: "XmlWinEventLog",
 		},
 	}
 

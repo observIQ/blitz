@@ -22,7 +22,9 @@ import (
 	"github.com/observiq/blitz/internal/datagen"
 )
 
-func init() { catalog.Register(catalog.Product{Name: "irules", Build: build}) }
+func init() {
+	catalog.Register(catalog.Product{Name: "irules", SplunkSourceType: "f5:bigip:syslog", Build: build})
+}
 
 var rules = []string{"log_http_requests", "maintenance_page", "block_bad_bots", "header_insert", "rate_limit"}
 
