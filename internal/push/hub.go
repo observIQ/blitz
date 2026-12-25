@@ -22,27 +22,33 @@ var ErrHubStopped = errors.New("the push hub is stopped")
 type HubOptions struct {
 	// Hooks tell of the connections that come and go.
 	Hooks Hooks
+	// Selector decides who gets a record. Nil is Broadcast.
+	Selector Selector
 }
 
-// Hub publishes telemetry to every active connection. Generators see it as a consumer
-// of all four signals. It is safe for concurrent use.
+// Hub publishes telemetry to the active connections that its Selector picks. Generators
+// see it as a consumer of all four signals. It is safe for concurrent use.
 //
 // The hub has no goroutines. It hands a record over on the goroutine of the generator,
 // and each connection is written on the goroutine that serves it.
 //
-// Without a connection a record goes nowhere, as with a real server that nobody
-// listens to. Only a record that counts towards a finite run waits for the first one.
+// Without a connection to go to, a record goes nowhere, as with a real server that
+// nobody listens to. Only a record that counts towards a finite run waits for one.
 // Such a record counts once every connection it was meant for has written it, and
 // not at all when one of them did not.
 type Hub struct {
 	registry *Registry
+	selector Selector
 	stopping chan struct{}
 	stopOnce sync.Once
 }
 
 // NewHub returns a hub without connections.
 func NewHub(opts HubOptions) *Hub {
-	return &Hub{registry: NewRegistry(opts.Hooks), stopping: make(chan struct{})}
+	if opts.Selector == nil {
+		opts.Selector = Broadcast{}
+	}
+	return &Hub{registry: NewRegistry(opts.Hooks), selector: opts.Selector, stopping: make(chan struct{})}
 }
 
 // Connect registers a connection, which gets records once it is served. Use Close if
@@ -93,9 +99,9 @@ func publish[T any](ctx context.Context, h *Hub, batch []T, message func(*T) *Me
 	return first
 }
 
-// fanOut hands a message to every active connection, and waits until each has taken it.
+// fanOut hands a message to every selected connection, and waits until each has taken it.
 func (h *Hub) fanOut(ctx context.Context, m *Message) error {
-	conns, err := h.audience(ctx)
+	conns, err := h.audience(ctx, m)
 	if err != nil {
 		return err
 	}
@@ -131,8 +137,9 @@ func (h *Hub) fanOut(ctx context.Context, m *Message) error {
 	return failed
 }
 
-// audience returns the active connections. If there are none, a counted record waits.
-func (h *Hub) audience(ctx context.Context) ([]*Conn, error) {
+// audience returns the connections that m is for. If there are none, a counted record
+// waits until connections have come or gone, and looks again.
+func (h *Hub) audience(ctx context.Context, m *Message) ([]*Conn, error) {
 	for {
 		if h.stopped() {
 			return nil, ErrHubStopped
@@ -141,8 +148,12 @@ func (h *Hub) audience(ctx context.Context) ([]*Conn, error) {
 			return nil, fmt.Errorf("publish to push connections: %w", err)
 		}
 		now := h.registry.snapshot()
-		if len(now.active) > 0 || !count.Counted(ctx) {
-			return now.active, nil
+		var chosen []*Conn
+		if len(now.active) > 0 {
+			chosen = h.selector.Select(m, now.active)
+		}
+		if len(chosen) > 0 || !count.Counted(ctx) {
+			return chosen, nil
 		}
 		select {
 		case <-now.changed:
