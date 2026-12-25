@@ -164,6 +164,7 @@ output:
 - **One generator**: a replay must be the only generator in the run. A `generators:` list that holds a replay and any other entry fails config validation. To replay several captures, put them in one directory.
 - **Ending the run**: the run ends once the last line is delivered.
   - Replay waits for each line's result before it sends the next. A line whose send fails goes to a retry queue and replay moves on; after the last line it retries the queued lines, each up to 3 times, logging each retry. A line that still fails is logged as an error and dropped, and the run's count is lowered by one so it can end. Retried lines arrive after the lines that followed them.
+  - With [`sse`](../output/sse.md#finite-runs) as the only output, the replay starts once the first client has connected.
   - On a batching output (otlp-grpc, hec), each line waits up to the batch timeout (`batchTimeout`) for its batch to send, so lower the timeout for a faster replay.
   - With HEC ACKs on (the default), each line also waits until Splunk acknowledges its batch, checked every `output.hec.ackPollInterval` (10s by default) and resent after `output.hec.ackTimeout` (5m by default). Lower the interval, or set `output.hec.enableAck: false`, for a faster replay.
   - Each line also waits about one `rate` (1s by default) before the next. The wait is jittered by up to 50% either way.

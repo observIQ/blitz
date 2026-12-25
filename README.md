@@ -63,6 +63,7 @@ Blitz consists of generators that create telemetry data and outputs that send da
 - **[flow](https://github.com/observiq/blitz/blob/main/docs/output/flow.md)** - Exports flow records over UDP in NetFlow, sFlow, or IPFIX wire formats
 - **[prometheus-remote-write](https://github.com/observiq/blitz/blob/main/docs/output/prometheus-remote-write.md)** - Pushes metrics to a Prometheus remote-write endpoint (1.0 or 2.0)
 - **[prometheus-scrape](https://github.com/observiq/blitz/blob/main/docs/output/prometheus-scrape.md)** - Serves metrics on an HTTP `/metrics` endpoint for a Prometheus scraper
+- **[sse](https://github.com/observiq/blitz/blob/main/docs/output/sse.md)** - Serves logs as Server-Sent Events to every HTTP client that connects
 
 ### Plugins
 

@@ -44,6 +44,7 @@ Outputs send generated telemetry to destinations:
 - `flow/` - Flow records over UDP (NetFlow, sFlow, IPFIX)
 - `promrw/` - Prometheus remote-write push
 - `promscrape/` - Prometheus scrape endpoint
+- `sse/` - Server-Sent Events for HTTP clients that connect to Blitz
 - `nop/` - No-op output
 
 ## Important: Keeping Docker Telemetry Generator in Sync

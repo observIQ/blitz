@@ -62,6 +62,7 @@ A number is worth only as much as what it counts. The report says so in the line
 | `file` | `written` | Lines that were written to the file. The system keeps them in memory first, so they need not be on the disk yet. | A write that waits for 30 seconds |
 | `stdout` | `written` | Lines that were written. A pipe that is full holds Blitz back, and the number is the rate of its reader. | A write that waits for 30 seconds |
 | `prometheus-scrape` | `written` | Series in one response that the scraper read to its end within its timeout. Whether it stored them is not visible. | A response that was not read in time |
+| `sse` | `written` | Events that were written to every client. A client that does not keep up holds Blitz back, and the number is the rate of the slowest. | A write that waits for 5 seconds |
 | `udp` | `sent` | Datagrams that Blitz sent. The network and the receiver can lose any of them. | None is visible |
 | `syslog` over UDP, also with DTLS | `sent` | As for `udp` | None is visible |
 | `flow` | `sent` | Packets with flow records that Blitz sent. The collector can lose any of them. | None is visible |
@@ -78,7 +79,7 @@ How the load rises depends on the output:
 | Outputs | Load |
 |---------|------|
 | `hec`, `otlp-grpc`, `tcp`, `udp`, `syslog` | The workers of the output, while the generator is as fast as they let it. It starts with one and adds one at a time, or 10% from 20 on. |
-| `prometheus-remote-write`, `file`, `stdout`, `flow`, `nop`, plugins | The rate of the generator, since these send one thing at a time. It rises up to ten times at first, and by 5% when the output is nearly busy. |
+| `prometheus-remote-write`, `file`, `stdout`, `sse`, `flow`, `nop`, plugins | The rate of the generator, since these send one thing at a time. It rises up to ten times at first, and by 5% when the output is nearly busy. |
 | `prometheus-scrape` | The size of the response, by 5% at a time near the timeout |
 
 For each load it waits until the target has answered what was sent before, and then measures until at least 20 requests or writes are completed and both halves of the measurement agree within 10%. If that takes more than three times `--step`, the measurement counts anyway, and the report marks it with a `*`.
@@ -128,6 +129,10 @@ There is one sender, so that the samples of a series stay in order. If its reque
 Here the target asks, so point Prometheus or the collector at Blitz before you start, and at nothing else that scrapes Blitz at the same time. Each scrape is one step. If the generator makes fewer series than the step needs, they repeat with another value of the label `blitz_copy`.
 
 Blitz takes the timeout from the header `X-Prometheus-Scrape-Timeout-Seconds`, which Prometheus sends. Without the header it assumes 10 seconds, the default of Prometheus, and the report says so. If nobody scrapes for two minutes, the measurement ends with an error. Limits of the scraper such as `sample_limit` are not visible to Blitz.
+
+### SSE
+
+Here the clients connect to Blitz, and one has to do so within 5 seconds after the start, or the measurement ends with an error. Start it first and let it try again, such as `curl -N --retry 100 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/events > /dev/null`. A client that leaves ends the measurement too, and so does one that takes nothing for 5 seconds, which Blitz disconnects. As for TCP, the buffers of a connection take data at first, so a short `--step` can show too much.
 
 ### Output Plugins
 

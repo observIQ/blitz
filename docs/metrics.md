@@ -84,7 +84,7 @@ that go in. The `output_type` is `translator`, and `output` has its name and the
 such as `pumps-to-logs acme.medical.v1.InfusionPump`. What comes out of it is in the
 [routing metrics](#routing-metrics), with the plugin as the `producer`.
 
-All output metrics include a required `output_type` attribute with values such as `tcp`, `udp`, `file`, `otlp-grpc`, `hec`, or `stdout`.
+All output metrics include a required `output_type` attribute with values such as `tcp`, `udp`, `file`, `otlp-grpc`, `hec`, `sse`, or `stdout`.
 
 For detailed output metric documentation, see [`output/monitoring.md`](../output/monitoring.md).
 

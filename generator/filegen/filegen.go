@@ -113,6 +113,9 @@ type FileLogGenerator struct {
 	// reads it.
 	replay      bool
 	replayLines []string
+	// connected tells whether the output has a client, and closes the channel when
+	// that can have changed. Nil means that there is nothing to wait for.
+	connected func() (bool, <-chan struct{})
 
 	// seed drives the random mode's line picks; negative is resolved to a
 	// random seed at Start, and worker N uses seed+N.
@@ -198,6 +201,15 @@ func (g *FileLogGenerator) SetReplay() error {
 	g.load.FixWorkers("a replay sends its lines in order")
 	g.replay = true
 	return nil
+}
+
+// WaitForClient makes each pass of a replay wait until a client is connected to the output.
+// Without one, the lines would fail and be dropped, and the replay would be over before
+// anybody has seen it. A client that leaves in the middle of a pass does not stop it. The
+// function returns whether a client is connected, and a channel that closes with the next
+// change. Call WaitForClient before Start.
+func (g *FileLogGenerator) WaitForClient(connected func() (bool, <-chan struct{})) {
+	g.connected = connected
 }
 
 // ReplayCount returns the number of lines a replay emits, so a caller can
@@ -615,6 +627,45 @@ func (g *FileLogGenerator) worker(id int, files []string) {
 	}
 }
 
+// clientWait makes the start of each pass of a replay wait for a client.
+type clientWait struct {
+	connected func() (bool, <-chan struct{}) // nil does not wait
+	tracker   *count.Tracker
+	logger    *zap.Logger
+
+	begun bool            // the pass of cycle had its client
+	cycle <-chan struct{} // of the tracker, nil without one
+	told  bool            // the log says that the replay waits
+}
+
+// next returns nil if the replay can go on, or else a channel that closes when it is time
+// to ask again.
+func (w *clientWait) next() <-chan struct{} {
+	if w.connected == nil {
+		return nil
+	}
+	var cycle <-chan struct{}
+	if w.tracker != nil {
+		cycle = w.tracker.ResumeC()
+	}
+	if w.begun && cycle == w.cycle {
+		return nil
+	}
+	here, changed := w.connected()
+	if !here {
+		if !w.told {
+			w.logger.Info("The replay waits until a client connects to the output")
+			w.told = true
+		}
+		return changed
+	}
+	if w.told {
+		w.logger.Info("A client is connected, so the replay starts")
+	}
+	w.begun, w.cycle, w.told = true, cycle, false
+	return nil
+}
+
 // replayWorker emits lines once, in order. At the end of the input, or when
 // the count tracker runs out, it waits for a tracker reset and replays from
 // the first line; without a tracker it stops.
@@ -633,6 +684,7 @@ func (g *FileLogGenerator) replayWorker(lines []string) {
 	// reports the current one with every grant, so a changed channel means a
 	// reset (SIGUSR1) landed and the refilled count starts a fresh pass.
 	var cycle <-chan struct{}
+	client := clientWait{connected: g.connected, tracker: g.tracker, logger: g.logger}
 
 	for {
 		select {
@@ -644,6 +696,12 @@ func (g *FileLogGenerator) replayWorker(lines []string) {
 			}
 		case <-timer.C:
 			if backoffConfig.Hold(timer) {
+				continue
+			}
+			if changed := client.next(); changed != nil {
+				if !pacing.AwaitWake(g.stopCh, changed, backoffConfig, timer) {
+					return
+				}
 				continue
 			}
 			if idx >= len(lines) && len(retries) == 0 {

@@ -26,7 +26,7 @@ them.
   Examples are `json`, `paloalto`, `f5`, `flow`, `hostmetrics`, `hardware`, and `winevt`.
 - **Output**: the push side. It sends generated telemetry to a destination and implements the
   consumer interfaces. Examples are `stdout`, `tcp`, `udp`, `syslog`, `otlp-grpc`, `file`, `hec`,
-  `prometheus-remote-write`, and `prometheus-scrape`.
+  `prometheus-remote-write`, `prometheus-scrape`, and `sse`.
 - **Simulator**: a kind of Effector. It is a thin API facade over a shared `Environment`, projecting
   modeled machine state into a vendor's API (REST, SOAP, XML). A simulator owns no inventory of its
   own.
@@ -66,9 +66,9 @@ them.
 
 Two terms carry two senses, so the layer matters:
 
-- **Output vs Effector.** A normal Output pushes telemetry and is plumbing on the Producer side. A
-  pull output such as `prometheus-scrape` hosts an HTTP server, so it causes an effect outside the
-  process and is Effector-shaped even though it lives under `output/`. It is built as an output today
-  and moves to the Effector server model later.
+- **Output vs Effector.** A normal Output pushes telemetry and is plumbing on the Producer side. An
+  output that clients connect to, such as `prometheus-scrape` or `sse`, hosts an HTTP server, so it
+  causes an effect outside the process and is Effector-shaped even though it lives under `output/`.
+  It is built as an output today and moves to the Effector server model later.
 - **Module.** `embed.Module` is the lifecycle interface with its Producer/Effector split. A shared
   module is an importable Go package for a raw-built protocol. Same word, different layer.

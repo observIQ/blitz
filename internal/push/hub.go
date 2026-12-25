@@ -121,6 +121,13 @@ func (h *Hub) Connect(id string, opts ...ConnOption) (*Conn, error) {
 	return c, err
 }
 
+// Connected reports whether a connection gets records now. The channel closes when that can
+// have changed.
+func (h *Hub) Connected() (bool, <-chan struct{}) {
+	now := h.registry.snapshot()
+	return len(now.active) > 0, now.changed
+}
+
 // ConsumeLogs implements embed.LogConsumer.
 func (h *Hub) ConsumeLogs(ctx context.Context, records []embed.LogRecord) error {
 	return publish(ctx, h, records, func(r *embed.LogRecord) *Message { return &Message{Log: r} })

@@ -78,6 +78,7 @@ Each output counts an entry as delivered at this point:
 | `otlp-grpc`               | the export call for the batch succeeds with nothing rejected                     |
 | `prometheus-remote-write` | the endpoint accepts the batch                                                   |
 | `prometheus-scrape`       | the sample is stored for scraping                                                |
+| `sse`                     | the event is written to every client that is connected. Without one it waits, within the [limits](output/sse.md#finite-runs) of a replay and of several outputs |
 | `flow`                    | the packet is sent                                                               |
 | `nop`                     | the write returns                                                                |
 | an output plugin          | the plugin answers and does not reject the entry                                 |
@@ -130,7 +131,7 @@ BLITZ_ONFINISH=idle
 
 ### File generator replay
 
-A filegen generator in replay mode (`generator.filegen.mode: replay`) is finite without a count: its count is the number of lines in its input, so the run ends at the end of the input. A lower `count` ends it early. A run-level `generator.count` takes precedence over the generator's own `count`, as for any generator, so a lower generator `count` has no effect when a run-level count is set. A replay must be the only generator. See [Replay Mode](generator/filegen.md#replay-mode).
+A filegen generator in replay mode (`generator.filegen.mode: replay`) is finite without a count: its count is the number of lines in its input, so the run ends at the end of the input. A lower `count` ends it early. A run-level `generator.count` takes precedence over the generator's own `count`, as for any generator, so a lower generator `count` has no effect when a run-level count is set. A replay must be the only generator. With `sse` as the only output, it [waits for the first client](output/sse.md#finite-runs). See [Replay Mode](generator/filegen.md#replay-mode).
 
 ## Restarting Generation
 

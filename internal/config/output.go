@@ -30,6 +30,8 @@ const (
 	OutputTypePrometheusRemoteWrite OutputType = "prometheus-remote-write"
 	// OutputTypePrometheusScrape represents Prometheus scrape (pull) output
 	OutputTypePrometheusScrape OutputType = "prometheus-scrape"
+	// OutputTypeSSE represents Server-Sent Events output
+	OutputTypeSSE OutputType = "sse"
 )
 
 // Output contains configuration for output destinations
@@ -56,6 +58,8 @@ type Output struct {
 	PrometheusRemoteWrite PrometheusRemoteWriteOutputConfig `yaml:"prometheus-remote-write,omitempty" mapstructure:"prometheus-remote-write,omitempty"`
 	// PrometheusScrape contains Prometheus scrape output configuration
 	PrometheusScrape PrometheusScrapeOutputConfig `yaml:"prometheus-scrape,omitempty" mapstructure:"prometheus-scrape,omitempty"`
+	// SSE contains Server-Sent Events output configuration
+	SSE SSEOutputConfig `yaml:"sse,omitempty" mapstructure:"sse,omitempty"`
 }
 
 // Validate validates the output configuration
@@ -108,8 +112,12 @@ func (o *Output) Validate() error {
 		if err := o.PrometheusScrape.Validate(); err != nil {
 			return fmt.Errorf("prometheus-scrape output validation failed: %w", err)
 		}
+	case OutputTypeSSE:
+		if err := o.SSE.Validate(); err != nil {
+			return fmt.Errorf("sse output validation failed: %w", err)
+		}
 	default:
-		return fmt.Errorf("invalid output type: %s, must be one of: nop, stdout, tcp, udp, syslog, otlp-grpc, file, hec, flow, prometheus-remote-write, prometheus-scrape", o.Type)
+		return fmt.Errorf("invalid output type: %s, must be one of: nop, stdout, tcp, udp, syslog, otlp-grpc, file, hec, flow, prometheus-remote-write, prometheus-scrape, sse", o.Type)
 	}
 
 	return nil

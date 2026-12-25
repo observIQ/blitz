@@ -46,6 +46,7 @@ import (
 	otlpgrpc "github.com/observiq/blitz/output/otlp_grpc"
 	promrw "github.com/observiq/blitz/output/promrw"
 	"github.com/observiq/blitz/output/promscrape"
+	sseout "github.com/observiq/blitz/output/sse"
 	stdoutout "github.com/observiq/blitz/output/stdout"
 	syslogout "github.com/observiq/blitz/output/syslog"
 	"github.com/observiq/blitz/output/tcp"
@@ -452,6 +453,9 @@ func runBlitz(measured *capacityMode) (failure error) {
 				logger.Info("Replay lowers the run's count to its line count",
 					zap.Int("from", cfg.Generator.Count), zap.Int("count", lines))
 			}
+			if lines > 0 {
+				waitForClient(gen, outputs.builtIn)
+			}
 		}
 
 		// Set up finite generation count tracker
@@ -657,6 +661,20 @@ func createGenerator(logger *zap.Logger, genCfg config.Generator, ordinal int, c
 	// Pass the embedded library so an embed_library build resolves package
 	// sources; without the tag FS() is empty and resolution uses disk.
 	return dispatch.ForEmbedAt(logger, genCfg, ordinal, consumers, embeddedlibrary.FS(), env, conds, tel)
+}
+
+// waitForClient lets a replay wait for the first client if clients connect to out. Next to
+// others, such an output is behind a fan-out, and there is no wait.
+func waitForClient(replay embed.ProducerModule, out output.Output) {
+	server, serves := out.(interface {
+		Connected() (bool, <-chan struct{})
+	})
+	waiter, waits := replay.(interface {
+		WaitForClient(func() (bool, <-chan struct{}))
+	})
+	if serves && waits {
+		waiter.WaitForClient(server.Connected)
+	}
 }
 
 // nilOnError returns a just-constructed generator, or nil on error, so that a nil
@@ -915,6 +933,12 @@ func buildOutput(logger *zap.Logger, out config.Output, tel embed.TelemetrySetti
 		inst, err = promscrape.New(ps.ListenAddress, ps.MetricsPath, ps.EmitTimestamps, ps.MetricExpiration, tel, logger)
 		if err != nil {
 			logger.Error("Failed to create prometheus-scrape output", zap.Error(err))
+			return nil, err
+		}
+	case config.OutputTypeSSE:
+		inst, err = sseout.New(context.Background(), out.SSE.ListenAddress, out.SSE.Path, tel)
+		if err != nil {
+			logger.Error("Failed to create sse output", zap.Error(err))
 			return nil, err
 		}
 	default:

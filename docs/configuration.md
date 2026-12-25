@@ -225,7 +225,7 @@ For detailed configuration options for each generator, see the individual genera
 
 | YAML Path | Flag Name | Environment Variable | Default | Description |
 |-----------|-----------|---------------------|---------|-------------|
-| `output.type` | `--output-type` | `BLITZ_OUTPUT_TYPE` | `nop` | Output type. Valid values: `nop`, `stdout`, `tcp`, `udp`, `syslog`, `otlp-grpc`, `file`, `hec`, `flow`, `prometheus-remote-write`, `prometheus-scrape` |
+| `output.type` | `--output-type` | `BLITZ_OUTPUT_TYPE` | `nop` | Output type. Valid values: `nop`, `stdout`, `tcp`, `udp`, `syslog`, `otlp-grpc`, `file`, `hec`, `flow`, `prometheus-remote-write`, `prometheus-scrape`, `sse` |
 
 For detailed configuration options for each output, see the individual output documentation:
 
@@ -240,6 +240,7 @@ For detailed configuration options for each output, see the individual output do
 - [Flow Output](https://github.com/observiq/blitz/blob/main/docs/output/flow.md)
 - [Prometheus Remote-Write Output](https://github.com/observiq/blitz/blob/main/docs/output/prometheus-remote-write.md)
 - [Prometheus Scrape Output](https://github.com/observiq/blitz/blob/main/docs/output/prometheus-scrape.md)
+- [SSE Output](https://github.com/observiq/blitz/blob/main/docs/output/sse.md)
 
 #### Multiple Outputs (Fan-Out)
 
@@ -678,7 +679,7 @@ Duration values (like `generator.json.rate`, `generator.winevt.rate`, or `genera
 - `logging.file.path` - Required when `logging.type` is `file`
 - `generator.type` - Must be one of: `nop`, `json`, `winevt`, `wel`, `palo-alto`, `apache-common`, `apache-combined`, `apache-error`, `nginx`, `postgres`, `kubernetes`, `filegen`, `okta`, `hostmetrics`, `hardware`, `traces`, `fix`, `flow`, `f5`
 - `generators[].machine` - Entries sharing a label must be able to run on one host (see [environment.md](environment.md#placing-generators-on-one-machine))
-- `output.type` - Must be one of: `nop`, `stdout`, `tcp`, `udp`, `syslog`, `otlp-grpc`, `file`, `hec`, `flow`, `prometheus-remote-write`, `prometheus-scrape`
+- `output.type` - Must be one of: `nop`, `stdout`, `tcp`, `udp`, `syslog`, `otlp-grpc`, `file`, `hec`, `flow`, `prometheus-remote-write`, `prometheus-scrape`, `sse`
 
 ## Error Handling
 

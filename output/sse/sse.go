@@ -18,6 +18,8 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/observiq/blitz/embed"
+	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/capacity"
 	"github.com/observiq/blitz/internal/netlimit"
 	"github.com/observiq/blitz/internal/otlptext"
 	"github.com/observiq/blitz/internal/push"
@@ -54,6 +56,8 @@ type adapter struct {
 	metrics  *output.Metrics
 
 	clients atomic.Uint64 // so many have come, for their IDs
+	present atomic.Int64  // so many are here
+	probe   capacity.Probe
 	hub     *push.Hub
 	server  *http.Server
 	served  chan struct{} // closes when the server no longer accepts
@@ -74,9 +78,9 @@ func newAdapter(ctx context.Context, address, path string, tel embed.TelemetrySe
 	if err != nil {
 		return nil, err
 	}
-	return &adapter{
-		listener: netlimit.Listener(l, maxClients), path: path, logger: logger, metrics: metrics, served: make(chan struct{}),
-	}, nil
+	a := &adapter{path: path, logger: logger, metrics: metrics, served: make(chan struct{})}
+	a.listener = netlimit.Listener(measuredListener{l, &a.probe}, maxClients)
+	return a, nil
 }
 
 // Name implements push.Adapter.
@@ -131,6 +135,8 @@ func (a *adapter) handle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the server is stopping", http.StatusServiceUnavailable)
 		return
 	}
+	a.present.Add(1)
+	defer a.present.Add(-1)
 	control := http.NewResponseController(w)
 	freed := make(chan struct{})
 	go func() {
@@ -217,11 +223,103 @@ func (o *Output) Addr() string { return o.adapter.listener.Addr().String() }
 // or until ctx ends.
 func (o *Output) WriteLog(ctx context.Context, data output.LogRecord) error {
 	o.adapter.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, "logs")
+	if o.adapter.probe.Meter() != nil {
+		return o.measure(ctx, data)
+	}
 	return o.hub.ConsumeLogs(ctx, []embed.LogRecord{data})
 }
+
+// Connected reports whether a client is connected, and closes the channel when that can have
+// changed.
+func (o *Output) Connected() (bool, <-chan struct{}) { return o.hub.Connected() }
 
 // SupportedTelemetry implements output.Writer.
 func (o *Output) SupportedTelemetry() []telemetry.Type { return []telemetry.Type{telemetry.Logs} }
 
 // Stop lets the clients have what they were handed, and ends their streams.
 func (o *Output) Stop(ctx context.Context) error { return o.adapter.Stop(ctx) }
+
+var _ capacity.Output = (*Output)(nil)
+
+var (
+	errNoClient = errors.New("no client is connected")
+	errNotAll   = errors.New("a client has left, or did not get a log")
+)
+
+// measure writes a log and waits until every client has it. Otherwise the last one would
+// count before its write is over, and one that nobody gets would count too.
+func (o *Output) measure(ctx context.Context, data output.LogRecord) error {
+	size := int64(len(data.Message))
+	return o.adapter.probe.Write(capacity.Volume{Events: 1, Bytes: size, WireBytes: size}, count.Hold(ctx), func() error {
+		ctx, cancel := o.outlast(ctx)
+		defer cancel()
+		permit, _, _ := count.NewTracker(1).Acquire()
+		err := o.hub.ConsumeLogs(count.WithPermit(ctx, permit), []embed.LogRecord{data})
+		if err != nil {
+			permit.Release()
+			if o.adapter.present.Load() == 0 && !errors.Is(err, push.ErrStuck) {
+				return errNoClient // It has no deadline in it, which would be an overload.
+			}
+			return err
+		}
+		permit.Commit()
+		select {
+		case <-permit.Settled():
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if !permit.Delivered() {
+			return errNotAll
+		}
+		return nil
+	})
+}
+
+// outlast returns a context with the deadline of ctx that goes on for a while when ctx is
+// canceled. The log is counted as sent, so the end of the measurement must not take it back
+// from a client, at whatever point it is.
+func (o *Output) outlast(ctx context.Context) (context.Context, context.CancelFunc) {
+	longer, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	expire := func() {}
+	if deadline, ok := ctx.Deadline(); ok {
+		longer, expire = context.WithDeadline(longer, deadline)
+	}
+	stop := context.AfterFunc(ctx, func() {
+		if o.adapter.present.Load() > 0 {
+			select {
+			case <-time.After(headerTime):
+			case <-longer.Done():
+			}
+		}
+		cancel()
+	})
+	return longer, func() { stop(); expire(); cancel() }
+}
+
+// Measure implements capacity.Output.
+func (o *Output) Measure(m *capacity.Meter) { o.adapter.probe.Measure(m) }
+
+// CapacityTraits implements capacity.Output.
+func (o *Output) CapacityTraits() capacity.Traits {
+	return capacity.Traits{
+		Title: "SSE client", Load: capacity.ByRate, Proof: capacity.ProofWritten, Records: "events",
+		Meaning: "events that were written to every client that is connected. A client that does not keep up holds Blitz back, and then this is the rate of the slowest",
+	}
+}
+
+// measuredBuffer is the send buffer of a connection in a measurement, as for tcp. The system
+// would give it megabytes, which look as if the client had them.
+const measuredBuffer = 128 << 10
+
+type measuredListener struct {
+	net.Listener
+	probe *capacity.Probe
+}
+
+func (l measuredListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if tcp, ok := conn.(*net.TCPConn); ok && l.probe.Meter() != nil {
+		_ = tcp.SetWriteBuffer(measuredBuffer) // Without it a result only takes longer.
+	}
+	return conn, err
+}
