@@ -63,6 +63,7 @@ The File generator automatically processes timestamp directives in log files, re
 |-----------|--------|---------|
 | `%c` | Complete date and time | `Thu Jan 13 15:30:45 2026` |
 | `%Y-%m-%dT%H:%M:%SZ` | ISO 8601 UTC | `2026-01-13T15:30:45Z` |
+| `%Y-%m-%dT%H:%M:%S.000Z` | ISO 8601 UTC with a fixed fraction | `2026-01-13T15:30:45.000Z` |
 | `%Y-%m-%dT%H:%M:%S` | ISO 8601 local | `2026-01-13T15:30:45` |
 | `%Y-%m-%d` | ISO date only | `2026-01-13` |
 | `%H:%M:%S` | Time only | `15:30:45` |

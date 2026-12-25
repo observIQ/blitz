@@ -62,7 +62,9 @@ func (e *EventRecord) ToXML() string {
 	fmt.Fprintf(&b, "    <Task>%d</Task>\n", e.Task)
 	fmt.Fprintf(&b, "    <Opcode>%d</Opcode>\n", e.Opcode)
 	fmt.Fprintf(&b, "    <Keywords>%s</Keywords>\n", catalog.KeywordsToHex(e.Keywords))
-	fmt.Fprintf(&b, "    <TimeCreated SystemTime=%q/>\n", e.TimeCreated.Format("2006-01-02T15:04:05.000000000Z"))
+	// Windows counts the time of an event in steps of 100 ns.
+	created := e.TimeCreated.UTC().Truncate(100 * time.Nanosecond)
+	fmt.Fprintf(&b, "    <TimeCreated SystemTime=%q/>\n", created.Format("2006-01-02T15:04:05.000000000Z"))
 	fmt.Fprintf(&b, "    <EventRecordID>%d</EventRecordID>\n", e.EventRecordID)
 	fmt.Fprintf(&b, "    <Channel>%s</Channel>\n", xmlEscape(e.Channel))
 	fmt.Fprintf(&b, "    <Computer>%s</Computer>\n", xmlEscape(e.Computer))

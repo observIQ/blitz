@@ -858,6 +858,13 @@ var commonTimestampPatterns = []struct {
 	{"%b %e %T", func(t time.Time) string { return t.Format("Jan _2 15:04:05") }},
 }
 
+// isoSeconds is an ISO 8601 time without a fraction and a zone.
+const isoSeconds = "%Y-%m-%dT%H:%M:%S"
+
+// utcFraction matches an ISO 8601 time with a fraction and a literal Z, which says
+// that the time is in UTC. The two most common forms are in commonTimestampPatterns.
+var utcFraction = regexp.MustCompile(isoSeconds + `\.(?:[0-9]+|%6N|%[Lfs])Z`)
+
 // directivePattern matches one ctime directive.
 var directivePattern = regexp.MustCompile(`%[YymdoqbhBdeagAHIlpPMSLfsZzwxFTXrRnct%]`)
 
@@ -882,7 +889,9 @@ func (g *FileLogGenerator) renderDirectives(line string, now time.Time) string {
 	// their integer values cannot be expressed as ctime layout tokens.
 	line = replaceEpochDirectives(line, now)
 
-	result := line
+	result := utcFraction.ReplaceAllStringFunc(line, func(pattern string) string {
+		return now.UTC().Format("2006-01-02T15:04:05") + strings.TrimPrefix(pattern, isoSeconds)
+	})
 
 	// First, process common patterns
 	for _, pattern := range commonTimestampPatterns {

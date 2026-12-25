@@ -326,3 +326,15 @@ func TestStateTrackerEmpty(t *testing.T) {
 		t.Error("expected no process from empty tracker")
 	}
 }
+
+// TestSystemTimeIsUTC pins the conversion: the Z in SystemTime stands for UTC, whatever
+// the time zone of the computer. Windows counts in steps of 100 ns, so the last two
+// digits are zeros.
+func TestSystemTimeIsUTC(t *testing.T) {
+	east := time.FixedZone("", 5*3600+1800)
+	rec := &EventRecord{TimeCreated: time.Date(2024, 3, 15, 2, 30, 0, 123456789, east)}
+	want := `<TimeCreated SystemTime="2024-03-14T21:00:00.123456700Z"/>`
+	if xml := rec.ToXML(); !strings.Contains(xml, want) {
+		t.Errorf("want %s in:\n%s", want, xml)
+	}
+}

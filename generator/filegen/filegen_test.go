@@ -1016,6 +1016,25 @@ func TestCommonTimestampPatterns(t *testing.T) {
 	}
 }
 
+// TestTimestampsWithAZAreUTC pins that a time with a literal Z is in UTC, with every way
+// to write the fraction that the data library has, and that other times stay local.
+func TestTimestampsWithAZAreUTC(t *testing.T) {
+	at := time.Date(2026, time.January, 5, 2, 30, 5, 6_000_000, time.FixedZone("", 5*3600+1800))
+	g := &FileLogGenerator{logger: zaptest.NewLogger(t)}
+	for in, want := range map[string]string{
+		"a=%Y-%m-%dT%H:%M:%SZ b":        "a=2026-01-04T21:00:05Z b",
+		"a=%Y-%m-%dT%H:%M:%S.%3NZ b":    "a=2026-01-04T21:00:05.006Z b",
+		"a=%Y-%m-%dT%H:%M:%S.000Z b":    "a=2026-01-04T21:00:05.000Z b",
+		"a=%Y-%m-%dT%H:%M:%S.000000Z b": "a=2026-01-04T21:00:05.000000Z b",
+		"a=%Y-%m-%dT%H:%M:%S.000 b":     "a=2026-01-05T02:30:05.000 b",
+		"%Y-%m-%dT%H:%M:%S.0Z %H:%M":    "2026-01-04T21:00:05.0Z 02:30",
+	} {
+		assert.Equal(t, want, g.renderDirectives(in, at), in)
+	}
+	// %6N is not a directive, so only the rest of it can be right.
+	assert.Contains(t, g.renderDirectives("%Y-%m-%dT%H:%M:%S.%6NZ", at), "2026-01-04T21:00:05.")
+}
+
 // TestWarnIfCollision pins that a bare-name source resolved to the library
 // warns, with a hint, only when a same-named directory exists on disk.
 func TestWarnIfCollision(t *testing.T) {
