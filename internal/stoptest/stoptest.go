@@ -3,6 +3,7 @@ package stoptest
 
 import (
 	"context"
+	"net"
 	"sync"
 	"testing"
 	"time"
@@ -24,6 +25,8 @@ const (
 	// patience is far above what a check takes, also on a busy machine.
 	patience = 30 * time.Second
 	tick     = 5 * time.Millisecond
+	// brief is how long a Stop has that cannot send its records.
+	brief = 200 * time.Millisecond
 )
 
 // load writes to an output from several goroutines, each until a write fails.
@@ -119,6 +122,81 @@ func Full(t *testing.T, o Output, holds int, release func()) {
 	wait(t, stopped, "Stop hangs")
 	require.Equal(t, holds, l.taken())
 	l.finish(t)
+}
+
+// Silent starts a server that says nothing on the connections that it takes. Each of
+// them comes out of accepted, and closes when the test is over.
+func Silent(t *testing.T) (address string, accepted <-chan net.Conn) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	taken := make(chan net.Conn)
+	over, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			defer func() { _ = conn.Close() }()
+			select {
+			case taken <- conn:
+			case <-over:
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		close(over)
+		_ = l.Close()
+		<-ended
+	})
+	return l.Addr().String(), taken
+}
+
+// Accept waits for the next connection from Silent.
+func Accept(t *testing.T, accepted <-chan net.Conn) net.Conn {
+	t.Helper()
+	select {
+	case conn := <-accepted:
+		return conn
+	case <-time.After(patience):
+		require.FailNow(t, "there is no connection")
+		return nil
+	}
+}
+
+// Silenced stops an output that waits for the answer of a silent server. With nothing in
+// the queue, Stop ends that wait itself. Otherwise it tries to connect once more, until
+// its context ends, and then the records are lost.
+func Silenced(t *testing.T, start func(t *testing.T, address string) Output) {
+	for name, records := range map[string]int{"nothing queued": 0, "records queued": 3} {
+		t.Run(name, func(t *testing.T) {
+			address, accepted := Silent(t)
+			l := &load{output: start(t, address), tracker: count.NewTracker(1 << 40)}
+			Accept(t, accepted)
+			for range records {
+				require.NoError(t, l.write())
+			}
+			ctx := context.Background()
+			if records > 0 {
+				short, cancel := context.WithTimeout(ctx, brief)
+				defer cancel()
+				ctx = short
+			}
+			stopped := make(chan struct{})
+			go func() {
+				defer close(stopped)
+				_ = l.output.Stop(ctx) // It may say that records are lost, or not.
+			}()
+			wait(t, stopped, "Stop hangs")
+			for _, p := range l.accepted {
+				wait(t, p.Settled(), "nobody settled a record that the output took")
+				require.False(t, p.Delivered(), "a record counts that nobody got")
+			}
+		})
+	}
 }
 
 // finish checks that nothing gets in after Stop, and that all that did is settled.

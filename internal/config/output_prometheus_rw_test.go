@@ -41,5 +41,10 @@ func TestPromRWValidateRejectsBadSettings(t *testing.T) {
 			require.ErrorContains(t, tc.cfg.Validate(), tc.want)
 		})
 	}
+	for _, endpoint := range []string{"http://someone:hidden\x7f@host/write", "http://someone:hidden/word@host/write", "http:/someone:hidden@host/write"} {
+		err := (&PrometheusRemoteWriteOutputConfig{Endpoint: endpoint}).Validate()
+		require.ErrorContains(t, err, "prometheus-remote-write output endpoint")
+		require.NotContains(t, err.Error(), "hidden", "it can have credentials")
+	}
 	require.NoError(t, (&PrometheusRemoteWriteOutputConfig{Endpoint: "https://rw.example.com/api/v1/write", Version: "2.0"}).Validate())
 }

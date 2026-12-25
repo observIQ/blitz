@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -374,7 +375,7 @@ func TestScheduleEmission_PastEndSendsAtOnce(t *testing.T) {
 	require.True(t, ok)
 	ctx := count.WithPermit(context.Background(), permit)
 
-	g.scheduleEmission(ctx, embed.Span{Name: "late", EndTime: time.Now().Add(-time.Second)}, time.Time{})
+	g.scheduleEmission(ctx, embed.Span{Name: "late", EndTime: time.Now().Add(-time.Second)}, time.Time{}, func() {})
 	permit.Commit()
 	g.wg.Wait()
 	assert.Len(t, consumer.Arrivals(), 1)
@@ -412,8 +413,8 @@ func TestScheduleEmission_FailedSpanReleasesTrace(t *testing.T) {
 	ctx := count.WithPermit(context.Background(), permit)
 
 	past := time.Now().Add(-time.Second)
-	g.scheduleEmission(ctx, embed.Span{Name: "kept", EndTime: past}, time.Time{})
-	g.scheduleEmission(ctx, embed.Span{Name: "lost", EndTime: past}, time.Time{})
+	g.scheduleEmission(ctx, embed.Span{Name: "kept", EndTime: past}, time.Time{}, func() {})
+	g.scheduleEmission(ctx, embed.Span{Name: "lost", EndTime: past}, time.Time{}, func() {})
 	permit.Commit()
 	g.wg.Wait()
 	assert.Len(t, consumer.Arrivals(), 1, "the other span still arrived")
@@ -423,4 +424,39 @@ func TestScheduleEmission_FailedSpanReleasesTrace(t *testing.T) {
 		t.Fatal("the trace's permit never settled")
 	}
 	assert.False(t, permit.Delivered(), "a trace with a lost span is not counted")
+}
+
+// blockingTraceConsumer takes nothing until it is released, and knows the traces that
+// wait for it.
+type blockingTraceConsumer struct {
+	release chan struct{}
+	traces  sync.Map
+	count   atomic.Int64
+}
+
+func (b *blockingTraceConsumer) ConsumeTraces(_ context.Context, batch []embed.Span) error {
+	if _, known := b.traces.LoadOrStore(batch[0].TraceID, true); !known {
+		b.count.Add(1)
+	}
+	<-b.release
+	return nil
+}
+
+// TestSlowConsumerHoldsTheGeneratorBack pins that the traces that wait for the consumer
+// have a limit. Without one they would use up the memory.
+func TestSlowConsumerHoldsTheGeneratorBack(t *testing.T) {
+	consumer := &blockingTraceConsumer{release: make(chan struct{})}
+	cfg := baseCfg(t, consumer)
+	cfg.Rate, cfg.Workers = 10*time.Microsecond, 4
+	g, err := New(cfg)
+	require.NoError(t, err)
+	g.slots = make(chan struct{}, 10)
+	require.NoError(t, g.Start(t.Context()))
+	require.Eventually(t, func() bool { return consumer.count.Load() == 10 }, 10*time.Second, time.Millisecond)
+	require.Never(t, func() bool { return consumer.count.Load() > 10 }, 200*time.Millisecond, time.Millisecond)
+
+	close(consumer.release)
+	require.Eventually(t, func() bool { return consumer.count.Load() > 30 }, 10*time.Second, time.Millisecond)
+	require.NoError(t, g.Stop(t.Context()))
+	require.Empty(t, g.slots)
 }

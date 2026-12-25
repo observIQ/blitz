@@ -599,6 +599,9 @@ func TestNewRejectsAnInvalidEndpoint(t *testing.T) {
 		_, err := New(ep, "1.0", 0, 0, time.Hour, time.Second, nil, embed.TelemetrySettings{}, zap.NewNop())
 		require.Error(t, err, ep)
 	}
+	_, err := New("http:/someone:hidden@host/write?key=hidden", "1.0", 0, 0, time.Hour, time.Second, nil, embed.TelemetrySettings{}, zap.NewNop())
+	require.ErrorContains(t, err, "is not an http or https URL")
+	require.NotContains(t, err.Error(), "hidden", "it can have credentials")
 }
 
 // Each POST attempt is its own sample: a 429 retried after Retry-After counts

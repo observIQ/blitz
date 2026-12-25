@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/observiq/blitz/internal/recordwire"
 	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
@@ -19,6 +20,8 @@ type Sink struct {
 	// RejectEvery, if not 0, makes it reject each record with this number, counted
 	// from 1 in each process, and not write it.
 	RejectEvery int
+	// PerSecond, if not 0, is how many records it takes in a second.
+	PerSecond int
 	// Block makes every call wait until Blitz gives up on it.
 	Block bool
 	// CrashAfter, if not 0, is the number of records after which the first process
@@ -41,6 +44,15 @@ func (s *server) Consume(ctx context.Context, req *pluginv1.ConsumeRequest) (*pl
 	f, err := os.OpenFile(s.Sink.File, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	must(err)
 	defer func() { must(f.Close()) }()
+	if s.Sink.PerSecond != 0 {
+		// Every record has its turn, so the limit does not depend on the size of a call
+		// or on how busy this machine is.
+		if earliest := time.Now().Add(-20 * time.Millisecond); s.turn.Before(earliest) {
+			s.turn = earliest
+		}
+		s.turn = s.turn.Add(time.Duration(len(req.GetRecords())) * time.Second / time.Duration(s.Sink.PerSecond))
+		<-time.After(time.Until(s.turn))
+	}
 	for i, record := range req.GetRecords() {
 		if !s.first && s.Sink.CrashAgain || s.first && s.Sink.CrashAfter != 0 && s.delivered == s.Sink.CrashAfter {
 			os.Exit(7)

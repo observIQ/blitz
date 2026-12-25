@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -289,7 +290,7 @@ metrics: {port: %d}
 // machine, and compares what both write with the failures in the log.
 func TestRunWithFailingHardware(t *testing.T) {
 	// Each seed has the failures of the machine within the first five seconds.
-	for name, tc := range map[string]struct {
+	cases := map[string]struct {
 		seed int
 		// status is the hw.status of a component between the times that the log
 		// has for the failure of a kind. It is ok before and after.
@@ -301,9 +302,11 @@ func TestRunWithFailingHardware(t *testing.T) {
 		"a feed":                {55, map[string]string{"power_feed": "degraded"}, false, false},
 		"a memory module":       {24, map[string]string{"memory": "failed"}, true, false},
 		"a supply and the feed": {7812, map[string]string{"power_supply": "failed", "power_feed": "degraded"}, true, true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			lines := runToStdout(t, fmt.Sprintf(`environment:
+	}
+	// All run at the same time, since they mostly wait.
+	outputs := map[string]func() [][]byte{}
+	for name, tc := range cases {
+		outputs[name] = startToStdout(t, fmt.Sprintf(`environment:
   counts: {systems: 6}
   domain_name: corp.example.com
   seed_config: {shared: %d}
@@ -315,6 +318,10 @@ generators:
 output: {type: stdout}
 metrics: {port: %d}
 `, tc.seed, freePort(t)))
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			lines := outputs[name]()
 
 			type entry struct {
 				Message, ID, Kind, State, Component, Requirement, Machine, Software string
@@ -444,20 +451,19 @@ func (l *logTime) UnmarshalJSON(b []byte) error {
 	return err
 }
 
-// runToStdout runs the CLI and returns the lines it writes, records and log.
-func runToStdout(t *testing.T, yaml string) [][]byte {
+// startToStdout starts the CLI as a process. The function that it returns waits for the
+// end and returns the lines that the process wrote, records and log.
+func startToStdout(t *testing.T, yaml string) func() [][]byte {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "stdout")
-	f, err := os.Create(path) // #nosec G304 -- test temp file
-	require.NoError(t, err)
-	origFile, origOut := configFile, os.Stdout
-	configFile, os.Stdout = writeConfig(t, yaml), f
-	defer func() { configFile, os.Stdout = origFile, origOut }()
-	require.NoError(t, run(nil, nil))
-	require.NoError(t, f.Close())
-	data, err := os.ReadFile(path) // #nosec G304 -- test temp file
-	require.NoError(t, err)
-	return bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+	var stdout, stderr bytes.Buffer
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "--config", writeConfig(t, yaml)) // #nosec G204 -- the test binary
+	cmd.Env = append(os.Environ(), runMainEnv+"=1")
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	require.NoError(t, cmd.Start())
+	return func() [][]byte {
+		require.NoError(t, cmd.Wait(), "%s", &stderr)
+		return bytes.Split(bytes.TrimSpace(stdout.Bytes()), []byte("\n"))
+	}
 }
 
 // TestTheExporterBootsWhenBlitzIsLaunched pins the way of the launch time from the

@@ -5,14 +5,17 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/capacity"
 	"github.com/observiq/blitz/internal/counttest"
 	"github.com/observiq/blitz/output"
 	"github.com/observiq/blitz/telemetry"
@@ -473,4 +476,72 @@ func TestStdoutOutput_AllSignalsShareTheBuffer(t *testing.T) {
 		require.True(t, counttest.Settled(p))
 		require.True(t, p.Delivered())
 	}
+}
+
+// withPipe returns an output that writes to a pipe, and the end to read.
+func withPipe(t *testing.T) (*StdoutOutput, *os.File) {
+	t.Helper()
+	oldStdout := os.Stdout
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	os.Stdout = w
+	defer func() { os.Stdout = oldStdout }()
+	out, err := New(zap.NewNop(), WithFlushInterval(time.Hour))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+	return out, r
+}
+
+// TestStopDoesNotWaitForAReaderForever pins that Blitz can end although nothing reads
+// its stdout anymore.
+func TestStopDoesNotWaitForAReaderForever(t *testing.T) {
+	out, _ := withPipe(t)
+	go func() {
+		var err error
+		for err == nil {
+			err = out.WriteLog(context.Background(), output.LogRecord{Message: strings.Repeat("x", 5000)})
+		}
+	}()
+	// Each write holds the lock for a moment. One that waits for the reader keeps it.
+	held := 0
+	require.Eventually(t, func() bool {
+		held++
+		if out.mu.TryLock() {
+			out.mu.Unlock()
+			held = 0
+		}
+		return held >= 100
+	}, 5*time.Second, time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- out.Stop(ctx) }()
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop hangs")
+	}
+}
+
+// TestMeasuredLinesAreWhole pins that a measurement counts and writes whole lines, up to
+// the data limit.
+func TestMeasuredLinesAreWhole(t *testing.T) {
+	out, r := withPipe(t)
+	m := capacity.NewMeter(10000, clockwork.NewRealClock())
+	out.Measure(m)
+	line := strings.Repeat("y", 99)
+	for range 200 {
+		require.NoError(t, out.WriteLog(context.Background(), output.LogRecord{Message: line}))
+	}
+	require.NoError(t, out.Stop(context.Background()))
+	require.NoError(t, out.stdout.Close())
+	got, err := io.ReadAll(r)
+	require.NoError(t, err)
+	require.Equal(t, strings.Repeat(line+"\n", 82), string(got), "two batches of 41 lines, and the third is over the limit")
+	totals := m.Totals()
+	require.Equal(t, capacity.Volume{Events: 82, Bytes: 8200, WireBytes: 8200}, totals.Confirmed)
+	require.EqualValues(t, 2, totals.Requests)
+	reason, _ := m.Stopped()
+	require.Equal(t, capacity.StopData, reason)
 }

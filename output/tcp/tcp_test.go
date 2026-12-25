@@ -834,11 +834,13 @@ func TestConnectGivesUpOnASilentServer(t *testing.T) {
 		host:      host,
 		port:      port,
 		tlsConfig: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12},
+		// Long enough for the dial.
+		connectTimeout: time.Second,
 	}
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := out.connect()
+		_, err := out.connect(t.Context())
 		done <- err
 	}()
 	select {

@@ -170,6 +170,7 @@ type server struct {
 	description *pluginv1.DescribeResponse
 	first       bool            // whether this is the first process
 	delivered   int             // records that Consume has written
+	turn        time.Time       // when Sink.PerSecond lets the next record in
 	calls       uint64          // of Contribute, which never overlap
 	stumbled    bool            // only for OnEnvironmentChange, which never overlaps
 	asked       map[string]bool // the surfaces and modes that Contribute has seen

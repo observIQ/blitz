@@ -214,3 +214,25 @@ func TestACKEnabled(t *testing.T) {
 	_, err = ACKEnabled(t.Context(), http.DefaultClient, "http://bad host", measuredToken)
 	require.Error(t, err)
 }
+
+// TestAdvice pins the settings for the exporter of the collector.
+func TestAdvice(t *testing.T) {
+	rec := capacity.Recommendation{Workers: 2, RequestEvents: 100, RequestBytes: 20000, RequestWireBytes: 5000}
+	for compression, want := range map[string][]string{
+		"gzip": {"disable_compression: false", "max_content_length_logs: 6250", "num_consumers: 2", "min_size: 100", "max_size: 100"},
+		"none": {"disable_compression: true", "max_content_length_logs: 25000"},
+	} {
+		h, err := New(zap.NewNop(), WithHost("127.0.0.1"), WithPort("1"), WithToken("x"), WithCompression(compression), WithEnableACK(compression == "gzip"))
+		require.NoError(t, err)
+		traits := h.CapacityTraits()
+		advice := strings.Join(traits.Advice(rec), "\n")
+		for _, line := range want {
+			require.Contains(t, advice, line)
+		}
+		require.Equal(t, compression == "gzip", strings.Contains(traits.Meaning, "acknowledged as indexed"))
+		require.NoError(t, h.RaiseLoad(3))
+		workers, _ := h.Load()
+		require.Equal(t, 3, workers)
+		require.NoError(t, h.Stop(context.Background()))
+	}
+}

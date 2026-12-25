@@ -15,7 +15,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// target is a HEC endpoint and the workers that send to it, on a fake clock.
+// target is an endpoint and the workers that send to it, on a fake clock.
 type target struct {
 	limit    float64       // events per second
 	latency  time.Duration // of a request without a queue
@@ -56,6 +56,7 @@ func (s *target) measure(t *testing.T, change func(*Options, context.CancelFunc)
 	defer cancel()
 	o := Options{
 		Clock: clock, Logger: zap.NewNop(), Meter: m, MaxWorkers: 64, Step: 10 * time.Second, MaxTime: 30 * time.Minute,
+		Output:     Traits{Proof: ProofConfirmed, Records: "events"},
 		SetWorkers: func(n int) error { s.workers.Store(int64(n)); return s.setErr },
 		Quiet:      func() { s.quiet.Store(true) },
 		CPU: func() (idle, total float64) {
@@ -195,7 +196,7 @@ func TestRunMarksAStepWithFewAnswers(t *testing.T) {
 	require.Contains(t, b.String(), "* During this step the rate varied by more than 10%, or fewer than 20 requests were completed.\n")
 }
 
-// TestRunSitsOutAPause pins that a step does not end while HEC answers nothing, since
+// TestRunSitsOutAPause pins that a step does not end while the target answers nothing, since
 // its rate would be 0 and look like the end of the rise.
 func TestRunSitsOutAPause(t *testing.T) {
 	s := &target{limit: 20000, latency: 50 * time.Millisecond, hiccup: func(now float64) bool { return now > 0.21 && now < 20 }}
@@ -256,13 +257,25 @@ func TestRunStopsAtTheFirstFailure(t *testing.T) {
 	s = &target{latency: 50 * time.Millisecond, failAt: 3, fail: func(m *Meter) { m.Fail(false, "no route") }}
 	r = s.measure(t, nil)
 	require.Equal(t, StopError, r.StopReason)
-	require.True(t, r.LowerBound, "it does not say what HEC takes")
+	require.True(t, r.LowerBound, "it does not say what the target takes")
 
 	s = &target{latency: 50 * time.Millisecond, failAt: 1, fail: func(m *Meter) { m.Fail(true, "busy") }}
 	r = s.measure(t, nil)
 	require.Nil(t, r.Capacity)
 	require.Nil(t, r.Recommendation)
 	require.Empty(t, r.Steps)
+}
+
+// TestRunReportsTheStepBeforeARefusal has steps so small that several are near the highest
+// rate. The target took all of the last one, so that is the capacity.
+func TestRunReportsTheStepBeforeARefusal(t *testing.T) {
+	for _, failAt := range []int{18, 19, 20} {
+		s := &target{latency: 50 * time.Millisecond, noise: 0.8, failAt: failAt, fail: func(m *Meter) { m.Fail(true, "busy") }}
+		r := s.measure(t, nil)
+		require.Equal(t, StopOverload, r.StopReason)
+		require.Equal(t, failAt-1, r.Capacity.Workers, "%+v", r.Steps)
+		require.False(t, r.LowerBound)
+	}
 }
 
 func TestRunStopsForTheUser(t *testing.T) {
@@ -425,13 +438,18 @@ func TestReportText(t *testing.T) {
 		s[i].BytesPerSecond, s[i].WireBytesPerSecond, s[i].Stable = s[i].EventsPerSecond*200, s[i].EventsPerSecond*50, i != 1
 	}
 	r := Report{
+		Traits: Traits{
+			Title: "Tests", Proof: ProofConfirmed, BatchSetting: "output.batch", SizeSetting: "output.size",
+			Advice: func(rec Recommendation) []string { return []string{"use " + workers(rec.Workers)} },
+		},
+		Proof: ProofConfirmed, Records: "events", Meaning: "events that were accepted",
 		StopReason: StopPlateau, Capacity: &s[3], Steps: s, Recommendation: recommend(s, 100000), Gzip: true,
 		Sent: Volume{Events: 10, Bytes: 2e9, WireBytes: 5e8}, Confirmed: Volume{Events: 9}, Skipped: 3,
 	}
 	out := text(r)
 	for _, want := range []string{
-		"100000 events/s", "20 MB/s", "5 MB/s compressed", "accepted, not indexed", "Stopped because: throughput stopped rising",
-		"2 workers", "num_consumers: 2", "max_content_length_logs: 6250", "the rate varied by more than 10%", "3 events were too large", "2 GB",
+		"100000 events/s", "20 MB/s", "5 MB/s compressed", "Counted: events that were accepted Confirmed: yes", "Stopped because: throughput stopped rising",
+		"2 workers, requests of 100 events (5000 bytes compressed)", "use 2 workers", "the rate varied by more than 10%", "3 events were too large for output.size", "2 GB",
 	} {
 		require.Contains(t, out, want)
 	}
@@ -440,19 +458,20 @@ func TestReportText(t *testing.T) {
 	r.Acknowledged, r.LowerBound, r.BlitzLimited, r.Gzip, r.StopReason, r.StopDetail = true, true, true, false, StopError, "no route"
 	r.Recommendation.Estimate = true
 	out = text(r)
-	for _, want := range []string{"at least 100000", "Blitz itself was the limit", "indexed", "error: no route", "disable_compression: true", "estimate", "1 of the events were not acknowledged"} {
+	for _, want := range []string{"at least 100000", "Blitz itself was the limit", "(20000 bytes)", "error: no route", "Measure again with output.batch 100", "1 of the events were not acknowledged"} {
 		require.Contains(t, out, want)
 	}
-	require.NotContains(t, out, "not indexed")
-
 	r.Recommendation = &Recommendation{Workers: 1, RequestEvents: 100, EventsPerSecond: 50000}
 	out = text(r)
 	require.Contains(t, out, "of it: 1 worker, requests")
-	require.Contains(t, out, "50% of the capacity. One worker more was above 70%.")
+	require.Contains(t, out, "50% of the capacity. One worker more was above 70%. For a closer result")
 	r.StopReason, r.BlitzLimited, r.LastWorkers = StopOverload, false, 6
-	require.Contains(t, text(r), "between 5 and 6 workers")
+	require.Contains(t, text(r), "between 5 and 6 workers. For a closer result, measure again with a smaller output.batch.")
 	r.StopReason = StopTime
 	require.Contains(t, text(r), "had not stopped rising")
+
+	r.StopReason, r.SenderLimited = StopPlateau, true
+	require.Contains(t, text(r), "one at a time was the limit, and the target may take more. For a closer result, measure again with a larger output.batch.")
 
 	out = text(Report{StopReason: StopOverload, StopDetail: "busy"})
 	require.Contains(t, out, "No step was completed")

@@ -68,6 +68,7 @@ func testOTLP(t *testing.T) *OTLPGrpc {
 	require.NoError(t, err)
 	return &OTLPGrpc{
 		ctx:            context.Background(),
+		exports:        context.Background(),
 		tel:            embed.TelemetrySettings{PerBatchSpans: true},
 		metrics:        m,
 		requestTimeout: time.Second,
