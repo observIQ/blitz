@@ -6,8 +6,8 @@ import (
 	"sync"
 )
 
-// Sources are the ones that deliver a run's count, such as its generators. A run
-// whose sources have all stopped for good can never reach the count, and this is
+// Sources are the ones that deliver one count, such as the generators of a run. A
+// count whose sources have all stopped for good can never be reached, and this is
 // the one place that decides so. It is safe for concurrent use.
 type Sources struct {
 	mu      sync.Mutex

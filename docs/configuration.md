@@ -176,7 +176,9 @@ kept as written, including `0` and `false`. Entries never take values from the
 singular `generator` form. The one exception is `--generator-count`
 (`BLITZ_GENERATOR_COUNT`): it limits the whole run, so it may be set next to a
 `generators:` list, where it caps the total across all entries and takes
-precedence over entry `count` values.
+precedence over entry `count` values. Without it, each entry stops at its own
+`count`, and the run ends when all of them have. See
+[Several Generators](finite-generation.md#several-generators).
 
 ```yaml
 generators:

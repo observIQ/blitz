@@ -35,6 +35,31 @@ The count is shared across all workers. For example, with 4 workers and a count 
 
 In a [coordinated simulation](coordination.md), the count is per instance. Three instances with a count of 10000 deliver 30000 entries in total, with or without `coordination.partitions`. Each exits, or idles, when it reaches its own count.
 
+### Several Generators
+
+Each generator in a `generators:` list can have a `count` of its own:
+
+```yaml
+generators:
+  - type: json
+    count: 1000
+  - type: nginx
+    count: 50
+  - type: postgres
+```
+
+This run delivers 1000 JSON logs and 50 NGINX logs:
+
+- A `count` covers the generator it is set on, with all of its workers. That generator stops at its count, and the others go on.
+- The run is finished when every generator with a `count` has reached it. `onFinish` applies then.
+- A generator without a `count`, such as `postgres` here, runs until then. With `onFinish: idle` it goes on after that too.
+- If no generator has a `count`, the run has no end.
+- A `hostmetrics` entry with several systems in `os` becomes one generator for each system, and each has the whole `count` for itself. With `os: linux,windows` and `count: 4`, the entry delivers 8 scrapes.
+- The messages about counts number these generators and not the entries of the file. So after such an entry, the number in a name such as `generators[2]` is higher than the position in the file.
+- The `count` of a `nop` generator is ignored if another generator has one, since `nop` makes nothing. Blitz logs a warning.
+
+To limit the whole run instead, set `--generator-count` or `BLITZ_GENERATOR_COUNT` next to the list. All generators then share that count, and it takes precedence over the `count` of each.
+
 ### Delivery
 
 The count is of entries delivered to the destination, not attempts. Most outputs queue an entry and send it later, so an entry counts only once its send succeeds. When a send fails, or an output drops a queued entry, its permit goes back to the pool and the generator makes a replacement. The run ends, and `onFinish` applies, only after the last entry is delivered, so a run against a destination that never accepts keeps retrying until blitz is stopped.
@@ -63,15 +88,19 @@ With several `outputs:`, an entry counts once every output has delivered it. If 
 
 ### When the Count Is Out of Reach
 
-A simulated machine that is down sends nothing and takes no permit, so the rest of the count waits for it or goes to the generators on other machines. The run still delivers exactly the count.
+A simulated machine that is down sends nothing and takes no permit, so the rest of the count waits for it or goes to the generators on other machines. The run still delivers exactly the count. With a `count` for each generator in a [list](#several-generators), no other generator can stand in, so the count waits for its own machine.
 
-When every generator that delivers the count is on a machine that never comes back, or its records have to go through a [plugin](plugins.md) that has failed for good, and no plugin that makes records can deliver it either, the count can never be reached. Blitz then starts no further record and waits for those on their way. If they are not enough, it does not wait forever. With `onFinish: exit` it shuts down with a non-zero exit code and an error such as `812 of 5000 records delivered, every machine is down for good`. With `onFinish: idle` it logs the error and stays idle until SIGUSR1 or a stop. The error names each reason once. An embedding host has its own count, so it gets a log line for each machine that goes down for good.
+When every generator that delivers the count is on a machine that never comes back, or its records have to go through a [plugin](plugins.md) that has failed for good, and no plugin that makes records can deliver it either, the count can never be reached. Blitz then starts no further record and waits for those on their way. If they are not enough, it does not wait forever. With `onFinish: exit` it shuts down with a non-zero exit code and an error such as `812 of 5000 records delivered, every machine is down for good`. With `onFinish: idle` it logs the error and stays idle until SIGUSR1 or a stop. The error names each reason once.
+
+In a [list with several counts](#several-generators), one of them can be out of reach while the others are not. The other generators still deliver theirs. After that, the run ends as above, and the error says which generators fell short, such as `generators[1] (wel): 12 of 50 records delivered, every machine is down for good`.
+
+An embedding host has its own count, so it gets a log line for each machine that goes down for good.
 
 A trace that loses a span because its machine goes down does not count, and another one takes its place.
 
 ### On Finish
 
-The `onFinish` setting controls what happens when the generation count is reached.
+The `onFinish` setting controls what happens when the generation count is reached, or all of them for a [list with several counts](#several-generators).
 
 | Value  | Behavior |
 |--------|----------|
@@ -111,15 +140,15 @@ When using `onFinish: idle`, you can restart generation by sending SIGUSR1 to th
 kill -USR1 $(pidof blitz)
 ```
 
-This resets the count tracker to the original count value, allowing another round of generation. This can be repeated as many times as needed. An entry in flight when the reset lands does not count toward the new round.
+This resets the count to its original value, allowing another round of generation. With several counts it resets all of them, also those of generators that are still short of theirs. This can be repeated as many times as needed. An entry in flight when the reset lands does not count toward the new round.
 
 **Note:** SIGUSR1 is only supported on Unix-like systems (Linux, macOS). On Windows, the signal handler is a no-op and a warning is logged at startup.
 
 ## Per-Telemetry-Type Semantics
 
-The count represents the total number of telemetry entries delivered, regardless of generator type. Each delivered entry consumes one permit from the shared count tracker, with these exceptions: a `traces` permit is one trace, counted once all of its spans are delivered, and a `hostmetrics` permit is one scrape, counted once every scraper's batch is. A `hardware` permit is one scrape too, which is one batch. A failed batch replaces the whole scrape, so the scrapers that succeeded send a duplicate.
+The count represents the total number of telemetry entries delivered, regardless of generator type. Each delivered entry consumes one permit from the count tracker, with these exceptions: a `traces` permit is one trace, counted once all of its spans are delivered, and a `hostmetrics` permit is one scrape, counted once every scraper's batch is. A `hardware` permit is one scrape too, which is one batch. A failed batch replaces the whole scrape, so the scrapers that succeeded send a duplicate.
 
-Records from [plugins](plugin-interface.md) share the count with the generators, one permit for each record. A trace from a plugin therefore counts once for each span. A record that is dropped because no output takes its type, or because the plugin did not declare it, does not count. If a run has nothing else, Blitz stops at startup with an error, since the count could not be reached. A plugin that makes, takes or translates records and fails for good can leave [the count out of reach](#when-the-count-is-out-of-reach). Once the count is reached, Blitz ends the tick in progress and asks for no more.
+Records from [plugins](plugin-interface.md) share `generator.count` with the generators, one permit for each record. The counts in a `generators:` list are for its generators alone, and the plugins run until those are reached. A trace from a plugin therefore counts once for each span. A record that is dropped because no output takes its type, or because the plugin did not declare it, does not count. If a run has nothing else, Blitz stops at startup with an error, since the count could not be reached. A plugin that makes, takes or translates records and fails for good can leave [the count out of reach](#when-the-count-is-out-of-reach). Once the count is reached, Blitz ends the tick in progress and asks for no more.
 
 When a plugin [translates](plugins.md#translating-telemetry) a record, the original counts, once, however many records it was turned into. It counts when all of those are delivered, or right away if there are none. If one of them is lost, all originals that were translated with it are replaced, so the destination can get duplicates.
 
@@ -144,6 +173,16 @@ In another terminal:
 ```bash
 # Wait for generation to complete, then restart
 kill -USR1 $(pidof blitz)
+```
+
+### Give two generators different counts
+
+```yaml
+generators:
+  - {type: json, count: 1000}
+  - {type: nginx, count: 50}
+output:
+  type: stdout
 ```
 
 ### Use in a script with finite output to file

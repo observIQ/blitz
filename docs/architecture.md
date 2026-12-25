@@ -361,9 +361,11 @@ turned into records as well.
   routes its results to the outputs. `count.NewPermit` ties the results to the permits
   of the records they were made from
 - **The end of a count**: `count.Sources` in `generator/count` decides when nothing can
-  reach the count of a run anymore. A generator is a source while its machine can come
-  back and no plugin that takes or translates its signal has failed for good. `Producers.JoinCount`
-  adds the plugins
+  reach a count anymore. A run has one count, or one for each `generators:` entry that
+  sets it (`cmd/blitz/counts.go`), and each count has its own sources. A generator is a
+  source while its machine can come back and no plugin that takes or translates its
+  signal has failed for good. `Producers.JoinCount` adds the plugins to the count of
+  the run
 
 ## Data Flow
 
@@ -579,7 +581,7 @@ A [plugin](plugins.md) can add telemetry, destinations and parts of the simulate
 
 ### Adding New Generators:
 1. Implement `embed.ProducerModule` and yield records to the consumer for its signal
-2. Honor `generator.count`: add a `SetCountTracker(*count.Tracker)` method (the CLI finds it by interface assertion and hands over the run's tracker), take a permit with the tracker's `Acquire` before each record, pass it to the consumer with `count.WithPermit(ctx, permit)`, then `Commit` it once the write returns or `Release` it when the write fails (see `generator/count`)
+2. Honor `generator.count`: add a `SetCountTracker(*count.Tracker)` method (the CLI finds it by interface assertion and hands over the tracker of the run or of the entry), take a permit with the tracker's `Acquire` before each record, pass it to the consumer with `count.WithPermit(ctx, permit)`, then `Commit` it once the write returns or `Release` it when the write fails (see `generator/count`)
 3. Follow the state of the machine: put `Under(hook)` on the static resource, time the worker with `pacing.NewWriteBackoff` or `pacing.NewTicker`, and call `Hold` after each tick, before `Acquire`. If the records can fail or have a duration, use `State.Fails` and `State.Stretch` (see [Machine State](#machine-state))
 4. Add configuration types and overrides to the config package
 5. Construct it in `dispatch.ForEmbedAt` (`internal/dispatch/embed.go`, wrapped by `ForEmbed`), which the CLI and embedded hosts share

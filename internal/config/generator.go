@@ -54,7 +54,8 @@ const (
 type Generator struct {
 	// Type specifies the generator type (json)
 	Type GeneratorType `yaml:"type,omitempty" mapstructure:"type,omitempty"`
-	// Count is the total number of records to deliver (0 = unlimited)
+	// Count is the number of records to deliver (0 = unlimited). In a generators: list
+	// it is that of the entry.
 	Count int `yaml:"count,omitempty" mapstructure:"count,omitempty"`
 	// Machine is a label placing the generator: entries with the same label
 	// describe one simulated machine. Empty leaves the choice of machine to

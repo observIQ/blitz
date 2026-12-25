@@ -80,8 +80,8 @@ output:
 - **`generator.count`** covers the generators and the plugins together, see
   [Finite Generation](finite-generation.md#per-telemetry-type-semantics). If a run has a
   count and no output takes anything it makes, Blitz stops with an error, since the run
-  would never end. The `count` of an entry in `generators:` is for that list alone. The
-  plugins then run until the generators are done.
+  would never end. The `count` of an entry in `generators:` is for that entry alone. The
+  plugins then run until every entry with a `count` has reached it.
 - **A file replay** has to be the only source, so Blitz refuses one next to a plugin
   that makes telemetry.
 - **If a plugin fails for good**, Blitz logs an error and goes on without it. If the run

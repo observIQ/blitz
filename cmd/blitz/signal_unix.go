@@ -8,15 +8,14 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/observiq/blitz/generator/count"
 	"go.uber.org/zap"
 )
 
-// setupRestartSignal listens for SIGUSR1 and resets the count tracker,
+// setupRestartSignal listens for SIGUSR1 and resets every count,
 // allowing generation to resume in idle mode. The goroutine exits when
 // ctx is cancelled.
-func setupRestartSignal(ctx context.Context, logger *zap.Logger, tracker *count.Tracker) {
-	if tracker == nil {
+func setupRestartSignal(ctx context.Context, logger *zap.Logger, counts *finiteCounts) {
+	if len(counts.all) == 0 {
 		return
 	}
 
@@ -31,7 +30,7 @@ func setupRestartSignal(ctx context.Context, logger *zap.Logger, tracker *count.
 				return
 			case <-sigChan:
 				logger.Info("Received SIGUSR1, resetting generation count")
-				tracker.Reset()
+				counts.reset()
 			}
 		}
 	}()

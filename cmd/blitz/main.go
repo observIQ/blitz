@@ -18,7 +18,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/coordination"
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
@@ -113,33 +112,6 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
-}
-
-// countTrackers holds the finite-generation trackers of one run: run is the
-// run-level generator.count's, entry the one the generators with a count share.
-type countTrackers struct{ run, entry *count.Tracker }
-
-// current is the run's tracker: the run-level one, else the entries' shared one.
-func (c *countTrackers) current() *count.Tracker {
-	if c.run != nil {
-		return c.run
-	}
-	return c.entry
-}
-
-// forEntry returns the tracker a generator with entry count n draws from, or
-// nil for none. created reports that this call made the shared entry tracker.
-func (c *countTrackers) forEntry(n int) (t *count.Tracker, created bool) {
-	switch {
-	case c.run != nil:
-		return c.run, false
-	case n <= 0:
-		return nil, false
-	case c.entry == nil:
-		c.entry = count.NewTracker(int64(n))
-		return c.entry, true
-	}
-	return c.entry, false
 }
 
 func run(cmd *cobra.Command, args []string) (failure error) {
@@ -380,20 +352,18 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	}
 
 	var generators []embed.ProducerModule
-	var trackers countTrackers
-	var sources count.Sources
-	countable := false // something draws from a count
+	var counts finiteCounts
 	// generator.count is run-level: next to a generators: list it bounds the
 	// whole run and takes precedence over entry counts.
 	if len(cfg.Generators) > 0 && cfg.Generator.Count > 0 {
-		trackers.run = count.NewTracker(int64(cfg.Generator.Count))
+		counts.limitRun(cfg.Generator.Count)
 		logger.Info("Finite generation enabled",
 			zap.Int("count", cfg.Generator.Count),
 			zap.String("onFinish", cfg.OnFinish))
 	}
 
 	ordinals := map[config.GeneratorType]int{}
-	for _, genCfg := range effectiveGens {
+	for i, genCfg := range effectiveGens {
 		// Same-type entries take successive ordinals so each describes its own host.
 		gen, genErr := createGenerator(logger, genCfg, ordinals[genCfg.Type], outputs.consumers(string(genCfg.Type), tel), env, conds, tel)
 		ordinal := ordinals[genCfg.Type]
@@ -422,60 +392,68 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 			if lines > 0 && (entryCount <= 0 || lines < entryCount) {
 				entryCount = lines
 			}
-			if lines > 0 && trackers.run != nil && int64(lines) < int64(cfg.Generator.Count) {
-				trackers.run = count.NewTracker(int64(lines))
+			if lines > 0 && counts.run != nil && lines < cfg.Generator.Count {
+				counts.limitRun(lines)
 				logger.Info("Replay lowers the run's count to its line count",
 					zap.Int("from", cfg.Generator.Count), zap.Int("count", lines))
 			}
 		}
 
 		// Set up finite generation count tracker
-		if t, created := trackers.forEntry(entryCount); t != nil {
-			if created {
+		entry, entryField := "", zap.Skip()
+		if len(effectiveGens) > 1 {
+			entry = fmt.Sprintf("generators[%d] (%s)", i, genCfg.Type)
+			entryField = zap.String("entry", entry)
+		}
+		if c := counts.forEntry(entry, entryCount); c != nil {
+			if c != counts.run {
 				logger.Info("Finite generation enabled",
+					entryField,
 					zap.Int("count", entryCount),
 					zap.String("onFinish", cfg.OnFinish))
 			}
 			if s, ok := gen.(interface{ SetCountTracker(*count.Tracker) }); ok {
-				s.SetCountTracker(t)
+				s.SetCountTracker(c.tracker)
 				canGoOn := conds.CanGoOn(genCfg, ordinal)
 				for _, signal := range dispatch.SignalsFor(genCfg.Type) {
-					sources.Add(func() error {
+					c.sources.Add(func() error {
 						if !canGoOn() {
 							return errMachinesDown
 						}
 						return outputs.plugins.Stuck(signal)
 					})
 				}
-				countable = true
+				c.drawn = true
 			}
 		}
 
 		generators = append(generators, gen)
 	}
 	if producers != nil {
-		// Plugins share the count of the run. The count of an entry in generators:
-		// is for that list alone.
-		runTracker := trackers.run
-		if len(cfg.Generators) == 0 {
-			runTracker = trackers.current()
+		// Plugins share the count of the run, which is also that of a singular
+		// generator. The count of an entry in generators: is for that entry alone.
+		shared := counts.run
+		if len(cfg.Generators) == 0 && len(counts.all) > 0 {
+			shared = counts.all[0]
 		}
-		producers.SetCountTracker(runTracker)
+		if shared != nil {
+			shared.drawn = true
+			producers.SetCountTracker(shared.tracker)
+		}
 		if err := producers.CheckCount(len(made) > 0); err != nil {
 			logger.Error("The run could never end", zap.Error(err))
 			return err
 		}
-		producers.JoinCount(&sources)
-		countable = countable || runTracker != nil
+		if shared != nil {
+			producers.JoinCount(shared.sources)
+		}
 		generators = append(generators, producers)
 	}
 
+	counts.dropUnused(logger)
+
 	// Set up SIGUSR1 restart signal handler
-	tracker := trackers.current()
-	if tracker != nil && !countable {
-		logger.Warn("nothing in this configuration counts towards generator.count, so blitz runs until it is stopped")
-	}
-	setupRestartSignal(ctx, logger, tracker)
+	setupRestartSignal(ctx, logger, &counts)
 
 	svc, err := service.New(logger, generators, outputs, tel)
 	if err != nil {
@@ -500,7 +478,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		lifecycleMetrics.BlitzStartupDurationHistogram.Record(ctx, runtime.DurationMillis(time.Since(startTime)))
 	}
 
-	runErr := waitForFinish(ctx, logger, runClock, tracker, &sources, cfg.OnFinish, nil)
+	runErr := waitForFinish(ctx, logger, runClock, &counts, cfg.OnFinish, nil)
 	if runErr != nil {
 		logger.Error("Generation count can never be reached, exiting", zap.Error(runErr))
 	}
@@ -512,10 +490,10 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		return errors.Join(runErr, stopErr)
 	}
 
-	if tracker != nil && runErr == nil {
+	if len(counts.all) > 0 && runErr == nil {
 		logger.Info("Telemetry generation completed",
 			zap.Any("generators", genTypes),
-			zap.Int64("records_delivered", tracker.Emitted()))
+			zap.Int64("records_delivered", counts.delivered()))
 	}
 
 	if node == nil || node.Err() == nil {
@@ -1001,80 +979,4 @@ func loadConfig(v *viper.Viper, path string) (*config.Config, error) {
 	}
 	cfg.ResolveExpandedSeeds()
 	return cfg, nil
-}
-
-// waitForFinish blocks until the run should shut down: ctx is cancelled, or,
-// with a count tracker in exit mode, the count is reached. In idle mode it
-// keeps waiting through count-reached and restart cycles until ctx ends.
-//
-// A reset (SIGUSR1) replaces the tracker's done channel, so each wait takes
-// the resume channel first and re-reads both after a reset; otherwise a reset
-// before the count is reached would strand the wait on a channel that never
-// closes. waiting, if set, runs each time the wait has taken the channels,
-// so a test can land a reset strictly after the capture.
-//
-// When no source can go on, no further record is started. Unless those on their way
-// reach the count, the wait then ends with an error. In idle mode the error is logged,
-// and a reset starts over.
-func waitForFinish(ctx context.Context, logger *zap.Logger, clock clockwork.Clock, tracker *count.Tracker, sources *count.Sources, onFinish string, waiting func()) error {
-	if tracker == nil {
-		<-ctx.Done()
-		return nil
-	}
-	look := clock.NewTicker(time.Second)
-	defer look.Stop()
-	var stuck error
-	for {
-		resume := tracker.ResumeC()
-		done := tracker.Done()
-		var drained <-chan struct{} // of a run whose count is out of reach
-		if stuck != nil {
-			drained = tracker.Drain()
-		}
-		if waiting != nil {
-			waiting()
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-resume:
-			stuck = nil
-			continue
-		case <-look.Chan():
-			if stuck == nil {
-				stuck = sources.Stuck()
-			}
-			continue
-		case <-drained:
-			select {
-			case <-done: // The records on their way were enough.
-			default:
-				err := fmt.Errorf("%d of %d records delivered, %w", tracker.Emitted(), tracker.Count(), stuck)
-				if onFinish != "idle" {
-					return err
-				}
-				logger.Error("Generation count can never be reached, idling", zap.Error(err))
-				select {
-				case <-ctx.Done():
-					return nil
-				case <-resume:
-					stuck = nil
-				}
-				continue
-			}
-		case <-done:
-		}
-		if onFinish != "idle" {
-			logger.Info("Generation count reached, exiting")
-			return nil
-		}
-		logger.Info("Generation count reached, idling (SIGUSR1 to restart)")
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-resume:
-			logger.Info("Generation restarted")
-			stuck = nil
-		}
-	}
 }
