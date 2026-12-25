@@ -238,6 +238,31 @@ func TestACountedRecordWaitsForTheFirstConnection(t *testing.T) {
 	})
 }
 
+func TestConnectedTellsWhetherAClientIsThere(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := NewHub(HubOptions{})
+		here, changed := h.Connected()
+		require.False(t, here)
+		require.False(t, closed(changed))
+		conn, err := h.Connect("a")
+		require.NoError(t, err)
+		require.True(t, closed(changed))
+		here, changed = h.Connected()
+		require.False(t, here, "nobody serves it yet, so it gets no records")
+		cl := serve(conn)
+		require.True(t, closed(changed))
+		here, changed = h.Connected()
+		require.True(t, here)
+		cl.leave()
+		<-cl.served
+		conn.Close()
+		require.True(t, closed(changed))
+		here, _ = h.Connected()
+		require.False(t, here)
+		stop(t, h)
+	})
+}
+
 func TestTheWaitForAConnectionEnds(t *testing.T) {
 	for name, tc := range map[string]struct {
 		end  func(context.CancelFunc, *Hub)

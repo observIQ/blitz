@@ -180,7 +180,7 @@ func TestEveryOutputCanBeMeasured(t *testing.T) {
 			for _, transport := range []config.SyslogTransport{config.SyslogTransportTCP, config.SyslogTransportUDP} {
 				path := writeConfig(t, fmt.Sprintf(`output: {type: %s, hec: {host: 127.0.0.1, port: 1, token: x, index: x, batchTimeout: 1s}, stdout: {flushInterval: 1s}, file: {path: '%s'}, syslog: {host: 127.0.0.1, port: 1, transport: %s},
   tcp: {host: 127.0.0.1, port: 1}, udp: {host: 127.0.0.1, port: 1}, otlp-grpc: {host: 127.0.0.1, port: 1}, flow: {host: 127.0.0.1, port: 1},
-  prometheus-scrape: {listenAddress: '127.0.0.1:0'}, prometheus-remote-write: {endpoint: 'http://127.0.0.1:1/'}}
+  prometheus-scrape: {listenAddress: '127.0.0.1:0'}, sse: {listenAddress: '127.0.0.1:0'}, prometheus-remote-write: {endpoint: 'http://127.0.0.1:1/'}}
 generator: {type: json}`, typ, filepath.Join(t.TempDir(), "x"), transport))
 				cfg, err := loadConfig(viper.New(), path)
 				require.NoError(t, err)

@@ -205,6 +205,8 @@ func getTestOverrideFlagsArgs() []string {
 		"--output-prometheus-scrape-metricspath", "/flagmetrics",
 		"--output-prometheus-scrape-emittimestamps", "true",
 		"--output-prometheus-scrape-metricexpiration", "7m",
+		"--output-sse-listenaddress", "127.0.0.1:18080",
+		"--output-sse-path", "/flagevents",
 		"--output-stdout-flushinterval", "50ms",
 		"--metrics-port", "8080",
 		"--telemetry-traces-otlpendpoint", "traces.example:4317",
@@ -422,6 +424,8 @@ func getTestOverrideEnvs() map[string]string {
 		"BLITZ_OUTPUT_PROMETHEUS_SCRAPE_METRICSPATH":             "/envmetrics",
 		"BLITZ_OUTPUT_PROMETHEUS_SCRAPE_EMITTIMESTAMPS":          "true",
 		"BLITZ_OUTPUT_PROMETHEUS_SCRAPE_METRICEXPIRATION":        "9m",
+		"BLITZ_OUTPUT_SSE_LISTENADDRESS":                         "127.0.0.1:28080",
+		"BLITZ_OUTPUT_SSE_PATH":                                  "/envevents",
 		"BLITZ_OUTPUT_HEC_ENABLE_TLS":                            "false",
 		"BLITZ_OUTPUT_HEC_TLS_CERT":                              "/env/hec_cert.pem",
 		"BLITZ_OUTPUT_HEC_TLS_KEY":                               "/env/hec_key.pem",
@@ -708,6 +712,7 @@ func TestOverrideDefaults(t *testing.T) {
 				MetricsPath:      DefaultPromScrapeMetricsPath,
 				MetricExpiration: DefaultPromScrapeMetricExpiration,
 			},
+			SSE: SSEOutputConfig{ListenAddress: DefaultSSEListenAddress, Path: DefaultSSEPath},
 		},
 		Metrics: Metrics{
 			Port: DefaultMetricsPort,
@@ -999,6 +1004,7 @@ func TestOverrideFlags(t *testing.T) {
 				EmitTimestamps:   true,
 				MetricExpiration: 7 * time.Minute,
 			},
+			SSE: SSEOutputConfig{ListenAddress: "127.0.0.1:18080", Path: "/flagevents"},
 		},
 		Environment: EnvironmentConfig{SeedConfig: EnvironmentSeedConfig{
 			Shared:         i64(4294967297),
@@ -1318,6 +1324,7 @@ func TestOverrideEnvs(t *testing.T) {
 				EmitTimestamps:   true,
 				MetricExpiration: 9 * time.Minute,
 			},
+			SSE: SSEOutputConfig{ListenAddress: "127.0.0.1:28080", Path: "/envevents"},
 		},
 		Environment: EnvironmentConfig{SeedConfig: EnvironmentSeedConfig{
 			Shared:         i64(4294967298),

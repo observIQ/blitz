@@ -810,3 +810,139 @@ func TestReplay_UndeliveredLineLogsACause(t *testing.T) {
 	require.Len(t, queued, 1)
 	assert.Contains(t, queued[0].ContextMap(), "error")
 }
+
+// clients is an output to which clients connect.
+type clients struct {
+	mu      sync.Mutex
+	here    bool
+	changed chan struct{}
+}
+
+func (c *clients) set(here bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.here = here
+	close(c.changed)
+	c.changed = make(chan struct{})
+}
+
+func (c *clients) connected() (bool, <-chan struct{}) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.here, c.changed
+}
+
+const waitsForClient = "The replay waits until a client connects to the output"
+
+// newServedReplay starts a replay of three lines whose output has no client yet. Without a
+// count, tracker is nil.
+func newServedReplay(t *testing.T, tracker *count.Tracker, consumer embed.LogConsumer) (*FileLogGenerator, *clients, func() int) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "capture.log")
+	writeFile(t, path, "a\nb\nc\n")
+	core, logs := observer.New(zap.InfoLevel)
+	gen, err := New(zap.New(core), 1, time.Millisecond, path, true, 0, consumer, nil, embed.NopTelemetry())
+	require.NoError(t, err)
+	require.NoError(t, gen.SetReplay())
+	if tracker != nil {
+		gen.SetCountTracker(tracker)
+	}
+	c := &clients{changed: make(chan struct{})}
+	gen.WaitForClient(c.connected)
+	require.NoError(t, gen.Start(context.Background()))
+	return gen, c, func() int { return logs.FilterMessage(waitsForClient).Len() }
+}
+
+// waitsAgain waits until the replay has said n times that it waits, and checks that it sends
+// nothing beyond the lines it has sent.
+func waitsAgain(t *testing.T, waits func() int, n int, consumer *mockConsumer, sent int) {
+	t.Helper()
+	require.Eventually(t, func() bool { return waits() == n }, 5*time.Second, time.Millisecond)
+	require.Never(t, func() bool { return len(consumer.getWrites()) != sent || waits() != n }, 100*time.Millisecond, 5*time.Millisecond)
+}
+
+func TestReplay_WaitsForTheFirstClient(t *testing.T) {
+	for name, tracker := range map[string]*count.Tracker{"with a count": count.NewTracker(3), "without": nil} {
+		t.Run(name, func(t *testing.T) {
+			consumer := newMockConsumer()
+			gen, c, waits := newServedReplay(t, tracker, consumer)
+			defer stop(t, gen)
+			waitsAgain(t, waits, 1, consumer, 0)
+			c.set(false) // Somebody came, and was gone before the replay looked.
+			waitsAgain(t, waits, 1, consumer, 0)
+			require.NoError(t, gen.Load().Set(1, 2*time.Millisecond))
+			waitsAgain(t, waits, 1, consumer, 0)
+			c.set(true)
+			require.Eventually(t, func() bool { return len(consumer.getWrites()) == 3 }, 5*time.Second, time.Millisecond)
+			assert.Equal(t, []string{"a", "b", "c"}, messages(consumer))
+			if tracker != nil {
+				waitDone(t, tracker)
+			}
+		})
+	}
+}
+
+func TestReplay_StopsWhileItWaitsForAClient(t *testing.T) {
+	consumer := newMockConsumer()
+	gen, _, waits := newServedReplay(t, count.NewTracker(3), consumer)
+	waitsAgain(t, waits, 1, consumer, 0)
+	stop(t, gen)
+	require.Empty(t, consumer.getWrites())
+}
+
+// TestReplay_GoesOnWhenTheClientLeaves pins that only the start of a pass waits.
+func TestReplay_GoesOnWhenTheClientLeaves(t *testing.T) {
+	tracker := count.NewTracker(3)
+	var c *clients
+	consumer := &hookConsumer{mockConsumer: newMockConsumer(), onSend: func(line string) error {
+		if line == "a" {
+			c.set(false)
+		}
+		return nil
+	}}
+	gen, served, waits := newServedReplay(t, tracker, consumer)
+	defer stop(t, gen)
+	c = served
+	c.set(true)
+	waitDone(t, tracker)
+	require.Equal(t, []string{"a", "b", "c"}, messages(consumer.mockConsumer))
+	require.LessOrEqual(t, waits(), 1, "it waited in the middle of the pass")
+}
+
+// TestReplay_EachPassWaitsForAClient starts the count over while the replay waits, at its
+// end, and in the middle.
+func TestReplay_EachPassWaitsForAClient(t *testing.T) {
+	tracker := count.NewTracker(3)
+	reached, middle := make(chan struct{}, 10), make(chan struct{})
+	consumer := &hookConsumer{mockConsumer: newMockConsumer(), onSend: func(line string) error {
+		if line == "b" {
+			reached <- struct{}{}
+			<-middle
+		}
+		return nil
+	}}
+	gen, c, waits := newServedReplay(t, tracker, consumer)
+	defer stop(t, gen)
+	waitsAgain(t, waits, 1, consumer.mockConsumer, 0)
+	tracker.Reset()
+	waitsAgain(t, waits, 1, consumer.mockConsumer, 0)
+	c.set(true)
+	<-reached
+	c.set(false)
+	tracker.Reset()
+	close(middle)
+	waitsAgain(t, waits, 2, consumer.mockConsumer, 2)
+	c.set(true)
+	waitDone(t, tracker)
+	require.Equal(t, []string{"a", "b", "a", "b", "c"}, messages(consumer.mockConsumer))
+	c.set(false)
+	waitsAgain(t, waits, 2, consumer.mockConsumer, 5)
+	tracker.Reset()
+	waitsAgain(t, waits, 3, consumer.mockConsumer, 5)
+	c.set(true)
+	waitDone(t, tracker)
+	require.Equal(t, []string{"a", "b", "a", "b", "c", "a", "b", "c"}, messages(consumer.mockConsumer))
+	tracker.Reset()
+	waitDone(t, tracker)
+	require.Equal(t, 3, waits(), "a client that stays is there for the next pass")
+}

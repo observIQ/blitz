@@ -156,6 +156,13 @@ func TestPrometheusScrapeOutputErrorNamesItsType(t *testing.T) {
 	}
 }
 
+func TestSSEOutputErrorNamesItsType(t *testing.T) {
+	err := (&Output{Type: OutputTypeSSE, SSE: SSEOutputConfig{Path: "events"}}).Validate()
+	if err == nil || !strings.Contains(err.Error(), "sse output validation failed") {
+		t.Fatalf("Validate() = %v, want an sse output validation error", err)
+	}
+}
+
 // TestF5GeneratorErrorNamesItsType pins that an invalid F5 generator's error
 // says which generator failed.
 func TestF5GeneratorErrorNamesItsType(t *testing.T) {

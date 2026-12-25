@@ -40,6 +40,7 @@ func defaultOutput(t *testing.T, typ config.OutputType) config.Output {
 		config.OutputTypeFlow:                  "  flow:\n    host: 127.0.0.1\n    port: 9\n",
 		config.OutputTypePrometheusRemoteWrite: "  prometheus-remote-write:\n    endpoint: http://127.0.0.1:9/api/v1/write\n",
 		config.OutputTypePrometheusScrape:      "  prometheus-scrape:\n    listenAddress: 127.0.0.1:0\n",
+		config.OutputTypeSSE:                   "  sse:\n    listenAddress: 127.0.0.1:0\n",
 	}
 	cfg, err := blitzconfig.Load([]byte(fmt.Sprintf("output:\n  type: %s\n%s", typ, required[typ])), blitzconfig.LoadOpts{})
 	require.NoError(t, err)
@@ -132,6 +133,8 @@ func TestBuildOutput_EveryType(t *testing.T) {
 		{name: "prometheus-scrape busy address", typ: config.OutputTypePrometheusScrape, mutate: func(o *config.Output) {
 			o.PrometheusScrape.ListenAddress = busy
 		}, wantErr: "listen"},
+		{name: "sse", typ: config.OutputTypeSSE},
+		{name: "sse busy address", typ: config.OutputTypeSSE, mutate: func(o *config.Output) { o.SSE.ListenAddress = busy }, wantErr: "listen"},
 	}
 	covered := map[config.OutputType]bool{}
 	for _, tc := range cases {

@@ -36,7 +36,7 @@ func TestTypeCompletionCoversEveryType(t *testing.T) {
 		"generator-type": {"nop", "json", "winevt", "wel", "palo-alto", "apache-common", "apache-combined",
 			"apache-error", "nginx", "postgres", "kubernetes", "filegen", "okta", "hostmetrics", "hardware", "traces", "fix", "flow", "f5"},
 		"output-type": {"nop", "stdout", "tcp", "udp", "syslog", "otlp-grpc", "file", "hec", "flow",
-			"prometheus-remote-write", "prometheus-scrape"},
+			"prometheus-remote-write", "prometheus-scrape", "sse"},
 	} {
 		complete, ok := root.GetFlagCompletionFunc(flag)
 		require.True(t, ok, flag)
