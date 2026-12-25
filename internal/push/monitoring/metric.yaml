@@ -1,5 +1,23 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/open-telemetry/weaver/refs/heads/main/schemas/semconv.schema.json
 groups:
+- id: push.connections
+  type: metric
+  metric_name: "blitz.push.connections"
+  stability: stable
+  brief: "current number of clients that are connected to the output"
+  instrument: gauge
+  unit: "{connection}"
+  annotations:
+    exported: true
+    observable: true
+  attributes:
+    - id: output_type
+      type: string
+      stability: stable
+      requirement_level: required
+      brief: "type of output"
+      examples: ["sse"]
+
 - id: push.entries_dropped
   type: metric
   metric_name: "blitz.push.entries_dropped"

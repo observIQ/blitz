@@ -38,6 +38,7 @@ blitz.<component>.<metric_name>
 - **Generator metrics**: `blitz.generator.*` with a required `generator_type` attribute (e.g., `json`, `apache`, `kubernetes`)
 - **Output metrics**: `blitz.output.*` with a required `output_type` attribute (e.g., `tcp`, `udp`, `file`, `otlp-grpc`, `hec`)
 - **HEC-specific metrics**: `blitz.output.hec.*` for metrics unique to the Splunk HEC output
+- **Push metrics**: `blitz.push.*` with a required `output_type` attribute, for outputs that clients connect to
 - **Plugin metrics**: `blitz.plugin.*` with a required `plugin_name` attribute
 - **Routing metrics**: `blitz.routing.*` with a required `producer` attribute, for the records of plugins
 
@@ -103,6 +104,29 @@ The Splunk HEC output exposes additional metrics for batch and ACK tracking:
 
 These metrics are in addition to the shared output metrics (which use `output_type="hec"`).
 
+## Push Metrics
+
+An output that clients connect to, such as `sse`, has these metrics in addition to the shared
+output metrics:
+
+| Metric | Type | Unit | Description |
+|--------|------|------|-------------|
+| `blitz.push.connections` | Observable Gauge | `{connection}` | Current number of clients that are connected to the output |
+| `blitz.push.entries_dropped` | Counter | `{entry}` | Total number of entries that a client did not get, counted for each client. Also carries `telemetry_type` and `drop_reason` |
+
+| `drop_reason` | Meaning |
+|---------------|---------|
+| `full` | The queue of the client was full, and its protocol drops new entries |
+| `evicted` | Newer entries took its place in the queue |
+| `timeout` | The client was not ready before the generator gave up on the write |
+| `closed` | The connection ended first |
+
+In the shared metrics, `entries_received` counts an entry once. `entry_rate`, `request_size`,
+`request_latency` and `send_errors` count it for each client it was written to. An entry that
+nobody was connected for is only in `entries_received`.
+
+For details, see [`internal/push/monitoring.md`](../internal/push/monitoring.md).
+
 ## Coordination Metrics
 
 Exposed only when [coordination](coordination.md) is on.
@@ -164,6 +188,7 @@ Metrics are defined in YAML registry files and generated using OTel Weaver. To a
    - Generator metrics: `generator/monitoring/metric.yaml`
    - Output metrics: `output/monitoring/metric.yaml`
    - HEC-specific metrics: `output/hec/monitoring/metric.yaml`
+   - Push metrics: `internal/push/monitoring/metric.yaml`
    - Coordination metrics: `coordination/monitoring/metric.yaml`
    - Plugin metrics: `internal/pluginhost/monitoring/metric.yaml`
    - Routing and plugin tick metrics: `internal/routing/monitoring/metric.yaml`

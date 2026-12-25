@@ -4,11 +4,31 @@
 
 | Metric | Type | Unit | Description |
 |--------|------|------|-------------|
+| [`blitz.push.connections`](#blitzpushconnections) | Gauge | `{connection}` | current number of clients that are connected to the output |
 | [`blitz.push.entries_dropped`](#blitzpushentries_dropped) | Counter | `{entry}` | total number of entries that a push connection did not get, counted for each connection |
 
 ---
 
 ## Metrics Detail
+
+### blitz.push.connections
+
+| Property | Value |
+|----------|-------|
+| **Type** | Gauge |
+| **Unit** | `{connection}` |
+| **Meter** | `push` |
+| **Stability** | Stable |
+| **Description** | current number of clients that are connected to the output |
+| **Attributes** |`output_type` |
+
+**Attributes:**
+
+| Name | Type | Required | Values |
+|------|------|----------|--------|
+| `output_type` | string | ✓ | - |
+
+---
 
 ### blitz.push.entries_dropped
 

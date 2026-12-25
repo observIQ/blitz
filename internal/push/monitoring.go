@@ -63,6 +63,11 @@ func (m blitzPushEntriesDroppedCounterType) Add(ctx context.Context, value int64
 	}
 }
 
+// ObservableCallbacks defines the callback interface for observable metrics
+type ObservableCallbacks interface {
+	ObserveBlitzPushConnections(ctx context.Context, observer metric.Int64Observer) error
+}
+
 // Attribute value options (provider-independent)
 var (
 	attrDropReasonFull    = attribute.String(attrDropReason, string(dropReasonFull))
@@ -106,4 +111,20 @@ func NewMetrics(mp metric.MeterProvider) (*Metrics, error) {
 	m.BlitzPushEntriesDroppedCounter = blitzPushEntriesDroppedCounterType{counter: BlitzPushEntriesDroppedCounterRaw}
 
 	return m, errs
+}
+
+// InitObservable registers the observable instruments against callbacks. Call
+// it once, after NewMetrics, from the component that owns the observed state.
+func (m *Metrics) InitObservable(callbacks ObservableCallbacks) error {
+	var err, errs error
+
+	_, err = m.pushMeter.Int64ObservableGauge(
+		"blitz.push.connections",
+		metric.WithDescription("current number of clients that are connected to the output"),
+		metric.WithUnit("{connection}"),
+		metric.WithInt64Callback(callbacks.ObserveBlitzPushConnections),
+	)
+	errs = errors.Join(errs, err)
+
+	return errs
 }

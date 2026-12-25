@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/observiq/blitz/internal/config"
+	"github.com/observiq/blitz/internal/netlimit"
 )
 
 // maxSocketPath is the longest path of a socket that every system takes. macOS has the
@@ -93,7 +94,7 @@ func listenSocket(ctx context.Context, path string) (net.Listener, error) {
 		_ = l.Close()
 		return nil, fmt.Errorf("restrict the socket: %w", err) // Safety net: it is this user's.
 	}
-	return &limitListener{Listener: l, free: make(chan struct{}, maxConnections)}, nil
+	return netlimit.Listener(l, maxConnections), nil
 }
 
 // lockSocket keeps other starts away from path until the returned function is called. A

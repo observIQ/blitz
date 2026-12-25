@@ -16,6 +16,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/observiq/blitz/internal/config"
+	"github.com/observiq/blitz/internal/netlimit"
 )
 
 // The limits of a server. Nobody needs more to change a load.
@@ -95,7 +96,7 @@ func (s *Server) listenTCP(ctx context.Context, cfg config.Control) error {
 		return err
 	}
 	s.where = cfg.Transport + "://" + l.Addr().String()
-	s.listener = &limitListener{Listener: l, free: make(chan struct{}, maxConnections)}
+	s.listener = netlimit.Listener(l, maxConnections)
 	if tlsConfig != nil {
 		s.listener = tls.NewListener(s.listener, tlsConfig)
 	}
@@ -142,33 +143,6 @@ func (s *Server) Stop() {
 		_ = server.Close()
 	}
 	_ = s.listener.Close() // In case Shutdown came before the goroutine of Serve.
-}
-
-// limitListener accepts no further connection while it has too many.
-type limitListener struct {
-	net.Listener
-	free chan struct{}
-}
-
-func (l *limitListener) Accept() (net.Conn, error) {
-	// A close does not end this wait, but the timeouts of the connections do.
-	l.free <- struct{}{}
-	conn, err := l.Listener.Accept()
-	if err != nil {
-		<-l.free
-		return nil, err
-	}
-	return &limitedConn{Conn: conn, release: sync.OnceFunc(func() { <-l.free })}, nil
-}
-
-type limitedConn struct {
-	net.Conn
-	release func()
-}
-
-func (c *limitedConn) Close() error {
-	defer c.release()
-	return c.Conn.Close()
 }
 
 type resolver interface {

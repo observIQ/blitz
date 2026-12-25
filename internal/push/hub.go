@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
@@ -70,7 +72,7 @@ func NewHub(opts HubOptions) *Hub {
 		logger.Warn("the metrics of the push connections are off", zap.Error(err))
 		metrics = nil
 	}
-	return &Hub{
+	h := &Hub{
 		registry: NewRegistry(opts.Hooks), selector: opts.Selector, encode: opts.Encode, stopping: make(chan struct{}),
 		name: opts.OutputType, metrics: metrics,
 		// As for a fan-out: the first in a second, and then one of a hundred.
@@ -78,6 +80,21 @@ func NewHub(opts HubOptions) *Hub {
 			return zapcore.NewSamplerWithOptions(core, time.Second, 1, 100)
 		})),
 	}
+	if metrics != nil {
+		if err := metrics.InitObservable(gauges{h}); err != nil { // Safety net, as above.
+			logger.Warn("the number of push connections is not in the metrics", zap.Error(err))
+		}
+	}
+	return h
+}
+
+// gauges are the metrics that are read when somebody asks for them.
+type gauges struct{ hub *Hub }
+
+// ObserveBlitzPushConnections implements ObservableCallbacks.
+func (g gauges) ObserveBlitzPushConnections(_ context.Context, observer metric.Int64Observer) error {
+	observer.Observe(int64(g.hub.registry.Len()), metric.WithAttributes(attribute.String(attrOutputType, g.hub.name)))
+	return nil
 }
 
 // ConnOption changes what is special about one connection.
