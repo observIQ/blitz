@@ -29,6 +29,7 @@ func generated(t *testing.T) *datagen.Environment {
 	seeds := datagen.NewSeedConfig()
 	seeds.Shared = 42
 	env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{
+		DomainType:      datagen.DomainWindows,
 		Now:             fixedNow,
 		NetworkCount:    6,
 		RequiredHosts:   []datagen.HostRequirement{{OS: datagen.OSESXi}},
@@ -84,11 +85,28 @@ func TestRoundTripEmptyEnvironment(t *testing.T) {
 	assert.Equal(t, &datagen.Environment{}, fromBytes(t, toBytes(t, &datagen.Environment{})))
 }
 
+// A Samba domain arrives as one, and a domain whose sender does not tell the type has
+// Windows controllers.
+func TestDomainTypeOnTheWire(t *testing.T) {
+	want, err := datagen.GenerateEnvironment(datagen.NewSeedConfig(), &datagen.EnvironmentOpts{DomainType: datagen.DomainSamba, SystemCount: 5, Now: time.Now().UTC()})
+	require.NoError(t, err)
+	got := fromBytes(t, toBytes(t, want))
+	require.Equal(t, want.Domain, got.Domain)
+	require.Equal(t, want.Certificates, got.Certificates)
+
+	pb, err := ToProto(&datagen.Environment{Domain: &datagen.DomainIdentity{Name: "corp.example.com"}})
+	require.NoError(t, err)
+	require.Empty(t, pb.GetDomain().GetType())
+	old, err := FromProto(pb)
+	require.NoError(t, err)
+	require.Equal(t, datagen.DomainWindows, old.Domain.Type)
+}
+
 // Presence of a sub-message survives, even when every field in it is zero: a
 // nil capability means the device lacks it.
 func TestRoundTripKeepsPresence(t *testing.T) {
 	want := &datagen.Environment{
-		Domain: &datagen.DomainIdentity{CA: &datagen.CertAuthority{}},
+		Domain: &datagen.DomainIdentity{Type: datagen.DomainWindows, CA: &datagen.CertAuthority{}},
 		NetworkSystems: []*datagen.NetworkSystemIdentity{
 			{Firewall: &datagen.FirewallCapability{}},
 			{L3Routing: &datagen.L3RoutingCapability{}},

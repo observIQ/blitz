@@ -12,6 +12,7 @@ func TestGenerateEnvironment(t *testing.T) {
 	seeds := NewSeedConfig()
 	seeds.Shared = 42
 	opts := &EnvironmentOpts{
+		DomainType:   DomainWindows,
 		DomainName:   "contoso.com",
 		SystemCount:  10,
 		UserCount:    20,
@@ -179,8 +180,11 @@ func TestGenerateEnvironmentDefaults(t *testing.T) {
 		t.Fatalf("GenerateEnvironment: %v", err)
 	}
 
-	if env.Domain.Name != "blitz.local" {
-		t.Errorf("default domain should be 'blitz.local', got %q", env.Domain.Name)
+	if env.Domain != nil {
+		t.Errorf("no domain was requested, got %q", env.Domain.Name)
+	}
+	if env.DNSSuffix != "blitz.local" {
+		t.Errorf("default DNS suffix should be 'blitz.local', got %q", env.DNSSuffix)
 	}
 	if len(env.Systems) != 20 {
 		t.Errorf("default system count should be 20, got %d", len(env.Systems))
@@ -199,6 +203,7 @@ func TestGenerateEnvironmentDeterministic(t *testing.T) {
 	seeds2 := NewSeedConfig()
 	seeds2.Shared = 42
 	opts := &EnvironmentOpts{
+		DomainType:  DomainWindows,
 		SystemCount: 5,
 		UserCount:   10,
 		GroupCount:  5,
@@ -295,7 +300,7 @@ func TestGenerateEnvironmentPerTypeSeedsIndependent(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	base := NewSeedConfig()
 	base.Shared = 42
-	opts := &EnvironmentOpts{SystemCount: 5, UserCount: 5, GroupCount: 5, NetworkCount: 4, Now: now}
+	opts := &EnvironmentOpts{DomainType: DomainWindows, SystemCount: 5, UserCount: 5, GroupCount: 5, NetworkCount: 4, Now: now}
 
 	envA, err := GenerateEnvironment(base, opts)
 	if err != nil {
@@ -350,11 +355,11 @@ func TestGenerateEnvironmentCARelativeValidityWindow(t *testing.T) {
 	seeds := NewSeedConfig()
 	seeds.Shared = 42
 
-	envA, err := GenerateEnvironment(seeds, &EnvironmentOpts{SystemCount: 1, UserCount: 1, GroupCount: 5})
+	envA, err := GenerateEnvironment(seeds, &EnvironmentOpts{DomainType: DomainWindows, SystemCount: 1, UserCount: 1, GroupCount: 5})
 	if err != nil {
 		t.Fatalf("GenerateEnvironment: %v", err)
 	}
-	envB, err := GenerateEnvironment(seeds, &EnvironmentOpts{SystemCount: 1, UserCount: 1, GroupCount: 5})
+	envB, err := GenerateEnvironment(seeds, &EnvironmentOpts{DomainType: DomainWindows, SystemCount: 1, UserCount: 1, GroupCount: 5})
 	if err != nil {
 		t.Fatalf("GenerateEnvironment: %v", err)
 	}
@@ -381,7 +386,7 @@ func TestSystemHostnamesAreUnique(t *testing.T) {
 		{OS: OSWindows, Roles: []SystemRole{RoleDC, RoleServer, RoleWorkstation}},
 		{OS: OSWindows, Roles: []SystemRole{RoleDC}},
 	}
-	for _, opts := range []EnvironmentOpts{{}, {SystemCount: 1, RequiredHosts: required}} {
+	for _, opts := range []EnvironmentOpts{{DomainType: DomainWindows}, {DomainType: DomainWindows, SystemCount: 1, RequiredHosts: required}} {
 		for seed := int64(0); seed < 500; seed++ {
 			seeds := NewSeedConfig()
 			seeds.Shared = seed
@@ -411,7 +416,7 @@ func TestGenerateEnvironmentFixedNow(t *testing.T) {
 	seeds := NewSeedConfig()
 	seeds.Shared = 42
 	mk := func() *Environment {
-		env, err := GenerateEnvironment(seeds, &EnvironmentOpts{Now: now})
+		env, err := GenerateEnvironment(seeds, &EnvironmentOpts{DomainType: DomainWindows, Now: now})
 		if err != nil {
 			t.Fatalf("GenerateEnvironment: %v", err)
 		}

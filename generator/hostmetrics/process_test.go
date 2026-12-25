@@ -150,7 +150,26 @@ func readings(points []embed.MetricPoint) []reading {
 	return out
 }
 
-func (r *rig) processes() []reading { return readings(r.next()) }
+// collected are the attributes of a process that the collector's process scraper sends.
+var collected = []string{
+	"process.pid", "process.parent_pid", "process.executable.name", "process.executable.path",
+	"process.command", "process.command_line", "process.owner", "process.cgroup",
+}
+
+// processes returns the processes of the next scrape. None of them, in any test, has an
+// attribute that the collector does not send.
+func (r *rig) processes() []reading {
+	r.t.Helper()
+	ps := readings(r.next())
+	for _, p := range ps {
+		for name := range p.resource {
+			if strings.HasPrefix(name, "process.") {
+				require.Contains(r.t, collected, name, "the collector does not send it, but %s has it", p.name())
+			}
+		}
+	}
+	return ps
+}
 
 // named returns the processes whose title, command line or name starts with s.
 func named(ps []reading, s string) []reading {

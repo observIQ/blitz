@@ -86,6 +86,7 @@ func trafficEnvironment(t *testing.T, gens []config.Generator) *datagen.Environm
 	t.Helper()
 	seed := int64(39) // whose postgres, traces and nginx have clients elsewhere
 	env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{
+		DomainName: "corp.example.com",
 		SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Traffic: config.EnvironmentTraffic{Enabled: true},
 	}, gens)
 	require.NoError(t, err)

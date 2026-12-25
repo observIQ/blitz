@@ -53,7 +53,7 @@ func allGenerators() []config.Generator {
 // however small the configured fleet and whatever the provider itself runs.
 func TestSharedEnvironmentSuitsAnyInstance(t *testing.T) {
 	for seed := range int64(5) {
-		envCfg := config.EnvironmentConfig{SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Counts: config.EnvironmentCounts{Systems: 1, NetworkSystems: 1}}
+		envCfg := config.EnvironmentConfig{DomainName: "corp.example.com", SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Counts: config.EnvironmentCounts{Systems: 1, NetworkSystems: 1}}
 		env, err := buildSharedEnvironment(zap.NewNop(), envCfg, []config.Generator{{Type: config.GeneratorTypeJSON}})
 		require.NoError(t, err)
 		env = overTheWire(t, env)
@@ -74,10 +74,11 @@ func TestSharedEnvironmentSuitsAnyInstance(t *testing.T) {
 }
 
 // sharedWith returns the environment another instance gets from a provider
-// that runs only a json generator on a fleet of one system.
+// that runs only a json generator on a fleet of one system in a domain.
 func sharedWith(t *testing.T, seed int64) *datagen.Environment {
 	t.Helper()
 	env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{
+		DomainName: "corp.example.com",
 		SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Counts: config.EnvironmentCounts{Systems: 1},
 	}, []config.Generator{{Type: config.GeneratorTypeJSON}})
 	require.NoError(t, err)

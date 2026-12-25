@@ -24,10 +24,10 @@ func drawnFleet(t *testing.T, seed int64, opts EnvironmentOpts) *Environment {
 	o := defaultOpts(&opts)
 	domain := GenerateDomainIdentity(seed, o.DomainName, o.Now)
 	networks := generateNetworksList(seed, o.NetworkCount)
-	systems, err := generateSystems(seed, seed, seed, o.SystemCount, o.RequiredHosts, domain, networks, o.Now, nil)
+	systems, err := generateSystems(seed, seed, seed, o.SystemCount, o.RequiredHosts, DomainWindows, domain, networks, o.Now, nil)
 	require.NoError(t, err)
 	env := &Environment{
-		Domain: domain, Networks: networks, Systems: systems,
+		DNSSuffix: o.DomainName, Domain: domain, Networks: networks, Systems: systems,
 		StorageSystems: generateStorageSystems(seed, o.StorageSystemCount, networks),
 		NetworkSystems: generateNetworkSystems(seed, o.NetworkSystemCount, networks, o.RequiredVendors, o.RequiredRouters),
 	}
@@ -475,7 +475,7 @@ func TestGenerateEnvironmentReportsMissingAddresses(t *testing.T) {
 	orig := genSystems
 	defer func() { genSystems = orig }()
 	for _, systems := range [][]*SystemIdentity{{nowhere}, {{Hostname: "drawn"}, nowhere}} {
-		genSystems = func(_, _, _ int64, _ int, _ []HostRequirement, _ *DomainIdentity, _ []*NetworkIdentity, _ time.Time, _ *zap.Logger) ([]*SystemIdentity, error) {
+		genSystems = func(_, _, _ int64, _ int, _ []HostRequirement, _ DomainType, _ *DomainIdentity, _ []*NetworkIdentity, _ time.Time, _ *zap.Logger) ([]*SystemIdentity, error) {
 			return systems, nil
 		}
 		_, err := GenerateEnvironment(sharedSeed(1), &EnvironmentOpts{SystemCount: 1})
@@ -490,7 +490,7 @@ func TestGenerateEnvironmentReportsMissingAddresses(t *testing.T) {
 		s.full = true
 	}
 	opts := &EnvironmentOpts{Partitions: instanceNames(1), RequiredHosts: slices.Repeat([]HostRequirement{{OS: OSMacOS}}, 300)}
-	require.ErrorContains(t, addPartitions(env, newPlacer(1), book, sharedSeed(1), opts), `network "Workstation-LAN" is full: no room for another subnet`)
+	require.ErrorContains(t, addPartitions(env, newPlacer(1), book, sharedSeed(1), opts, env.Domain), `network "Workstation-LAN" is full: no room for another subnet`)
 }
 
 func TestValidateAddresses(t *testing.T) {

@@ -20,7 +20,7 @@ var tenMinutes = FailureOpts{Count: 4, Duration: 10 * time.Minute, Period: month
 
 func failingEnvironment(t testing.TB, seed int64, opts EnvironmentOpts) *Environment {
 	t.Helper()
-	opts.Now = changeStart
+	opts.DomainType, opts.Now = DomainWindows, changeStart
 	env, err := GenerateEnvironment(sharedSeed(seed), &opts)
 	require.NoError(t, err)
 	return env
@@ -59,7 +59,7 @@ func TestASeedReproducesTheFailures(t *testing.T) {
 
 	seeds := sharedSeed(5)
 	seeds.Failures = 6
-	opts.Now = changeStart
+	opts.DomainType, opts.Now = DomainWindows, changeStart
 	other, err := GenerateEnvironment(seeds, &opts)
 	require.NoError(t, err)
 	require.NotEqual(t, one.Failures, other.Failures)

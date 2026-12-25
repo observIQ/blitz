@@ -609,6 +609,7 @@ func TestLoadModules_ChangeEvents(t *testing.T) {
 	modules, err := config.LoadModules([]byte(`
 environment:
   counts: {systems: 6}
+  domain_name: corp.example.com
   seed_config: {shared: 130} # both hosts get a new version of their program
   change_events: {enabled: true, duration: 6s}
 generators:
@@ -685,6 +686,7 @@ func TestLoadModules_Failures(t *testing.T) {
 	modules, err := config.LoadModules([]byte(`
 environment:
   counts: {systems: 6}
+  domain_name: corp.example.com
   seed_config: {shared: 26} # a host is silent, and the web server fails at another time
   change_events: {duration: 12s}
   failures: {enabled: true}

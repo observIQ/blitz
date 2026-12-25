@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -55,17 +56,17 @@ func namesApplication(t config.GeneratorType) bool {
 // application holds the same fleet, and resolves every entry to the same
 // machine or device, as before generators were bound to applications, and that
 // such entries keep their machines beside application generators too. The
-// digests are those of that earlier code, with a domain controller in every fleet
-// that has a Windows server. They leave out the addresses, which datagen's
+// digests are those of that earlier code, for the fleets that had a domain controller
+// or a Windows server that could become one. They leave out the addresses, which datagen's
 // TestFleetsWithoutConflictsKeepTheirAddresses covers.
 func TestUnboundConfigsKeepTheirHosts(t *testing.T) {
 	want := map[string]string{
-		besideApplications: "1fd4d18da7ba72cbbd91ed638f188e2d43472209ed6fa5f85d7cc81192d7de06",
-		"servers":          "5bbf4cd1ce4f6a606f1fe8d0e02c170e8fb4ae64773faa3043c1712438d5b7d6",
-		"any host":         "aa77efec788af97cbccb869edb3f4431e368ffebeeab7c9469c693057ef5e5e6",
-		"os":               "a50a790ebf640feb13d014f1c83c7013adb984901ac1e0a1d901386299bc77ab",
-		"wel":              "1c59363480f8ad458bea1b08791ca75b9eadcb1a3214f90fe39bf8f765a81c69",
-		"appliances":       "e9ccfe334d31ebc16379db4ce694d84d95d7b103d8db0364993e43c4ab9fe51a",
+		besideApplications: "3781d562489a33d2d3ba710d0e9361b3817d37ee7f71b09b9236659799c5cbb5",
+		"servers":          "97132b62521ab603985b6537c9beaa28dbb4e674f126feca62ceabe64eabffd0",
+		"any host":         "c902bee36e3d679bf419460dec3ec7bb6146d4f9bc2f9f332c61e0f5fa780a3e",
+		"os":               "5da9ec2a649e529f301d1ba186d5ad23d6bc761e9d264d40309b81b9fe1c510d",
+		"wel":              "85af2e19781f320a35ba86caead12820abce42e5ba54c10ba0f8f235092775aa",
+		"appliances":       "04bdd57a18f52a0719a56c023b7fc27c71579627eeae266a25d1cdb3d0e16e45",
 	}
 	for name, gens := range unboundConfigs() {
 		t.Run(name, func(t *testing.T) {
@@ -74,10 +75,14 @@ func TestUnboundConfigsKeepTheirHosts(t *testing.T) {
 				for seed := int64(0); seed < 40; seed++ {
 					env, err := BuildEnvironment(zap.NewNop(), config.EnvironmentConfig{
 						SeedConfig: config.EnvironmentSeedConfig{Shared: &seed},
+						DomainType: string(datagen.DomainWindows),
 						Counts:     config.EnvironmentCounts{Systems: systems},
 					}, gens)
 					require.NoError(t, err)
 					require.NoError(t, datagen.ValidateAddresses(env))
+					if !slices.ContainsFunc(env.Systems[:systems], func(s *datagen.SystemIdentity) bool { return s.Role == datagen.RoleDC }) {
+						continue // a fleet that had no domain controller then
+					}
 					for _, s := range env.Systems {
 						if name == besideApplications {
 							break // application hosts may follow

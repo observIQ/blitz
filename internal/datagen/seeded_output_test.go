@@ -13,7 +13,7 @@ import (
 )
 
 // laterFields matches the empty fields that are newer than the hash.
-var laterFields = regexp.MustCompile(`,"BuiltForApps":false|,"Clock":null|,"Location":null|,"Hardware":null`)
+var laterFields = regexp.MustCompile(`,"BuiltForApps":false|,"Clock":null|,"Location":null|,"Hardware":null|"Type":"",`)
 
 // Adding machine types must not move anything a seed already produced: this is
 // the hash of 50 seeded environments. It changes only when a wrong value is corrected.
@@ -25,6 +25,7 @@ func TestEarlierIdentitiesKeepTheirSeededValues(t *testing.T) {
 		seeds := NewSeedConfig()
 		seeds.Shared = seed
 		env, err := GenerateEnvironment(seeds, &EnvironmentOpts{
+			DomainType:      DomainWindows,
 			Now:             time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC),
 			NetworkCount:    6,
 			RequiredVendors: []ApplianceVendor{VendorF5},
@@ -40,6 +41,7 @@ func TestEarlierIdentitiesKeepTheirSeededValues(t *testing.T) {
 		dropClocks(env)
 		dropLocations(env)
 		dropHardware(env)
+		env.Domain.Type = ""
 		b, err := json.Marshal([]any{env.Domain, env.Networks, env.Users, env.Groups, env.Systems, env.StorageSystems, env.NetworkSystems})
 		require.NoError(t, err)
 		_, _ = h.Write(laterFields.ReplaceAll(b, nil))

@@ -303,8 +303,8 @@ func TestIdentityResolvesOneHostname(t *testing.T) {
 
 // TestComputerAndDomainFollowDomainMembership pins real Windows behavior: a
 // domain-joined host writes its FQDN in <Computer> and its NetBIOS domain as
-// the account domain, while a workgroup host writes its bare name and
-// WORKGROUP. Payload fields keep the short computer name.
+// the account domain, while a workgroup host writes its bare name, WORKGROUP as
+// its own domain, and its name as that of its users, who are local.
 func TestComputerAndDomainFollowDomainMembership(t *testing.T) {
 	joined := &datagen.SystemIdentity{Hostname: "WIN-01", Domain: "contoso.local", OSInfo: datagen.OSInfo{Type: datagen.OSWindows}}
 	workgroup := &datagen.SystemIdentity{Hostname: "WIN-02", OSInfo: datagen.OSInfo{Type: datagen.OSWindows}}
@@ -344,7 +344,12 @@ func TestComputerAndDomainFollowDomainMembership(t *testing.T) {
 			assert.Contains(t, cons.messages[0], "<Computer>"+tc.wantXML+"</Computer>")
 			assert.Equal(t, tc.wantShort, gen.opts.Computer)
 			assert.Equal(t, tc.wantShort, gen.static.Record()["host.name"])
-			assert.Equal(t, tc.wantDomain, gen.opts.DomainName)
+			wantUsers, wantWorkgroup := tc.wantDomain, ""
+			if tc.wantDomain == "WORKGROUP" {
+				wantUsers, wantWorkgroup = tc.wantShort, "WORKGROUP"
+			}
+			assert.Equal(t, wantUsers, gen.opts.DomainName)
+			assert.Equal(t, wantWorkgroup, gen.opts.Workgroup)
 			assert.Equal(t, tc.wantDomain, gen.static.Record()["wel.domain"])
 		})
 	}
@@ -581,4 +586,29 @@ func TestARebootEndsSessionsAndProcesses(t *testing.T) {
 		}
 	}
 	require.NotZero(t, ended, "sessions from after the reboot still end")
+}
+
+// A host in no domain logs no event of a domain controller, whatever its role says.
+func TestADomainControllerWithoutADomain(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	cfg := Config{
+		Logger: zap.New(core), Workers: 1, Rate: time.Second, Consumer: &mockConsumer{},
+		Role: catalog.RoleDC, Domain: "workgroup",
+	}
+	gen, err := New(cfg)
+	require.NoError(t, err)
+	require.NotContains(t, gen.channels, "Directory Service")
+	require.NotContains(t, gen.channels, "DNS Server")
+	require.Equal(t, 1, logs.FilterMessageSnippet("no domain").Len())
+
+	cfg.Channels = []string{"Directory Service"}
+	_, err = New(cfg)
+	require.ErrorContains(t, err, `no events available for role "dc"`)
+
+	cfg.Domain = "contoso.local"
+	logs.TakeAll()
+	gen, err = New(cfg)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Directory Service"}, gen.channels)
+	require.Zero(t, logs.Len(), "a domain controller with a domain is as it should be")
 }

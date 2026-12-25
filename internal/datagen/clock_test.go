@@ -1,6 +1,7 @@
 package datagen
 
 import (
+	"cmp"
 	"math"
 	"strings"
 	"sync"
@@ -156,8 +157,10 @@ func TestClockReadingsArePinned(t *testing.T) {
 	}
 }
 
+// clockEnvironment builds an environment at clockNow, with a domain.
 func clockEnvironment(t *testing.T, seeds *SeedConfig, opts EnvironmentOpts) *Environment {
 	t.Helper()
+	opts.DomainType = cmp.Or(opts.DomainType, DomainWindows)
 	opts.Now = clockNow
 	env, err := GenerateEnvironment(seeds, &opts)
 	require.NoError(t, err)
@@ -184,10 +187,12 @@ func TestEveryMachineIsInTheHierarchy(t *testing.T) {
 	members, standalone := 0, 0
 	for seed := range int64(100) {
 		opts := EnvironmentOpts{RequiredHosts: []HostRequirement{{OS: OSESXi}, {OS: OSAIX}}}
-		if seed >= 50 {
-			opts.SystemCount = 2 // too few for a server that is the DC in each of them
+		var env *Environment
+		if seed < 50 {
+			env = clockEnvironment(t, sharedSeed(seed), opts)
+		} else {
+			env = withoutDomain(t, seed, opts)
 		}
-		env := clockEnvironment(t, sharedSeed(seed), opts)
 		_, err := NewTimeCoordinator(env)
 		require.NoError(t, err)
 
@@ -238,7 +243,7 @@ func TestEveryMachineIsInTheHierarchy(t *testing.T) {
 		}
 	}
 	assert.NotZero(t, members)
-	assert.NotZero(t, standalone, "some fleet has no DC")
+	assert.NotZero(t, standalone, "some fleet has no domain")
 }
 
 // Each machine's error grows between synchronizations and stays within what

@@ -31,6 +31,7 @@ import (
 func TestTheDocumentedScenario(t *testing.T) {
 	seed := int64(1741)
 	cfg := config.EnvironmentConfig{
+		DomainName: "corp.example.com",
 		SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Failures: config.EnvironmentFailures{Enabled: true},
 		ChangeEvents: config.EnvironmentChangeEvents{Duration: 5 * time.Minute},
 	}

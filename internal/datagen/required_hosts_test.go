@@ -21,7 +21,7 @@ func TestRequiredHostsAlwaysPresent(t *testing.T) {
 	}
 	for seed := int64(0); seed < 200; seed++ {
 		build := func() *Environment {
-			env, err := GenerateEnvironment(seeds(seed), &EnvironmentOpts{SystemCount: 5, RequiredHosts: reqs})
+			env, err := GenerateEnvironment(seeds(seed), &EnvironmentOpts{DomainType: DomainWindows, SystemCount: 5, RequiredHosts: reqs})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -37,7 +37,7 @@ func TestRequiredHostsAlwaysPresent(t *testing.T) {
 				t.Fatalf("seed %d: %+v host not deterministic: %s then %s", seed, req, s.Hostname, again.Hostname)
 			}
 		}
-		plain, err := GenerateEnvironment(seeds(seed), &EnvironmentOpts{SystemCount: 5})
+		plain, err := GenerateEnvironment(seeds(seed), &EnvironmentOpts{DomainType: DomainWindows, SystemCount: 5})
 		if err != nil {
 			t.Fatal(err)
 		}

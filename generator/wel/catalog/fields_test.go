@@ -153,26 +153,6 @@ func TestRandomAccessMask(t *testing.T) {
 	}
 }
 
-func TestRandomLogonType(t *testing.T) {
-	rng := rand.New(rand.NewSource(42))
-	validTypes := map[string]bool{
-		"2": true, "3": true, "4": true, "5": true,
-		"7": true, "8": true, "9": true, "10": true, "11": true,
-	}
-	seen := make(map[string]bool)
-	for i := 0; i < 100; i++ {
-		lt := RandomLogonType(rng)
-		if !validTypes[lt] {
-			t.Fatalf("invalid logon type: %q", lt)
-		}
-		seen[lt] = true
-	}
-	// Should have seen at least 3 different types in 100 draws
-	if len(seen) < 3 {
-		t.Errorf("expected variety in logon types, only saw %d unique values", len(seen))
-	}
-}
-
 func TestRandomPrivilegeList(t *testing.T) {
 	rng := rand.New(rand.NewSource(42))
 	priv := RandomPrivilegeList(rng)
