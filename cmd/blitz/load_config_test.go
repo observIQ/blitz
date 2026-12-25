@@ -188,3 +188,20 @@ func TestLoadConfigReportsAnUnreadableFile(t *testing.T) {
 	_, err := loadConfig(viper.New(), filepath.Join(t.TempDir(), "missing.yaml"))
 	require.ErrorContains(t, err, "failed to read config file")
 }
+
+// TestLoadConfigChecksTheDomainName covers the ways in besides the file.
+func TestLoadConfigChecksTheDomainName(t *testing.T) {
+	path := writeConfig(t, "generator:\n  type: json\n")
+	check := func(want string) {
+		t.Helper()
+		cfg, err := loadConfig(viper.GetViper(), path)
+		if err == nil {
+			err = cfg.Validate()
+		}
+		require.ErrorContains(t, err, want)
+	}
+	t.Setenv("BLITZ_ENVIRONMENT_DOMAIN_NAME", "a..b")
+	check(`environment domain_name: domain name "a..b"`)
+	setFlag(t, "environment-domain-name", "my corp.com")
+	check(`environment domain_name: domain name "my corp.com"`)
+}

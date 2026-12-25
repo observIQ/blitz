@@ -609,6 +609,7 @@ func TestLoadModules_ChangeEvents(t *testing.T) {
 	modules, err := config.LoadModules([]byte(`
 environment:
   counts: {systems: 6}
+  domain_name: corp.example.com
   seed_config: {shared: 130} # both hosts get a new version of their program
   change_events: {enabled: true, duration: 6s}
 generators:
@@ -685,6 +686,7 @@ func TestLoadModules_Failures(t *testing.T) {
 	modules, err := config.LoadModules([]byte(`
 environment:
   counts: {systems: 6}
+  domain_name: corp.example.com
   seed_config: {shared: 23} # a host is silent, and the web server fails at another time
   change_events: {duration: 12s}
   failures: {enabled: true}
@@ -771,4 +773,16 @@ metrics: {port: 19000}
 	require.Positive(t, silent, "no host of a generator was down")
 	require.Positive(t, errors)
 	require.Positive(t, healthy)
+}
+
+// A bad name is an error before anything starts, also for an embedding program.
+func TestLoadModulesChecksNames(t *testing.T) {
+	for setting, want := range map[string]string{
+		"environment: {domain_name: a..b}\ngenerator: {type: json}":                `environment domain_name: domain name "a..b"`,
+		"generator: {type: wel, wel: {workers: 1, rate: 1s, domain: 'o=x,y.com'}}": `wel generator domain: domain name "o=x,y.com"`,
+		"generator: {type: wel, wel: {workers: 1, rate: 1s, computer: 'my pc'}}":   `wel generator computer: hostname "my pc"`,
+	} {
+		_, err := config.LoadModules([]byte(setting), config.EmbedOpts{LogConsumer: &mockConsumer{}})
+		require.ErrorContains(t, err, want)
+	}
 }

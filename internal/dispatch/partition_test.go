@@ -38,7 +38,7 @@ func TestEveryInstanceDescribesMachinesOfItsPartition(t *testing.T) {
 			for i := range n {
 				instances = append(instances, fmt.Sprint("blitz-", i))
 			}
-			envCfg := config.EnvironmentConfig{SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Counts: config.EnvironmentCounts{Systems: 1, NetworkSystems: 1}}
+			envCfg := config.EnvironmentConfig{DomainName: "corp.example.com", SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Counts: config.EnvironmentCounts{Systems: 1, NetworkSystems: 1}}
 			sent, err := buildSharedEnvironment(zap.NewNop(), envCfg, []config.Generator{{Type: config.GeneratorTypeJSON}}, instances...)
 			require.NoError(t, err)
 			describedBy := map[string]string{}
@@ -155,7 +155,7 @@ func TestSharedEnvironmentWithPartitions(t *testing.T) {
 				HeartbeatInterval: time.Second, MemberTimeout: 5 * time.Second, StartTimeout: 10 * time.Second,
 			}}
 		if instance == "a" {
-			cfg.Environment.SeedConfig.Shared = &seed
+			cfg.Environment = config.EnvironmentConfig{DomainName: "corp.example.com", SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}}
 		}
 		nodeCfg, err := cfg.Coordination.NodeConfig()
 		require.NoError(t, err)

@@ -13,6 +13,7 @@ func TestGenerateSystems_Tiers(t *testing.T) {
 	seeds.Init(zap.NewNop())
 
 	env, err := GenerateEnvironment(seeds, &EnvironmentOpts{
+		DomainType:  DomainWindows,
 		SystemCount: 300,
 		Now:         time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 	})

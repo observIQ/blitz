@@ -29,6 +29,7 @@ func generated(t *testing.T) *datagen.Environment {
 	seeds := datagen.NewSeedConfig()
 	seeds.Shared = 42
 	env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{
+		DomainType:      datagen.DomainWindows,
 		Now:             fixedNow,
 		NetworkCount:    6,
 		RequiredHosts:   []datagen.HostRequirement{{OS: datagen.OSESXi}},
@@ -84,11 +85,28 @@ func TestRoundTripEmptyEnvironment(t *testing.T) {
 	assert.Equal(t, &datagen.Environment{}, fromBytes(t, toBytes(t, &datagen.Environment{})))
 }
 
+// A Samba domain arrives as one, and a domain whose sender does not tell the type has
+// Windows controllers.
+func TestDomainTypeOnTheWire(t *testing.T) {
+	want, err := datagen.GenerateEnvironment(datagen.NewSeedConfig(), &datagen.EnvironmentOpts{DomainType: datagen.DomainSamba, SystemCount: 5, Now: time.Now().UTC()})
+	require.NoError(t, err)
+	got := fromBytes(t, toBytes(t, want))
+	require.Equal(t, want.Domain, got.Domain)
+	require.Equal(t, want.Certificates, got.Certificates)
+
+	pb, err := ToProto(&datagen.Environment{Domain: &datagen.DomainIdentity{Name: "corp.example.com"}})
+	require.NoError(t, err)
+	require.Empty(t, pb.GetDomain().GetType())
+	old, err := FromProto(pb)
+	require.NoError(t, err)
+	require.Equal(t, datagen.DomainWindows, old.Domain.Type)
+}
+
 // Presence of a sub-message survives, even when every field in it is zero: a
 // nil capability means the device lacks it.
 func TestRoundTripKeepsPresence(t *testing.T) {
 	want := &datagen.Environment{
-		Domain: &datagen.DomainIdentity{CA: &datagen.CertAuthority{}},
+		Domain: &datagen.DomainIdentity{Name: "corp.com", Type: datagen.DomainWindows, CA: &datagen.CertAuthority{}},
 		NetworkSystems: []*datagen.NetworkSystemIdentity{
 			{Firewall: &datagen.FirewallCapability{}},
 			{L3Routing: &datagen.L3RoutingCapability{}},
@@ -105,7 +123,7 @@ func TestTimesKeepTheInstant(t *testing.T) {
 		"not set":      {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			env := &datagen.Environment{Domain: &datagen.DomainIdentity{CA: &datagen.CertAuthority{ValidFrom: at}}}
+			env := &datagen.Environment{Domain: &datagen.DomainIdentity{Name: "corp.com", CA: &datagen.CertAuthority{ValidFrom: at}}}
 			decoded := fromBytes(t, toBytes(t, env))
 			require.NotNil(t, decoded.Domain)
 			require.NotNil(t, decoded.Domain.CA)
@@ -339,7 +357,7 @@ func TestToProtoRejects(t *testing.T) {
 		"nil network":       {&datagen.Environment{Networks: []*datagen.NetworkIdentity{nil}}, "networks[0] is nil"},
 		"nil user":          {&datagen.Environment{Users: []*datagen.UserIdentity{alice, nil}}, "users[1] is nil"},
 		"nil service":       {&datagen.Environment{Systems: []*datagen.SystemIdentity{{Services: []*datagen.ServiceIdentity{nil}}}}, "services[0] is nil"},
-		"time out of range": {&datagen.Environment{Domain: &datagen.DomainIdentity{CA: &datagen.CertAuthority{ValidTo: year10000}}}, "ca.valid_to"},
+		"time out of range": {&datagen.Environment{Domain: &datagen.DomainIdentity{Name: "corp.com", CA: &datagen.CertAuthority{ValidTo: year10000}}}, "ca.valid_to"},
 		"admin not a user":  {storage(nil, alice), `"alice"`},
 		"admin is a copy":   {storage([]*datagen.UserIdentity{alice}, &datagen.UserIdentity{Username: "alice"}), `"alice"`},
 		"admin has no name": {storage([]*datagen.UserIdentity{unnamed}, unnamed), `""`},
@@ -387,6 +405,9 @@ func TestFromProtoRejects(t *testing.T) {
 		want string
 	}{
 		"nil environment":   {nil, "environment is nil"},
+		"unknown domain":    {&environmentv1.Environment{Domain: &environmentv1.Domain{Name: "corp.com", Type: "freeipa"}}, `got "freeipa"`},
+		"samba with a CA":   {&environmentv1.Environment{Domain: &environmentv1.Domain{Name: "corp.com", Type: "samba", Ca: &environmentv1.CertAuthority{CommonName: "CA"}}}, `"corp.com" has the certificate authority "CA"`},
+		"bad domain name":   {&environmentv1.Environment{Domain: &environmentv1.Domain{Name: "a..b"}}, `domain name "a..b"`},
 		"nil system":        {&environmentv1.Environment{Systems: []*environmentv1.System{nil}}, "systems[0] is nil"},
 		"start at 1 AD":     {&environmentv1.Environment{Start: timestamppb.New(time.Date(1, 1, 1, 0, 0, 1, 0, time.UTC))}, "the simulation starts in the year 1,"},
 		"nil interface":     {&environmentv1.Environment{Systems: []*environmentv1.System{{Interfaces: []*environmentv1.NetworkInterface{nil}}}}, "interfaces[0] is nil"},
@@ -431,7 +452,7 @@ func TestFromProtoRejects(t *testing.T) {
 }
 
 func TestMarshalRejectsInvalidText(t *testing.T) {
-	pb, err := ToProto(&datagen.Environment{Domain: &datagen.DomainIdentity{Name: "\xff"}})
+	pb, err := ToProto(&datagen.Environment{Users: []*datagen.UserIdentity{{FirstName: "\xff"}}})
 	require.NoError(t, err)
 	_, err = Marshal(pb)
 	require.Error(t, err)

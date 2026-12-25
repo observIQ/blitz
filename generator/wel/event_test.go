@@ -2,11 +2,13 @@ package wel
 
 import (
 	"math/rand"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/observiq/blitz/generator/wel/catalog"
+	"github.com/stretchr/testify/require"
 )
 
 func TestEventRecordToXML(t *testing.T) {
@@ -381,4 +383,23 @@ func TestTimesInTheDataFitTheEvent(t *testing.T) {
 			t.Errorf("no event has %s", name)
 		}
 	}
+}
+
+// The record has the audit result of its own fields.
+func TestGenerateRecordHasTheAuditResult(t *testing.T) {
+	opts := &catalog.GenerateOpts{Computer: "PC", DomainName: "PC", State: catalog.NewStateTracker(10)}
+	defs := catalog.DefaultRegistry(catalog.RoleWorkstation).EventsForChannel("Security")
+	def := defs[slices.IndexFunc(defs, func(d *catalog.EventDefinition) bool { return d.EventID == 4776 })]
+	r := rand.New(rand.NewSource(1))
+	seen := map[string]bool{}
+	for range 50 {
+		xml := GenerateRecord(r, def, opts, 1).ToXML()
+		want := "<Keywords>0x8010000000000000</Keywords>"
+		if strings.Contains(xml, `<Data Name="Status">0x0</Data>`) {
+			want = "<Keywords>0x8020000000000000</Keywords>"
+		}
+		require.Contains(t, xml, want)
+		seen[want] = true
+	}
+	require.Len(t, seen, 2)
 }

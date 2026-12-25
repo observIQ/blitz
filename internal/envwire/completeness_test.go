@@ -104,6 +104,9 @@ func filledEnvironment(t *testing.T, bit int) *datagen.Environment {
 		env.StorageSystems[i].AdminUserRef = env.Users[i]
 		env.NetworkSystems[i].AdminUserRef = env.Users[i]
 	}
+	// The domain has a type and names that Blitz accepts.
+	env.Domain.Type, env.Domain.Name, env.Domain.ForestName = datagen.DomainWindows, "corp.example.com", "example.com"
+	env.Domain.NetBIOSName, env.DNSSuffix = "CORP", "hosts.example.com"
 	// Clocks have to form a hierarchy. Their other values stay as filled.
 	first, second := env.TimeServers[0], env.TimeServers[1]
 	first.Clock.Upstream, first.Clock.Stratum = "", 1

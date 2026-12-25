@@ -632,7 +632,7 @@ func TestSomeCertificatesAreDueSoon(t *testing.T) {
 	t.Parallel()
 	all, soon := 0, 0
 	for seed := range int64(100) {
-		env, err := GenerateEnvironment(sharedSeed(seed), &EnvironmentOpts{Now: clockNow})
+		env, err := GenerateEnvironment(sharedSeed(seed), &EnvironmentOpts{DomainType: DomainWindows, Now: clockNow})
 		require.NoError(t, err)
 		for _, c := range env.Certificates {
 			left := c.Cert.ValidTo.Sub(clockNow)

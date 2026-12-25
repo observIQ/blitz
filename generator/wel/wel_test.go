@@ -3,6 +3,7 @@ package wel
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand"
 	"slices"
 	"strings"
@@ -303,8 +304,8 @@ func TestIdentityResolvesOneHostname(t *testing.T) {
 
 // TestComputerAndDomainFollowDomainMembership pins real Windows behavior: a
 // domain-joined host writes its FQDN in <Computer> and its NetBIOS domain as
-// the account domain, while a workgroup host writes its bare name and
-// WORKGROUP. Payload fields keep the short computer name.
+// the account domain, while a workgroup host writes its bare name, WORKGROUP as
+// its own domain, and its name as that of its users, who are local.
 func TestComputerAndDomainFollowDomainMembership(t *testing.T) {
 	joined := &datagen.SystemIdentity{Hostname: "WIN-01", Domain: "contoso.local", OSInfo: datagen.OSInfo{Type: datagen.OSWindows}}
 	workgroup := &datagen.SystemIdentity{Hostname: "WIN-02", OSInfo: datagen.OSInfo{Type: datagen.OSWindows}}
@@ -344,7 +345,12 @@ func TestComputerAndDomainFollowDomainMembership(t *testing.T) {
 			assert.Contains(t, cons.messages[0], "<Computer>"+tc.wantXML+"</Computer>")
 			assert.Equal(t, tc.wantShort, gen.opts.Computer)
 			assert.Equal(t, tc.wantShort, gen.static.Record()["host.name"])
-			assert.Equal(t, tc.wantDomain, gen.opts.DomainName)
+			wantUsers, wantWorkgroup := tc.wantDomain, ""
+			if tc.wantDomain == "WORKGROUP" {
+				wantUsers, wantWorkgroup = tc.wantShort, "WORKGROUP"
+			}
+			assert.Equal(t, wantUsers, gen.opts.DomainName)
+			assert.Equal(t, wantWorkgroup, gen.opts.Workgroup)
 			assert.Equal(t, tc.wantDomain, gen.static.Record()["wel.domain"])
 		})
 	}
@@ -559,13 +565,22 @@ func TestARebootEndsSessionsAndProcesses(t *testing.T) {
 		wg.Wait()
 		return seen
 	}
+	// ended counts the sessions in began that a 4634 ends. Some begin before the test does.
+	ended := func(began, over []string) (n int) {
+		for _, id := range over {
+			if slices.Contains(began, id) {
+				n++
+			}
+		}
+		return n
+	}
 	before := run(1, 4624, 4688, 4624, 4688, 4634, 4689)
-	require.Subset(t, before[4624], before[4634])
+	require.Greater(t, ended(before[4624], before[4634]), 40)
 	require.Subset(t, before[4688], before[4689])
 
 	clock.Advance(59 * time.Minute)
 	later := run(10, 4634, 4689, 4624, 4688, 4624, 4688)
-	require.Subset(t, append(later[4624], before[4624]...), later[4634], "nothing has happened yet")
+	require.NotZero(t, ended(append(later[4624], before[4624]...), later[4634]), "nothing has happened yet")
 	require.Subset(t, append(later[4688], before[4688]...), later[4689])
 
 	clock.Advance(2 * time.Minute)
@@ -574,11 +589,48 @@ func TestARebootEndsSessionsAndProcesses(t *testing.T) {
 	for _, what := range slices.Concat(after[4634], after[4647], after[4689]) {
 		require.False(t, slices.Contains(old, what), "%s is from before the reboot", what)
 	}
-	ended := 0
-	for _, id := range after[4634] {
-		if slices.Contains(after[4624], id) {
-			ended++
-		}
+	require.NotZero(t, ended(after[4624], after[4634]), "sessions from after the reboot still end")
+}
+
+// A host in no domain logs no event of a domain controller, whatever its role says.
+func TestADomainControllerWithoutADomain(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	cfg := Config{
+		Logger: zap.New(core), Workers: 1, Rate: time.Second, Consumer: &mockConsumer{},
+		Role: catalog.RoleDC, Domain: "workgroup",
 	}
-	require.NotZero(t, ended, "sessions from after the reboot still end")
+	gen, err := New(cfg)
+	require.NoError(t, err)
+	require.NotContains(t, gen.channels, "Directory Service")
+	require.NotContains(t, gen.channels, "DNS Server")
+	require.Equal(t, 1, logs.FilterMessageSnippet("no domain").Len())
+
+	cfg.Channels = []string{"Directory Service"}
+	_, err = New(cfg)
+	require.ErrorContains(t, err, `no events available for role "dc"`)
+
+	cfg.Domain = "contoso.local"
+	logs.TakeAll()
+	gen, err = New(cfg)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Directory Service"}, gen.channels)
+	require.Zero(t, logs.Len(), "a domain controller with a domain is as it should be")
+}
+
+// The names end up in distinguished names, realms and account names.
+func TestNewChecksNames(t *testing.T) {
+	cfg := Config{Logger: zap.NewNop(), Workers: 1, Rate: time.Second, Consumer: &mockConsumer{}}
+	for _, bad := range []string{"a..b", "my corp.com", "o=x,y.com"} {
+		cfg.Domain = bad
+		_, err := New(cfg)
+		require.ErrorContains(t, err, fmt.Sprintf("domain name %q", bad))
+	}
+	cfg.Domain = "contoso.com."
+	gen, err := New(cfg)
+	require.NoError(t, err)
+	require.Equal(t, "BLITZ-WEL.contoso.com", gen.opts.FQDN)
+
+	cfg.Computer = "DC01,OU=x"
+	_, err = New(cfg)
+	require.ErrorContains(t, err, `hostname "DC01,OU=x"`)
 }

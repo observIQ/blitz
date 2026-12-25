@@ -143,7 +143,7 @@ func TestSameKeyEntriesWithOverlappingRequirementsGetTheirOwnHosts(t *testing.T)
 	for seed := int64(0); seed < 300; seed++ {
 		env, err := GenerateEnvironment(&SeedConfig{Shared: seed, Systems: -1, Users: -1, Groups: -1, Services: -1,
 			Applications: -1, Networks: -1, Domains: -1, StorageSystems: -1, NetworkSystems: -1},
-			&EnvironmentOpts{RequiredHosts: []HostRequirement{anyWin, dc}})
+			&EnvironmentOpts{DomainType: DomainWindows, RequiredHosts: []HostRequirement{anyWin, dc}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -169,7 +169,7 @@ func TestOverlappingRequirementsGetTheirOwnHostsInSmallFleets(t *testing.T) {
 		for seed := int64(0); seed < 100; seed++ {
 			env, err := GenerateEnvironment(&SeedConfig{Shared: seed, Systems: -1, Users: -1, Groups: -1, Services: -1,
 				Applications: -1, Networks: -1, Domains: -1, StorageSystems: -1, NetworkSystems: -1},
-				&EnvironmentOpts{SystemCount: systems, RequiredHosts: []HostRequirement{anyWin, dc}})
+				&EnvironmentOpts{DomainType: DomainWindows, SystemCount: systems, RequiredHosts: []HostRequirement{anyWin, dc}})
 			if err != nil {
 				t.Fatal(err)
 			}

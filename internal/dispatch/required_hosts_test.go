@@ -26,7 +26,7 @@ func TestRequiredHostsMeetEveryGenerator(t *testing.T) {
 	for seed := int64(0); seed < 100; seed++ {
 		seeds := datagen.NewSeedConfig()
 		seeds.Shared = seed
-		env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{SystemCount: 5, RequiredHosts: hosts})
+		env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{DomainType: datagen.DomainWindows, SystemCount: 5, RequiredHosts: hosts})
 		require.NoError(t, err)
 		dc := hostIdentity(env, gens[0], 0)
 		require.NotNil(t, dc, "seed %d: wel dc", seed)
@@ -116,7 +116,7 @@ func TestRequiredHostsCoverExtendedOSes(t *testing.T) {
 		for seed := int64(0); seed < 50; seed++ {
 			seeds := datagen.NewSeedConfig()
 			seeds.Shared = seed
-			env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{SystemCount: 5, RequiredHosts: RequiredHosts(gens, nil)})
+			env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{DomainType: datagen.DomainWindows, SystemCount: 5, RequiredHosts: RequiredHosts(gens, nil)})
 			require.NoError(t, err)
 			host := hostIdentity(env, gens[0], 0)
 			require.NotNil(t, host, "%s seed %d", name, seed)

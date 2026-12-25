@@ -30,7 +30,7 @@ func TestDomainControllersRunWindowsServer(t *testing.T) {
 		for seed := int64(0); seed < 50; seed++ {
 			env, err := GenerateEnvironment(&SeedConfig{Shared: seed, Systems: -1, Users: -1, Groups: -1, Services: -1,
 				Applications: -1, Networks: -1, Domains: -1, StorageSystems: -1, NetworkSystems: -1},
-				&EnvironmentOpts{SystemCount: systems, RequiredHosts: []HostRequirement{dc, dc}})
+				&EnvironmentOpts{DomainType: DomainWindows, SystemCount: systems, RequiredHosts: []HostRequirement{dc, dc}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -46,7 +46,7 @@ func TestDomainControllersRunWindowsServer(t *testing.T) {
 // drawnSystems are the systems of a fleet as they are drawn.
 func drawnSystems(t *testing.T, seed int64, count int) []*SystemIdentity {
 	t.Helper()
-	b := newSystemBuilder(seed, seed, seed, GenerateDomainIdentity(seed, "", clockNow), generateNetworksList(seed, 4), clockNow, nil)
+	b := newSystemBuilder(seed, seed, seed, DomainWindows, GenerateDomainIdentity(seed, "", clockNow), generateNetworksList(seed, 4), clockNow, nil)
 	var out []*SystemIdentity
 	for range count {
 		s, err := b.build(weightedSelect(b.r, fleetSpecs, fleetWeights))
@@ -73,21 +73,24 @@ func identityOf(s *SystemIdentity) *SystemIdentity {
 // takes the role. It stays the same machine, and so do all the others.
 func TestADrawnServerBecomesTheDomainController(t *testing.T) {
 	t.Parallel()
-	promoted, without := 0, 0
+	promoted := 0
 	for seed := range int64(300) {
 		drawn := drawnSystems(t, seed, 5)
 		env := clockEnvironment(t, sharedSeed(seed), EnvironmentOpts{SystemCount: 5})
-		require.Len(t, env.Systems, len(drawn), "no machine is added")
-		candidate := -1
+		candidate, controller := -1, false
 		for i, s := range drawn {
 			if s.Role == RoleDC {
-				candidate = -1
+				candidate, controller = -1, true
 				break
 			}
 			if candidate < 0 && s.Role == RoleServer && s.OSInfo.Type == OSWindows {
 				candidate = i
 			}
 		}
+		if candidate < 0 && !controller {
+			continue // see TestADomainAlwaysHasAController
+		}
+		require.Len(t, env.Systems, len(drawn), "no machine is added")
 		for i, s := range env.Systems {
 			if i != candidate {
 				require.Equal(t, drawn[i], identityOf(s), "seed %d: system %d", seed, i)
@@ -112,13 +115,6 @@ func TestADrawnServerBecomesTheDomainController(t *testing.T) {
 			require.Equal(t, drawn[i].Tier, s.Tier)
 			require.Equal(t, s.Hostname, env.Directory.CAHost)
 		}
-		if len(env.Directory.DomainControllers) == 0 {
-			without++
-			require.False(t, slices.ContainsFunc(env.Systems, func(s *SystemIdentity) bool {
-				return s.Role == RoleServer && s.OSInfo.Type == OSWindows
-			}), "seed %d: a server could be the controller", seed)
-		}
 	}
 	require.Positive(t, promoted)
-	require.Positive(t, without, "a fleet without a Windows server stays as it is")
 }

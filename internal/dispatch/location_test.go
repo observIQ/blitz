@@ -35,6 +35,7 @@ func TestSharedEnvironmentPlacesEveryMachine(t *testing.T) {
 	for seed := range int64(30) {
 		for _, systems := range []int{1, 20} {
 			env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{
+				DomainName: "corp.example.com",
 				SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Counts: config.EnvironmentCounts{Systems: systems, NetworkSystems: 1},
 			}, []config.Generator{{Type: config.GeneratorTypeJSON}})
 			require.NoError(t, err)

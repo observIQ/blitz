@@ -83,9 +83,9 @@ func TestSecurityAccountEvent4740Generate(t *testing.T) {
 		t.Fatal("EventID 4740 not found")
 	}
 
-	// 4740 is Audit Failure
-	if def.Keywords != keywordsAuditFailure {
-		t.Errorf("4740 should be Audit Failure, got keywords: 0x%x", def.Keywords)
+	// The lockout is a success, whatever led to it.
+	if def.Keywords != keywordsAuditSuccess {
+		t.Errorf("4740 should be Audit Success, got keywords: 0x%x", def.Keywords)
 	}
 
 	rng := rand.New(rand.NewSource(42))

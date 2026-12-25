@@ -25,7 +25,7 @@ func changingEnvironment(t *testing.T, seed int64, systems int, changes ChangeOp
 	t.Helper()
 	seeds := NewSeedConfig()
 	seeds.Shared = seed
-	env, err := GenerateEnvironment(seeds, &EnvironmentOpts{SystemCount: systems, NetworkSystemCount: 12, Now: changeStart, Changes: changes})
+	env, err := GenerateEnvironment(seeds, &EnvironmentOpts{DomainType: DomainWindows, SystemCount: systems, NetworkSystemCount: 12, Now: changeStart, Changes: changes})
 	require.NoError(t, err)
 	return env
 }
@@ -47,7 +47,7 @@ func TestASeedReproducesTheTimeline(t *testing.T) {
 
 	seeds := NewSeedConfig()
 	seeds.Shared, seeds.ChangeEvents = 5, 6
-	other, err := GenerateEnvironment(seeds, &EnvironmentOpts{SystemCount: 40, NetworkSystemCount: 12, Now: changeStart, Changes: opts})
+	other, err := GenerateEnvironment(seeds, &EnvironmentOpts{DomainType: DomainWindows, SystemCount: 40, NetworkSystemCount: 12, Now: changeStart, Changes: opts})
 	require.NoError(t, err)
 	require.NotEqual(t, one.ChangeEvents, other.ChangeEvents)
 	require.Equal(t, one.Systems, other.Systems)

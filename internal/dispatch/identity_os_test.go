@@ -106,7 +106,7 @@ func testEnvironment(t *testing.T, seed int64) *datagen.Environment {
 	t.Helper()
 	seeds := datagen.NewSeedConfig()
 	seeds.Shared = seed
-	env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{SystemCount: 8})
+	env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{DomainType: datagen.DomainWindows, SystemCount: 8})
 	require.NoError(t, err)
 	return env
 }

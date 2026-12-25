@@ -290,6 +290,7 @@ func TestRunWithFailures(t *testing.T) {
 	t.Cleanup(func() { configFile = origFile })
 	configFile = writeConfig(t, fmt.Sprintf(`environment:
   counts: {systems: 6}
+  domain_name: corp.example.com
   seed_config: {shared: 953} # its machine is down for two seconds
   change_events: {duration: 8s}
   failures: {enabled: true, count: 2}
@@ -333,6 +334,7 @@ func TestRunWithFailingHardware(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			lines := runToStdout(t, fmt.Sprintf(`environment:
   counts: {systems: 6}
+  domain_name: corp.example.com
   seed_config: {shared: %d}
   change_events: {duration: 8s}
   failures: {enabled: true, count: 2}

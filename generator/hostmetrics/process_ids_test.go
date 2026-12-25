@@ -136,6 +136,9 @@ func TestProcessIDs(t *testing.T) {
 				}
 			}
 			for name := range catalogFor(os).programs {
+				if name == datagen.AppSamba && os != datagen.OSLinux {
+					continue // the hypervisors have no release that it runs on
+				}
 				require.True(t, ran[name], "%s had no process on any release", name)
 			}
 		})

@@ -3,6 +3,7 @@ package paloalto
 import (
 	"context"
 	"encoding/csv"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -182,4 +183,24 @@ func TestUserDomainFollowsTheDevice(t *testing.T) {
 		}
 	}
 	require.Positive(t, domainUsers)
+}
+
+// Without a domain in the environment, the users have none in their names, whatever the
+// DNS name of the device is.
+func TestLocalUsersHaveNoDomain(t *testing.T) {
+	for _, local := range []bool{false, true} {
+		g, err := New(zap.NewNop(), 1, time.Second, newMockWriter(), embed.NopTelemetry(),
+			generator.WithAppliance(&datagen.NetworkSystemIdentity{Hostname: "pa-fw-01", FQDN: "pa-fw-01.blitz.local"}), generator.WithLocalUsers(local))
+		require.NoError(t, err)
+		users := map[string]bool{}
+		for i := range 100 {
+			users[g.dev.userFor(fmt.Sprint("10.0.0.", i))] = true
+		}
+		want := map[string]bool{"jdoe": true, "asmith": true}
+		if !local {
+			want = map[string]bool{"jdoe": true, `blitz\jdoe`: true, `blitz\asmith`: true}
+		}
+		require.Equal(t, want, users)
+		require.Equal(t, "pa-fw-01.blitz.local", g.dev.syslogHost)
+	}
 }

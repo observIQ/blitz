@@ -288,7 +288,10 @@ func TestHostsUseTwoDomainControllers(t *testing.T) {
 	none := 0
 	check := func(t *testing.T, env *Environment) {
 		g, machines := graphOf(t, env), machinesByID(env)
-		controllers := len(env.Directory.DomainControllers)
+		controllers := 0
+		if env.Directory != nil {
+			controllers = len(env.Directory.DomainControllers)
+		}
 		uses := alternatives(dependencies(g, RequirementDirectory))
 		if controllers == 0 {
 			none++
@@ -332,8 +335,9 @@ func TestHostsUseTwoDomainControllers(t *testing.T) {
 		}
 	}
 	fleets(t, check)
-	for seed := range int64(20) { // small ones, which can lack a Windows server
+	for seed := range int64(20) {
 		check(t, clockEnvironment(t, sharedSeed(seed), EnvironmentOpts{SystemCount: 2}))
+		check(t, withoutDomain(t, seed, EnvironmentOpts{}))
 	}
 	assert.Positive(t, none, "no fleet is without a domain controller")
 }

@@ -222,6 +222,8 @@ func getTestOverrideFlagsArgs() []string {
 		"--environment-seed-config-hardware=16",
 		"--environment-seed-config-traffic=18",
 		"--environment-traffic-enabled=true",
+		"--environment-domain-name=corp.example.com",
+		"--environment-domain-type=windows",
 		"--environment-change-events-enabled=true",
 		"--environment-change-events-duration=20m",
 		"--environment-change-events-period=100h",
@@ -440,6 +442,8 @@ func getTestOverrideEnvs() map[string]string {
 		"BLITZ_ENVIRONMENT_SEED_CONFIG_HARDWARE":                 "26",
 		"BLITZ_ENVIRONMENT_SEED_CONFIG_TRAFFIC":                  "28",
 		"BLITZ_ENVIRONMENT_TRAFFIC_ENABLED":                      "true",
+		"BLITZ_ENVIRONMENT_DOMAIN_NAME":                          "lab.example.com",
+		"BLITZ_ENVIRONMENT_DOMAIN_TYPE":                          "windows",
 		"BLITZ_ENVIRONMENT_CHANGE_EVENTS_ENABLED":                "true",
 		"BLITZ_ENVIRONMENT_CHANGE_EVENTS_DURATION":               "30m",
 		"BLITZ_ENVIRONMENT_CHANGE_EVENTS_PERIOD":                 "200h",
@@ -995,6 +999,7 @@ func TestOverrideFlags(t *testing.T) {
 			Failures:          i64(17),
 			Traffic:           i64(18),
 		}, ChangeEvents: EnvironmentChangeEvents{Enabled: true, Duration: 20 * time.Minute, Period: 100 * time.Hour},
+			DomainName: "corp.example.com", DomainType: "windows",
 			Failures: EnvironmentFailures{Enabled: true, Count: 7}, Traffic: EnvironmentTraffic{Enabled: true}},
 		Metrics: Metrics{
 			Port: 8080,
@@ -1309,6 +1314,7 @@ func TestOverrideEnvs(t *testing.T) {
 			Failures:          i64(27),
 			Traffic:           i64(28),
 		}, ChangeEvents: EnvironmentChangeEvents{Enabled: true, Duration: 30 * time.Minute, Period: 200 * time.Hour},
+			DomainName: "lab.example.com", DomainType: "windows",
 			Failures: EnvironmentFailures{Enabled: true, Count: 8}, Traffic: EnvironmentTraffic{Enabled: true}},
 		Metrics: Metrics{
 			Port: 9100,

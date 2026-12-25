@@ -24,7 +24,7 @@ func environment(t testing.TB, systems int) *datagen.Environment {
 	t.Helper()
 	seeds := datagen.NewSeedConfig()
 	seeds.Shared = 1
-	env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{SystemCount: systems, Now: start, Traffic: true})
+	env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{DomainType: datagen.DomainWindows, SystemCount: systems, Now: start, Traffic: true})
 	require.NoError(t, err)
 	return env
 }
@@ -1289,7 +1289,7 @@ func TestNewNeedsASoundEnvironment(t *testing.T) {
 
 func TestALargeFleet(t *testing.T) {
 	env, err := datagen.GenerateEnvironment(datagen.NewSeedConfig(), &datagen.EnvironmentOpts{
-		SystemCount: 1000, Now: start, Traffic: true, RequiredVendors: []datagen.ApplianceVendor{datagen.VendorPaloAlto},
+		DomainType: datagen.DomainWindows, SystemCount: 1000, Now: start, Traffic: true, RequiredVendors: []datagen.ApplianceVendor{datagen.VendorPaloAlto},
 	})
 	require.NoError(t, err)
 	m := newModel(t, env, Options{})
