@@ -15,12 +15,22 @@ import (
 
 // NewLogger returns a new Logger for the specified config.
 func NewLogger(cfg loaderconfig.Logging) (*zap.Logger, error) {
+	return newLogger(cfg, os.Stdout)
+}
+
+// NewStderrLogger is NewLogger for a command whose result goes to stdout. It writes to
+// stderr what NewLogger writes to stdout.
+func NewStderrLogger(cfg loaderconfig.Logging) (*zap.Logger, error) {
+	return newLogger(cfg, os.Stderr)
+}
+
+func newLogger(cfg loaderconfig.Logging, console *os.File) (*zap.Logger, error) {
 	level := parseZapLevel(cfg.Level)
 
 	var core zapcore.Core
 	switch cfg.Type {
 	case loaderconfig.LoggingTypeStdout:
-		core = newStdoutCore(level)
+		core = newConsoleCore(level, console)
 	case loaderconfig.LoggingTypeFile:
 		fileCore, err := newFileCore(level, cfg.File)
 		if err != nil {
@@ -51,8 +61,8 @@ func parseZapLevel(level loaderconfig.LogLevel) zapcore.Level {
 	}
 }
 
-func newStdoutCore(level zapcore.Level) zapcore.Core {
-	return zapcore.NewCore(newEncoder(), zapcore.Lock(os.Stdout), level)
+func newConsoleCore(level zapcore.Level, console *os.File) zapcore.Core {
+	return zapcore.NewCore(newEncoder(), zapcore.Lock(console), level)
 }
 
 func newEncoder() zapcore.Encoder {

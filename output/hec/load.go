@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
+
+	"github.com/observiq/blitz/internal/capacity"
 )
 
 // load is what can change while the output runs. It is safe for concurrent use.
@@ -19,6 +22,8 @@ type load struct {
 	changed   chan struct{} // closed by the next change
 	stopping  chan struct{} // closed by Stop
 	stopped   bool
+	// meter is nil unless the output measures the capacity of HEC.
+	meter atomic.Pointer[capacity.Meter]
 }
 
 func newLoad(workers, batchSize int) *load {

@@ -13,6 +13,7 @@ The last, best, most magnificent telemetry generation/simulation tool anyone wil
 - [Architecture Overview](/docs/architecture.md) - Detailed explanation of the application architecture, components, and data flow
 - [Coordinating Several Instances](/docs/coordination.md) - How several blitz instances share one simulated environment over NATS
 - [Controlling a Running Blitz](/docs/control.md) - How to change the load, restart the count and reload the configuration while blitz runs
+- [Measuring a Splunk HEC Endpoint](/docs/capacity.md) - How to find out how much a HEC endpoint takes, and what to set in the collector
 - [Running Plugins](/docs/plugins.md) - How to add plugins to blitz, and which ones are in this repository
 - [Writing Plugins](/docs/PLUGIN_AUTHORING.md) - How to write a plugin in Go, Python, Lua, or any other language with gRPC
 - [Plugin Interface](/docs/plugin-interface.md) - The contract between blitz and a plugin

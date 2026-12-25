@@ -17,6 +17,7 @@ import (
 
 	"github.com/goccy/go-json"
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/capacity"
 	"github.com/observiq/blitz/internal/config"
 	"github.com/observiq/blitz/output"
 	"github.com/observiq/blitz/telemetry"
@@ -503,8 +504,11 @@ func (w *worker) sendBatch(items []hecItem) {
 			w.metrics.recordSendError(ctx, errorTypeEventTooLarge)
 			n = 1
 			sendsOf(items[:n]).Settle(err)
+			if m := w.load.meter.Load(); m != nil {
+				m.Skip()
+			}
 		} else {
-			w.sendRequest(payload, n, sendsOf(items[:n]))
+			w.sendRequest(payload, ends[n-1]-start, n, sendsOf(items[:n]))
 		}
 		start = ends[n-1]
 		items, ends = items[n:], ends[n:]
@@ -522,9 +526,15 @@ func sendsOf(items []hecItem) count.Sends {
 	return sends
 }
 
-// sendRequest posts one request with the given number of events.
-func (w *worker) sendRequest(payload []byte, events int, sends count.Sends) {
+// sendRequest posts one request with the given number of events, which had rawSize bytes
+// before compression.
+func (w *worker) sendRequest(payload []byte, rawSize, events int, sends count.Sends) {
 	ctx := context.Background()
+	meter, volume := w.load.meter.Load(), capacity.Volume{Events: int64(events), Bytes: int64(rawSize), WireBytes: int64(len(payload))}
+	if meter != nil && !meter.Begin(volume) {
+		sends.Settle(errMeterStopped)
+		return
+	}
 	w.metrics.recordBatchSize(ctx, int64(events))
 
 	// The batch POST covers many records from many emit spans, so it is a
@@ -536,6 +546,11 @@ func (w *worker) sendRequest(payload []byte, events int, sends count.Sends) {
 
 	startTime := time.Now()
 	resp, err := w.postEvents(payload)
+	if meter != nil {
+		if settle := w.measured(meter, volume, resp, err); settle != nil {
+			sends = append(sends, settle)
+		}
+	}
 	latency := output.DurationMillis(time.Since(startTime))
 
 	if resp != nil {
@@ -554,7 +569,7 @@ func (w *worker) sendRequest(payload []byte, events int, sends count.Sends) {
 
 	// With ACKs on, the batch counts once Splunk confirms it was indexed.
 	if w.tracker != nil && resp.AckID != nil {
-		w.tracker.track(*resp.AckID, payload, sends)
+		w.await(*resp.AckID, payload, sends)
 	} else {
 		sends.Settle(nil)
 	}
@@ -677,7 +692,7 @@ func (w *worker) postEvents(payload []byte) (*hecResponse, *sendError) {
 		if accepted && (hecResp.Code == hecCodeNearQueueCapacity || hecResp.Code == hecCodeNearACKCapacity) {
 			return &hecResp, nil
 		}
-		return &hecResp, codeError(hecResp)
+		return &hecResp, codeError(hecResp.redacted(w.cfg.token), resp.StatusCode)
 	case !accepted:
 		// A body without a HEC error code, as from a proxy.
 		return nil, statusError(resp.StatusCode)
@@ -686,7 +701,7 @@ func (w *worker) postEvents(payload []byte) (*hecResponse, *sendError) {
 	case readErr != nil:
 		return nil, transportError(fmt.Errorf("read response: %w", readErr))
 	default:
-		return nil, &sendError{errorTypeInvalidResponse, fmt.Errorf("decode response (status %d): %w", resp.StatusCode, decodeErr)}
+		return nil, &sendError{kind: errorTypeInvalidResponse, err: fmt.Errorf("decode response (status %d): %w", resp.StatusCode, decodeErr)}
 	}
 }
 

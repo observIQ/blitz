@@ -25,7 +25,7 @@ describe file('/etc/blitz/blitz.env') do
     its('type') { should cmp 'file' }
 end
 
-%w[LICENSE configuration.md control.md metrics.md].each do |doc_file|
+%w[LICENSE capacity.md configuration.md control.md metrics.md].each do |doc_file|
 describe file("/usr/share/doc/blitz/#{doc_file}") do
     its('mode') { should cmp '0644' }
     its('owner') { should eq 'root' }

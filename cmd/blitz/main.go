@@ -110,6 +110,9 @@ func init() {
 
 	// Add the command group for a running blitz
 	rootCmd.AddCommand(newControlCommand())
+
+	// Add the command that measures a HEC endpoint
+	rootCmd.AddCommand(newCapacityCommand())
 }
 
 func main() {
@@ -119,7 +122,11 @@ func main() {
 	}
 }
 
-func run(cmd *cobra.Command, args []string) (failure error) {
+func run(*cobra.Command, []string) error { return runBlitz(nil) }
+
+// runBlitz runs until the configuration, a signal or the measurement ends it. Measured
+// is nil for a run at the configured load.
+func runBlitz(measured *capacityMode) (failure error) {
 	// Mark process start so the blitz.startup.duration metric can measure the
 	// full standalone startup: config load, provider construction, output
 	// wiring, and bringing every generator up.
@@ -135,12 +142,19 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	started := *cfg
 	started.Generators = slices.Clone(cfg.Generators)
 	cfg.ResolveExpandedSeeds()
+	newLogger := logging.NewLogger
+	if measured != nil {
+		if err := measured.prepare(cfg); err != nil {
+			return err
+		}
+		newLogger = logging.NewStderrLogger // Stdout is for the report.
+	}
 
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("failed to validate config: %w", err)
 	}
 
-	logger, err := logging.NewLogger(cfg.Logging)
+	logger, err := newLogger(cfg.Logging)
 	if err != nil {
 		return fmt.Errorf("failed to initialize logger: %w", err)
 	}
@@ -250,6 +264,12 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	})
 	defer stopPlugins()
 
+	if measured != nil {
+		if err := measured.askForACK(ctx, logger, cfg); err != nil {
+			return err
+		}
+	}
+
 	// Build outputs; fan out to all when more than one is configured.
 	outputs, err := newRunOutputs(logger, cfg, loaded, tel)
 	if err != nil {
@@ -268,6 +288,12 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 			logger.Warn("failed to stop outputs after startup failure", zap.Error(stopErr))
 		}
 	}()
+
+	if measured != nil {
+		if err := measured.attach(outputs); err != nil {
+			return err
+		}
+	}
 
 	// Build the simulated identity environment once, up front, so every
 	// generator resolves its host identity from the same fleet.
@@ -492,7 +518,9 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	serviceOwnsOutputs = true
 
 	ctl := newController(logger, cfg, generators, outputs, &counts, &started, path)
-	go followSignals(ctx, logger, ctl, restartSignal, reloadSignal)
+	if measured == nil { // Otherwise a reload would change the load in the middle of it.
+		go followSignals(ctx, logger, ctl, restartSignal, reloadSignal)
+	}
 	if controller != nil {
 		controller.Serve(ctl)
 	}
@@ -504,8 +532,10 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		lifecycleMetrics.BlitzStartupDurationHistogram.Record(ctx, runtime.DurationMillis(time.Since(startTime)))
 	}
 
-	runErr := waitForFinish(ctx, logger, runClock, &counts, cfg.OnFinish, nil)
-	if runErr != nil {
+	var runErr error
+	if measured != nil {
+		runErr = measured.measure(ctx, logger, ctl)
+	} else if runErr = waitForFinish(ctx, logger, runClock, &counts, cfg.OnFinish, nil); runErr != nil {
 		logger.Error("Generation count can never be reached, exiting", zap.Error(runErr))
 	}
 
@@ -514,6 +544,9 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	}
 	stopErr := svc.Stop()
 	stopPlugins()
+	if measured != nil && runErr == nil {
+		runErr = measured.print()
+	}
 	if stopErr != nil {
 		logger.Error("Failed to stop service", zap.Error(stopErr))
 		return errors.Join(runErr, stopErr)

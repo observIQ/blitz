@@ -69,6 +69,7 @@ archives:
     wrap_in_directory: true
     files:
       - LICENSE
+      - docs/capacity.md
       - docs/configuration.md
       - docs/control.md
       - docs/metrics.md
@@ -133,6 +134,12 @@ nfpms:
           group: root
       - src: docs/configuration.md
         dst: /usr/share/doc/blitz/configuration.md
+        file_info:
+          mode: 0644
+          owner: root
+          group: root
+      - src: docs/capacity.md
+        dst: /usr/share/doc/blitz/capacity.md
         file_info:
           mode: 0644
           owner: root

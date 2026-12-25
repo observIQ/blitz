@@ -43,6 +43,10 @@ Splunk may index part of a request that it refuses with status 503, so sending t
 | `output.hec.ackTimeout` | `--output-hec-acktimeout` | `BLITZ_OUTPUT_HEC_ACKTIMEOUT` | `5m` | Time to wait for ACK before resending. Must be > 0 when `enableAck` is true |
 | `output.hec.maxRetries` | `--output-hec-maxretries` | `BLITZ_OUTPUT_HEC_MAXRETRIES` | `3` | Maximum resend attempts per batch before dropping |
 
+### How Much an Endpoint Takes
+
+`blitz capacity` measures how much a HEC endpoint takes, and recommends a number of workers and a request size for the collector. See [Measuring a Splunk HEC Endpoint](../capacity.md).
+
 ### Event Metadata
 
 | YAML Path | Flag Name | Environment Variable | Default | Description |

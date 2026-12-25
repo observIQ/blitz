@@ -156,6 +156,8 @@ const (
 type sendError struct {
 	kind string
 	err  error
+	// overload says that HEC had too much to do: status 429 or 503, or a timeout.
+	overload bool
 }
 
 func (e *sendError) Error() string { return e.err.Error() }
@@ -164,9 +166,9 @@ func (e *sendError) Error() string { return e.err.Error() }
 func transportError(err error) *sendError {
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
-		return &sendError{errorTypeTimeout, err}
+		return &sendError{kind: errorTypeTimeout, err: err, overload: true}
 	}
-	return &sendError{errorTypeTransport, err}
+	return &sendError{kind: errorTypeTransport, err: err}
 }
 
 // statusError returns the sendError for a status that is not a success.
@@ -175,16 +177,20 @@ func statusError(status int) *sendError {
 	if http.StatusText(status) != "" {
 		kind = fmt.Sprintf("http_%d", status)
 	}
-	return &sendError{kind, fmt.Errorf("unexpected status %d", status)}
+	return &sendError{kind: kind, err: fmt.Errorf("unexpected status %d", status), overload: overloaded(status)}
 }
 
 // codeError returns the sendError for a response with a HEC error code. A code
 // comes from the server, so one that Splunk cannot have sent has no value of its
 // own.
-func codeError(resp hecResponse) *sendError {
+func codeError(resp hecResponse, status int) *sendError {
 	kind := "hec_other"
 	if resp.Code > 0 && resp.Code < 100 {
 		kind = fmt.Sprintf("hec_%d", resp.Code)
 	}
-	return &sendError{kind, fmt.Errorf("HEC error code %d: %s", resp.Code, resp.Text)}
+	return &sendError{kind: kind, err: fmt.Errorf("HEC error code %d: %s", resp.Code, resp.Text), overload: overloaded(status)}
+}
+
+func overloaded(status int) bool {
+	return status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable
 }
