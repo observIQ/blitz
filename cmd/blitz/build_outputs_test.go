@@ -19,7 +19,6 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/observiq/blitz/embed"
-	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/internal/config"
 	"github.com/observiq/blitz/output"
 	"github.com/observiq/blitz/telemetry"
@@ -319,33 +318,55 @@ metrics:
 	assert.Equal(t, 3, strings.Count(string(got), "\n"))
 }
 
-// TestCountTrackersDoNotDependOnListOrder pins which tracker each generators
-// entry draws from: the run-level one when set, else the tracker the entries
-// with a count share, and none for an entry without a count, wherever it sits
-// in the list.
-func TestCountTrackersDoNotDependOnListOrder(t *testing.T) {
-	var counted countTrackers
-	first, created := counted.forEntry(100)
-	require.NotNil(t, first)
-	assert.True(t, created)
-	none, _ := counted.forEntry(0)
-	assert.Nil(t, none, "an entry without a count after a counted one is unbounded")
-	second, created := counted.forEntry(5)
-	assert.Same(t, first, second, "counted entries share one tracker")
-	assert.False(t, created)
-
-	var reversed countTrackers
-	none, _ = reversed.forEntry(0)
-	assert.Nil(t, none, "an entry without a count before a counted one is unbounded")
-	got, _ := reversed.forEntry(100)
-	assert.NotNil(t, got)
-
-	runLevel := countTrackers{run: count.NewTracker(3)}
-	for _, n := range []int{0, 7} {
-		got, created := runLevel.forEntry(n)
-		assert.Same(t, runLevel.run, got, "a run-level count bounds every entry")
-		assert.False(t, created)
+// TestCountsDoNotDependOnListOrder pins which count each generators entry draws
+// from: the run-level one when set, else its own, and none for an entry without a
+// count, wherever it sits in the list.
+func TestCountsDoNotDependOnListOrder(t *testing.T) {
+	for name, order := range map[string][]int{"counted first": {100, 0, 5}, "counted last": {0, 5, 100}} {
+		t.Run(name, func(t *testing.T) {
+			var counts finiteCounts
+			var want []*finiteCount
+			for _, n := range order {
+				got := counts.forEntry(fmt.Sprint(n), n)
+				if n == 0 {
+					require.Nil(t, got, "an entry without a count is unbounded")
+					continue
+				}
+				require.EqualValues(t, n, got.tracker.Count())
+				require.NotContains(t, want, got, "each entry has its own")
+				want = append(want, got)
+			}
+			require.Equal(t, want, counts.all)
+		})
 	}
+
+	var limited finiteCounts
+	limited.limitRun(3)
+	for _, n := range []int{0, 7} {
+		require.Same(t, limited.run, limited.forEntry("entry", n), "a run-level count bounds every entry")
+	}
+	require.Equal(t, []*finiteCount{limited.run}, limited.all)
+}
+
+// TestDropUnusedCounts pins that a count nothing draws from is left out, unless there
+// is no other. Then the run goes on until it is stopped.
+func TestDropUnusedCounts(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	var counts finiteCounts
+	counts.dropUnused(zap.New(core))
+	require.Zero(t, logs.Len(), "nothing is counted")
+
+	unused, used := counts.forEntry("a", 1), counts.forEntry("b", 1)
+	counts.dropUnused(zap.New(core))
+	require.Equal(t, []*finiteCount{unused, used}, counts.all)
+	require.Equal(t, 1, logs.FilterMessageSnippet("runs until it is stopped").Len())
+
+	used.drawn = true
+	counts.dropUnused(zap.New(core))
+	require.Equal(t, []*finiteCount{used}, counts.all)
+	ignored := logs.FilterMessageSnippet("its count is ignored").All()
+	require.Len(t, ignored, 1)
+	require.Equal(t, "a", ignored[0].ContextMap()["entry"])
 }
 
 // TestBuildOutput_Flow pins the CLI's flow output: it exports records over UDP

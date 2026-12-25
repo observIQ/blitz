@@ -32,6 +32,11 @@ func awaitCapture(t *testing.T, captured <-chan struct{}) {
 	}
 }
 
+// counting returns the counts of a run that has one.
+func counting(tracker *count.Tracker, sources *count.Sources) *finiteCounts {
+	return &finiteCounts{all: []*finiteCount{{tracker: tracker, sources: sources, drawn: true}}}
+}
+
 // deliver takes and commits n permits.
 func deliver(t *testing.T, tracker *count.Tracker, n int) {
 	t.Helper()
@@ -51,7 +56,7 @@ func TestWaitForFinishExitSurvivesMidRunReset(t *testing.T) {
 	tracker := count.NewTracker(2)
 	done := make(chan struct{})
 	go func() {
-		assert.NoError(t, waitForFinish(context.Background(), zaptest.NewLogger(t), clockwork.NewRealClock(), tracker, &count.Sources{}, "exit", waiting))
+		assert.NoError(t, waitForFinish(context.Background(), zaptest.NewLogger(t), clockwork.NewRealClock(), counting(tracker, &count.Sources{}), "exit", waiting))
 		close(done)
 	}()
 
@@ -78,7 +83,7 @@ func TestWaitForFinishIdleSurvivesMidRunReset(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		assert.NoError(t, waitForFinish(ctx, zap.New(core), clockwork.NewRealClock(), tracker, &count.Sources{}, "idle", waiting))
+		assert.NoError(t, waitForFinish(ctx, zap.New(core), clockwork.NewRealClock(), counting(tracker, &count.Sources{}), "idle", waiting))
 		close(done)
 	}()
 
@@ -110,7 +115,7 @@ func TestWaitForFinishReturnsOnCancel(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan struct{})
 			go func() {
-				assert.NoError(t, waitForFinish(ctx, zap.New(core), clockwork.NewRealClock(), tracker, &count.Sources{}, "idle", nil))
+				assert.NoError(t, waitForFinish(ctx, zap.New(core), clockwork.NewRealClock(), counting(tracker, &count.Sources{}), "idle", nil))
 				close(done)
 			}()
 			if reach {
@@ -138,7 +143,7 @@ func TestWaitForFinishIdleRestartsAndIdlesAgain(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		assert.NoError(t, waitForFinish(ctx, zap.New(core), clockwork.NewRealClock(), tracker, &count.Sources{}, "idle", nil))
+		assert.NoError(t, waitForFinish(ctx, zap.New(core), clockwork.NewRealClock(), counting(tracker, &count.Sources{}), "idle", nil))
 		close(done)
 	}()
 	logged := func(snippet string, n int) func() bool {
@@ -172,7 +177,7 @@ func lostRun(t *testing.T, onFinish string) (clock *clockwork.FakeClock, tracker
 	sources.Join("every machine is down for good", func() bool { return !lost.Load() })
 	deliver(t, tracker, 1)
 	done = make(chan error, 1)
-	go func() { done <- waitForFinish(ctx, zap.New(core), clock, tracker, sources, onFinish, nil) }()
+	go func() { done <- waitForFinish(ctx, zap.New(core), clock, counting(tracker, sources), onFinish, nil) }()
 	return clock, tracker, lost, logs, done, cancel
 }
 
@@ -233,7 +238,7 @@ func TestWaitForFinishWhenTheCountIsOutOfReach(t *testing.T) {
 				defer cancel()
 				core, logs := observer.New(zap.InfoLevel)
 				ended := make(chan error, 1)
-				go func() { ended <- waitForFinish(ctx, zap.New(core), clock, tracker, sources, onFinish, nil) }()
+				go func() { ended <- waitForFinish(ctx, zap.New(core), clock, counting(tracker, sources), onFinish, nil) }()
 				later := func(done func() bool) func() bool {
 					return func() bool { clock.Advance(time.Second); return done() }
 				}
@@ -298,10 +303,161 @@ func TestWaitForFinishPrefersTheCount(t *testing.T) {
 		sources.Add(func() error { asked.Store(true); return errors.New("the plugin is gone") })
 		ended := make(chan error, 1)
 		go func() {
-			ended <- waitForFinish(context.Background(), zap.NewNop(), clock, tracker, sources, "exit", nil)
+			ended <- waitForFinish(context.Background(), zap.NewNop(), clock, counting(tracker, sources), "exit", nil)
 		}()
 		require.Eventually(t, func() bool { clock.Advance(time.Second); return asked.Load() }, 5*time.Second, 100*time.Microsecond)
 		last.Commit() // Closes Done and, right after it, the channel of Drain.
 		require.NoError(t, <-ended)
 	}
+}
+
+// entryCounts returns counts of 2 for three entries, each with a source that ends
+// once lost is set.
+func entryCounts() (counts *finiteCounts, lost []*atomic.Bool) {
+	counts = &finiteCounts{}
+	for _, name := range []string{"a", "b", "c"} {
+		gone := &atomic.Bool{}
+		lost = append(lost, gone)
+		counts.forEntry(name, 2).sources.Join("the machine of "+name+" is gone", func() bool { return !gone.Load() })
+	}
+	return counts, lost
+}
+
+// startWait starts a wait for counts, and returns a function that moves its clock until a
+// condition is met.
+func startWait(t *testing.T, counts *finiteCounts, onFinish string) (ended chan error, logs *observer.ObservedLogs, eventually func(func() bool), never func(func() bool)) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	clock := clockwork.NewFakeClock()
+	core, logs := observer.New(zap.InfoLevel)
+	ended = make(chan error, 1)
+	go func() { ended <- waitForFinish(ctx, zap.New(core), clock, counts, onFinish, nil) }()
+	later := func(done func() bool) func() bool {
+		return func() bool { clock.Advance(time.Second); return done() }
+	}
+	eventually = func(done func() bool) {
+		t.Helper()
+		require.Eventually(t, later(done), 5*time.Second, time.Millisecond)
+	}
+	never = func(done func() bool) {
+		t.Helper()
+		require.Never(t, later(done), 30*time.Millisecond, time.Millisecond)
+	}
+	return ended, logs, eventually, never
+}
+
+// TestWaitForFinishWaitsForEveryCount pins that the order in which the entries finish
+// does not matter.
+func TestWaitForFinishWaitsForEveryCount(t *testing.T) {
+	t.Parallel()
+	for _, order := range [][]int{{0, 1, 2}, {2, 1, 0}, {1, 2, 0}} {
+		counts, _ := entryCounts()
+		ended, _, eventually, never := startWait(t, counts, "exit")
+		isOver := func() bool { return len(ended) > 0 }
+		for _, i := range order {
+			never(isOver)
+			deliver(t, counts.all[i].tracker, 2)
+		}
+		eventually(isOver)
+		require.NoError(t, <-ended)
+		require.EqualValues(t, 6, counts.delivered())
+	}
+}
+
+// TestWaitForFinishNamesEveryLostCount pins that a lost count starts no record while
+// others go on, that those still reach theirs, and that the error names all lost ones.
+func TestWaitForFinishNamesEveryLostCount(t *testing.T) {
+	t.Parallel()
+	counts, lost := entryCounts()
+	deliver(t, counts.all[2].tracker, 1)
+	ended, _, eventually, never := startWait(t, counts, "exit")
+	last, _, _ := counts.all[2].tracker.Acquire()
+	lost[0].Store(true)
+	lost[2].Store(true)
+	eventually(func() bool {
+		p, _, ok := counts.all[0].tracker.Acquire()
+		p.Release()
+		return !ok
+	})
+	deliver(t, counts.all[1].tracker, 2)
+	never(func() bool { return len(ended) > 0 }) // A record of c is on its way.
+	last.Release()
+	eventually(func() bool { return len(ended) > 0 })
+	require.EqualError(t, <-ended, "a: 0 of 2 records delivered, the machine of a is gone; c: 1 of 2 records delivered, the machine of c is gone")
+}
+
+// TestWaitForFinishRestartsEveryCount pins that a reset is one for all counts, whether
+// they were reached, lost or neither.
+func TestWaitForFinishRestartsEveryCount(t *testing.T) {
+	t.Parallel()
+	counts, lost := entryCounts()
+	_, logs, eventually, never := startWait(t, counts, "idle")
+	logged := func(message string, n int) func() bool {
+		return func() bool { return logs.FilterMessageSnippet(message).Len() == n }
+	}
+	deliver(t, counts.all[0].tracker, 2)
+	deliver(t, counts.all[1].tracker, 1)
+	counts.reset() // while the wait is at the second one
+	require.Zero(t, counts.delivered())
+	deliver(t, counts.all[1].tracker, 2)
+	deliver(t, counts.all[2].tracker, 2)
+	never(logged("idling", 1))
+	deliver(t, counts.all[0].tracker, 2)
+	eventually(logged("count reached, idling", 1))
+
+	counts.reset()
+	eventually(logged("Generation restarted", 1))
+	deliver(t, counts.all[0].tracker, 2)
+	deliver(t, counts.all[1].tracker, 2)
+	lost[2].Store(true)
+	eventually(logged("can never be reached, idling", 1))
+
+	lost[2].Store(false) // Only a test can do that.
+	counts.reset()
+	eventually(logged("Generation restarted", 2))
+	for _, c := range counts.all {
+		deliver(t, c.tracker, 2)
+	}
+	eventually(logged("count reached, idling", 2))
+}
+
+// TestWaitForFinishWhenAResetEndsADrain pins that a reset in the moment in which a lost
+// count waits for its last record starts over, and does not end the run.
+func TestWaitForFinishWhenAResetEndsADrain(t *testing.T) {
+	t.Parallel()
+	for range 100 {
+		counts, lost := entryCounts()
+		deliver(t, counts.all[1].tracker, 2)
+		deliver(t, counts.all[2].tracker, 2)
+		_, _, ok := counts.all[0].tracker.Acquire() // It stays on its way.
+		require.True(t, ok)
+		lost[0].Store(true)
+		ended, _, eventually, _ := startWait(t, counts, "exit")
+		eventually(func() bool {
+			p, _, ok := counts.all[0].tracker.Acquire()
+			p.Release()
+			return !ok
+		})
+		lost[0].Store(false)
+		counts.reset()
+		for _, c := range counts.all {
+			deliver(t, c.tracker, 2)
+		}
+		eventually(func() bool { return len(ended) > 0 })
+		require.NoError(t, <-ended)
+	}
+}
+
+// TestAnEndedRoundStartsNoDrain pins that a look at the sources that comes too late
+// does not stop the round after it.
+func TestAnEndedRoundStartsNoDrain(t *testing.T) {
+	counts, lost := entryCounts()
+	round := counts.round()
+	lost[0].Store(true)
+	counts.reset()
+	round.findStuck()
+	ok, _ := round.result()
+	require.False(t, ok)
+	deliver(t, counts.all[0].tracker, 2)
 }
