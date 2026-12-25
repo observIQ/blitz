@@ -192,6 +192,47 @@ func TestHECOutputConfig_Validate(t *testing.T) {
 				BatchTimeout: time.Second,
 			},
 		},
+		{
+			name: "compression with a limit",
+			config: HECOutputConfig{
+				Host: "localhost", Port: 8088, Token: "test-token", Workers: 1, BatchTimeout: time.Second,
+				Compression: HECCompressionGzip, MaxContentLength: MaxHECMaxContentLength,
+			},
+		},
+		{
+			name: "compression off",
+			config: HECOutputConfig{
+				Host: "localhost", Port: 8088, Token: "test-token", Workers: 1, BatchTimeout: time.Second,
+				Compression: HECCompressionNone,
+			},
+		},
+		{
+			name: "invalid compression",
+			config: HECOutputConfig{
+				Host: "localhost", Port: 8088, Token: "test-token", Workers: 1, BatchTimeout: time.Second,
+				Compression: "zstd",
+			},
+			wantErr: true,
+			errMsg:  "compression must be one of: none, gzip",
+		},
+		{
+			name: "negative max content length",
+			config: HECOutputConfig{
+				Host: "localhost", Port: 8088, Token: "test-token", Workers: 1, BatchTimeout: time.Second,
+				MaxContentLength: -1,
+			},
+			wantErr: true,
+			errMsg:  "max content length",
+		},
+		{
+			name: "max content length over the maximum",
+			config: HECOutputConfig{
+				Host: "localhost", Port: 8088, Token: "test-token", Workers: 1, BatchTimeout: time.Second,
+				MaxContentLength: MaxHECMaxContentLength + 1,
+			},
+			wantErr: true,
+			errMsg:  "max content length",
+		},
 	}
 
 	for _, tt := range tests {

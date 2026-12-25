@@ -175,6 +175,8 @@ func getTestOverrideFlagsArgs() []string {
 		"--output-hec-source", "myapp",
 		"--output-hec-sourcetype", "mylog",
 		"--output-hec-index", "main",
+		"--output-hec-compression", "gzip",
+		"--output-hec-maxcontentlength", "2097152",
 		"--output-flow-host", "10.0.0.9",
 		"--output-flow-port", "4739",
 		"--output-flow-protocol", "ipfix",
@@ -389,6 +391,8 @@ func getTestOverrideEnvs() map[string]string {
 		"BLITZ_OUTPUT_HEC_SOURCE":                                "envapp",
 		"BLITZ_OUTPUT_HEC_SOURCETYPE":                            "envlog",
 		"BLITZ_OUTPUT_HEC_INDEX":                                 "dev",
+		"BLITZ_OUTPUT_HEC_COMPRESSION":                           "gzip",
+		"BLITZ_OUTPUT_HEC_MAXCONTENTLENGTH":                      "1048576",
 		"BLITZ_OUTPUT_FLOW_HOST":                                 "10.0.0.8",
 		"BLITZ_OUTPUT_FLOW_PORT":                                 "6343",
 		"BLITZ_OUTPUT_FLOW_PROTOCOL":                             "netflow-v9",
@@ -662,6 +666,7 @@ func TestOverrideDefaults(t *testing.T) {
 				MaxRetries:      DefaultHECMaxRetries,
 				Source:          DefaultHECSource,
 				SourceType:      DefaultHECSourceType,
+				Compression:     DefaultHECCompression,
 				EnableTLS:       DefaultHECEnableTLS,
 				TLS: TLS{
 					MinTLSVersion:        "1.2",
@@ -950,6 +955,8 @@ func TestOverrideFlags(t *testing.T) {
 					InsecureSkipVerify:   true,
 					MinTLSVersion:        "1.3",
 				},
+				Compression:      "gzip",
+				MaxContentLength: 2097152,
 			},
 			Stdout: StdoutOutputConfig{
 				FlushInterval: 50 * time.Millisecond,
@@ -1265,6 +1272,8 @@ func TestOverrideEnvs(t *testing.T) {
 					InsecureSkipVerify:   true,
 					MinTLSVersion:        "1.2",
 				},
+				Compression:      "gzip",
+				MaxContentLength: 1048576,
 			},
 			Stdout: StdoutOutputConfig{
 				FlushInterval: 75 * time.Millisecond,

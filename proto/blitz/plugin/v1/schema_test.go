@@ -98,6 +98,8 @@ var logRecordFields = map[string]string{
 	"Metadata.Resource":   "resource.attributes",
 	// The blitz.log.syslog_framed attribute.
 	"Metadata.SyslogFramed": logRecord + "attributes",
+	// The com.splunk.sourcetype attribute.
+	"Metadata.SplunkSourceType": logRecord + "attributes",
 }
 
 var metricPointFields = map[string]string{

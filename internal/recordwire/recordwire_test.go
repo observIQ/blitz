@@ -51,6 +51,7 @@ func fullLog() embed.LogRecord {
 		ParseFunc: func(string) (map[string]any, error) { return map[string]any{"user": "jo", "n": 1.5}, nil },
 		Metadata: embed.LogRecordMetadata{
 			Timestamp: at, Severity: "WARN", Attributes: attributes(), Resource: resource(), SyslogFramed: true,
+			SplunkSourceType: "acme:log",
 		},
 	}
 }
@@ -274,6 +275,7 @@ func TestLogBodyOnTheWire(t *testing.T) {
 		}
 		assert.Equal(t, fullLog().Message, values["log.record.original"].GetStringValue())
 		assert.True(t, values["blitz.log.syslog_framed"].GetBoolValue())
+		assert.Equal(t, "acme:log", values["com.splunk.sourcetype"].GetStringValue())
 	})
 	t.Run("a line that does not parse", func(t *testing.T) {
 		rec, err := EncodeLog(embed.LogRecord{Message: "line", ParseFunc: func(string) (map[string]any, error) {
@@ -318,6 +320,10 @@ func TestLogFromAPlugin(t *testing.T) {
 			"line", false, map[string]any{"blitz.log.syslog_framed": "yes"}},
 		"not framed": {&logspb.LogRecord{Body: text("line"), Attributes: []*commonpb.KeyValue{{Key: "blitz.log.syslog_framed", Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_BoolValue{}}}}},
 			"line", false, nil},
+		"a sourcetype of the wrong kind": {&logspb.LogRecord{Body: text("line"), Attributes: []*commonpb.KeyValue{{Key: "com.splunk.sourcetype", Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: 1}}}}},
+			"line", false, map[string]any{"com.splunk.sourcetype": int64(1)}},
+		"an empty sourcetype": {&logspb.LogRecord{Body: text("line"), Attributes: []*commonpb.KeyValue{{Key: "com.splunk.sourcetype", Value: text("")}}},
+			"line", false, nil},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -327,6 +333,7 @@ func TestLogFromAPlugin(t *testing.T) {
 			assert.Equal(t, tt.parses, got.ParseFunc != nil)
 			assert.Equal(t, tt.attributes, got.Metadata.Attributes)
 			assert.False(t, got.Metadata.SyslogFramed)
+			assert.Empty(t, got.Metadata.SplunkSourceType)
 		})
 	}
 }

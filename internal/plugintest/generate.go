@@ -18,6 +18,8 @@ type Records struct {
 	PerTick int
 	// TypeURL makes them records of this type instead, with that text as the payload.
 	TypeURL string
+	// SourceType is the sourcetype for Splunk that the logs name.
+	SourceType string
 	// CrashAt, if not 0, is the tick in which the first process dies, after half of
 	// the records. It needs a Journal.
 	CrashAt uint64
@@ -40,7 +42,9 @@ func (s *server) Generate(req *pluginv1.GenerateRequest, stream grpc.ServerStrea
 		record := &pluginv1.Record{Payload: &anypb.Any{TypeUrl: s.Records.TypeURL, Value: []byte(text)}}
 		if s.Records.TypeURL == "" {
 			var err error
-			record, err = recordwire.EncodeLog(embed.LogRecord{Message: text})
+			record, err = recordwire.EncodeLog(embed.LogRecord{
+				Message: text, Metadata: embed.LogRecordMetadata{SplunkSourceType: s.Records.SourceType},
+			})
 			must(err)
 		}
 		if err := stream.Send(&pluginv1.GenerateResponse{Records: []*pluginv1.Record{record}}); err != nil {

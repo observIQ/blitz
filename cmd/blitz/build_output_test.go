@@ -2,12 +2,16 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -20,6 +24,7 @@ import (
 	blitzconfig "github.com/observiq/blitz/config"
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/internal/config"
+	"github.com/observiq/blitz/output"
 )
 
 // defaultOutput returns typ's output config with every default applied, as
@@ -192,4 +197,50 @@ func (failingMeter) Int64Counter(string, ...metric.Int64CounterOption) (metric.I
 
 func (failingMeter) Float64Histogram(string, ...metric.Float64HistogramOption) (metric.Float64Histogram, error) {
 	return nil, errors.New("instrument error")
+}
+
+// TestBuildOutput_HECRequestOptions pins that the compression and the size limit
+// of a config file reach the requests.
+func TestBuildOutput_HECRequestOptions(t *testing.T) {
+	type request struct {
+		encoding string
+		size     int64
+	}
+	reqs := make(chan request, 100)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n, _ := io.Copy(io.Discard, r.Body)
+		reqs <- request{r.Header.Get("Content-Encoding"), n}
+		_, _ = io.WriteString(w, `{"text":"Success","code":0}`)
+	}))
+	defer server.Close()
+	host, port, err := net.SplitHostPort(server.Listener.Addr().String())
+	require.NoError(t, err)
+
+	cfg, err := blitzconfig.Load([]byte(fmt.Sprintf(`output:
+  type: hec
+  hec:
+    host: %s
+    port: %s
+    token: t
+    enableTLS: false
+    enableAck: false
+    batchSize: 40
+    compression: gzip
+    maxContentLength: 300
+`, host, port)), blitzconfig.LoadOpts{})
+	require.NoError(t, err)
+	out, err := buildOutput(zap.NewNop(), cfg.Output, embed.NopTelemetry())
+	require.NoError(t, err)
+	for i := range 40 {
+		// Hex digests, so that the batch stays over the limit when compressed.
+		require.NoError(t, out.(output.LogWriter).WriteLog(context.Background(), output.LogRecord{Message: fmt.Sprintf("%x", sha256.Sum256([]byte{byte(i)}))}))
+	}
+	require.NoError(t, out.Stop(context.Background()))
+
+	require.Greater(t, len(reqs), 1)
+	for range len(reqs) {
+		r := <-reqs
+		require.Equal(t, "gzip", r.encoding)
+		require.LessOrEqual(t, r.size, int64(300))
+	}
 }

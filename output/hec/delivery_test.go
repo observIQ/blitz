@@ -172,7 +172,10 @@ func heldSends(t *testing.T) (count.Sends, count.Permit) {
 // reaches the queue is released.
 func TestHEC_WriteLogUnqueuedReleasesPermit(t *testing.T) {
 	counttest.ReleasesUnqueued(t, func(writeCtx, outputCtx context.Context) error {
-		h := &HEC{dataChan: make(chan hecItem), ctx: outputCtx}
+		h := &HEC{dataChan: make(chan hecItem), stopping: make(chan struct{})}
+		if outputCtx.Err() != nil {
+			close(h.stopping)
+		}
 		return h.WriteLog(writeCtx, output.LogRecord{Message: "x"})
 	})
 }
@@ -228,14 +231,15 @@ func TestHEC_ResendSettlesOnResult(t *testing.T) {
 }
 
 // TestHEC_ResendQueueFullReleasesPermit pins that an expired batch with no
-// room to resend is released.
+// room to resend is released, and counted as a send error and not as a resend.
 func TestHEC_ResendQueueFullReleasesPermit(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.ReadAll(r.Body)
 		_, _ = w.Write([]byte(`{"acks":{}}`))
 	}))
 	defer server.Close()
-	m, err := newHECMetrics(embed.TelemetrySettings{})
+	tel, counter := counters(t)
+	m, err := newHECMetrics(tel)
 	require.NoError(t, err)
 	tracker := newACKTracker()
 	p := newACKPoller(zap.NewNop(), tracker, http.DefaultClient, server.URL, "tok", "c",
@@ -246,20 +250,26 @@ func TestHEC_ResendQueueFullReleasesPermit(t *testing.T) {
 	p.poll()
 	require.True(t, counttest.Settled(permit))
 	require.False(t, permit.Delivered())
+	require.Equal(t, map[string]int64{"resend_queue_full": 1}, counter("blitz.output.send_errors"))
+	require.Empty(t, counter("blitz.output.hec.ack_retried"))
 }
 
 // TestHEC_EncodeFailureReleasesPermit pins that a batch that cannot be
 // encoded is released.
 func TestHEC_EncodeFailureReleasesPermit(t *testing.T) {
-	m, err := newHECMetrics(embed.TelemetrySettings{})
+	tel, sendErrors := meter(t)
+	m, err := newHECMetrics(tel)
 	require.NoError(t, err)
 	w := &worker{logger: zap.NewNop(), cfg: Config{eventFormat: config.HECEventFormatParsed}, metrics: m}
-	sends, p := heldSends(t)
+	ctx, p := counttest.Held(t)
 	unencodable := func(string) (map[string]any, error) { return map[string]any{"c": make(chan int)}, nil }
+	item := newHECItem(ctx, output.LogRecord{Message: "x", ParseFunc: unencodable})
+	p.Commit()
 
-	w.sendBatch([]output.LogRecord{{Message: "x", ParseFunc: unencodable}}, sends)
+	w.sendBatch([]hecItem{item})
 	require.True(t, counttest.Settled(p))
 	require.False(t, p.Delivered())
+	require.Equal(t, map[string]int64{"encode": 1}, sendErrors())
 }
 
 // TestHEC_FailedACKQueryStillExpires pins that a batch whose ACK query keeps
