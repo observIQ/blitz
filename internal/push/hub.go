@@ -34,8 +34,8 @@ type HubOptions struct {
 //
 // Without a connection to go to, a record goes nowhere, as with a real server that
 // nobody listens to. Only a record that counts towards a finite run waits for one.
-// Such a record counts once every connection it was meant for has written it, and
-// not at all when one of them did not.
+// Such a record counts once it is delivered to every connection it was meant for, and
+// not at all when it is lost for one of them.
 type Hub struct {
 	registry *Registry
 	selector Selector
@@ -51,14 +51,21 @@ func NewHub(opts HubOptions) *Hub {
 	return &Hub{registry: NewRegistry(opts.Hooks), selector: opts.Selector, stopping: make(chan struct{})}
 }
 
+// ConnOption changes what is special about one connection.
+type ConnOption func(*Conn)
+
+// WithSemantics sets when a record is delivered. Semantics that keep something need a
+// value for each connection. The default is FireAndForget.
+func WithSemantics(s Semantics) ConnOption { return func(c *Conn) { c.semantics = s } }
+
 // Connect registers a connection, which gets records once it is served. Use Close if
 // the handshake fails.
-func (h *Hub) Connect(id string) (*Conn, error) {
+func (h *Hub) Connect(id string, opts ...ConnOption) (*Conn, error) {
 	if h.stopped() {
 		return nil, ErrHubStopped
 	}
 	// Stop closes the registry last, which ends a connection that comes in between.
-	c, err := h.registry.Register(id)
+	c, err := h.registry.register(id, opts)
 	if errors.Is(err, ErrRegistryClosed) {
 		return nil, ErrHubStopped // Only Stop closes it.
 	}
@@ -112,7 +119,7 @@ func (h *Hub) fanOut(ctx context.Context, m *Message) error {
 		d := &Delivery{Message: m, sent: count.Hold(ctx), taken: make(chan struct{})}
 		if err := c.put(d); err != nil {
 			failed = err
-			d.settle(err)
+			d.Settle(err)
 			continue
 		}
 		deliveries[i] = d
@@ -123,7 +130,7 @@ func (h *Hub) fanOut(ctx context.Context, m *Message) error {
 		}
 		theirs, err := conns[i].await(ctx, d)
 		if !theirs {
-			d.settle(err)
+			d.Settle(err)
 		}
 		if err != nil {
 			failed = err

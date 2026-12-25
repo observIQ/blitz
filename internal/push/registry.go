@@ -64,11 +64,19 @@ func NewRegistry(hooks Hooks) *Registry {
 
 // Register adds an open connection. The ID has to be unique among the connections that
 // are there. It is free again once its connection is closed.
-func (r *Registry) Register(id string) (*Conn, error) {
+func (r *Registry) Register(id string) (*Conn, error) { return r.register(id, nil) }
+
+func (r *Registry) register(id string, opts []ConnOption) (*Conn, error) {
 	if id == "" {
 		return nil, ErrNoID
 	}
-	c := &Conn{id: id, registry: r, draining: make(chan struct{}), done: make(chan struct{}), inbox: inbox{wake: make(chan struct{}, 1)}}
+	c := &Conn{
+		id: id, registry: r, draining: make(chan struct{}), done: make(chan struct{}),
+		inbox: inbox{wake: make(chan struct{}, 1)}, semantics: FireAndForget{},
+	}
+	for _, opt := range opts {
+		opt(c)
+	}
 	r.mu.Lock()
 	old := r.snapshot()
 	_, taken := old.byID[id]

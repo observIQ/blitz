@@ -90,7 +90,7 @@ func (c *Conn) abandon() {
 	}
 	c.inbox.mu.Unlock()
 	for _, d := range rest {
-		d.settle(ErrConnClosed)
+		d.Settle(ErrConnClosed)
 	}
 }
 
@@ -132,11 +132,11 @@ func (c *Conn) Serve(ctx context.Context, write func(*Delivery) error) error {
 	}
 }
 
-// deliver writes d and settles it, also if write panics, which is how an HTTP handler
-// is aborted.
+// deliver writes d and tells the semantics, also if write panics, which is how an HTTP
+// handler is aborted.
 func (c *Conn) deliver(d *Delivery, write func(*Delivery) error) error {
 	err := errWriteAborted
-	defer func() { d.settle(err) }()
+	defer func() { c.semantics.Written(d, err) }()
 	err = write(d)
 	return err
 }

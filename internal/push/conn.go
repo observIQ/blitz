@@ -48,8 +48,9 @@ type Conn struct {
 	draining chan struct{}
 	done     chan struct{}
 
-	inbox  inbox
-	served atomic.Bool
+	inbox     inbox
+	served    atomic.Bool
+	semantics Semantics
 
 	// These are guarded by registry.mu.
 	pending   []transitionCall

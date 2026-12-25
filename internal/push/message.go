@@ -24,6 +24,7 @@ type Delivery struct {
 	lost  error
 }
 
-// settle says what became of the delivery. Whoever has it calls this once: the
-// publisher until it is in an inbox, and then the connection.
-func (d *Delivery) settle(err error) { d.sent(err) }
+// Settle says what became of the delivery: nil if the client has it. Whoever has the
+// delivery calls this once. That is the publisher until it is in an inbox, then the
+// connection, and after the write its Semantics. It is safe on any goroutine.
+func (d *Delivery) Settle(err error) { d.sent(err) }
