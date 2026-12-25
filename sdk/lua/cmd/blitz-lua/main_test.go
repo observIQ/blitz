@@ -299,7 +299,7 @@ func TestDependencies(t *testing.T) {
 		}
 	}
 	assert.ElementsMatch(t, []string{
-		"internal/pluginhost/handshake", "proto/blitz/environment/v1", "proto/blitz/flow/v1", "proto/blitz/plugin/v1",
+		"internal/pluginhost/handshake", "proto/blitz/environment/v1", "proto/blitz/flow/v1", "proto/blitz/plugin/v1", "proto/blitz/push/v1",
 		"sdk/go/blitzplugin", "sdk/lua/luaplugin", "sdk/lua/cmd/blitz-lua",
 	}, blitz)
 	for _, name := range dependencies("../../../../cmd/blitz") {

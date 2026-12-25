@@ -793,6 +793,29 @@ func TestHealthCheckRestartsASickPlugin(t *testing.T) {
 	assert.Less(t, slices.Index(h.journal(), "1 stop"), slices.Index(h.journal(), "2 start"))
 }
 
+// TestConnection calls the plugin beside the host.
+func TestConnection(t *testing.T) {
+	t.Run("before Run", func(t *testing.T) {
+		_, err := newTestHost(t, nil).launch("").Connection()
+		require.ErrorIs(t, err, ErrNotRunning)
+	})
+	t.Run("until the end", func(t *testing.T) {
+		p := newTestHost(t, nil).run("")
+		conn, err := p.Connection()
+		require.NoError(t, err)
+		client := pluginv1.NewPluginServiceClient(conn)
+		desc, err := client.Describe(t.Context(), &pluginv1.DescribeRequest{})
+		require.NoError(t, err)
+		assert.Equal(t, p.Name(), desc.GetName())
+		require.NoError(t, p.Stop(t.Context()))
+		_, err = client.Describe(t.Context(), &pluginv1.DescribeRequest{})
+		require.Error(t, err)
+		_, err = p.Connection()
+		require.ErrorIs(t, err, ErrNotRunning)
+		assert.Equal(t, codes.FailedPrecondition, status.Code(err), "it does not come back")
+	})
+}
+
 func TestStopWhilePluginHangs(t *testing.T) {
 	short := func(o *Options) { o.Timeouts.Stop = 200 * time.Millisecond }
 	t.Run("in Stop", func(t *testing.T) {

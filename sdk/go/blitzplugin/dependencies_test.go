@@ -27,6 +27,7 @@ func TestDependencies(t *testing.T) {
 		"proto/blitz/environment/v1",
 		"proto/blitz/flow/v1",
 		"proto/blitz/plugin/v1",
+		"proto/blitz/push/v1",
 		"sdk/go/blitzplugin",
 		"sdk/go/examples/doorbadges",
 	}, blitz)
