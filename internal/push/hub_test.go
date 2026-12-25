@@ -554,7 +554,7 @@ func TestNoRecordSlipsInAtTheEnd(t *testing.T) {
 	for i := range 2000 {
 		c := active(t, r, "a")
 		settled := make(chan struct{})
-		d := &Delivery{sent: func(error) { close(settled) }, taken: make(chan struct{})}
+		d := &Delivery{sent: func(error) { close(settled) }}
 		var refused error
 		var race sync.WaitGroup
 		race.Go(func() { refused = c.put(d) })
