@@ -1,0 +1,176 @@
+{
+  "name": "nginx",
+  "vendor": "Nginx Inc.",
+  "rows": [
+    {
+      "for": ["freebsd"],
+      "unit": "nginx",
+      "description": "nginx web server",
+      "path": "/usr/local/sbin/nginx",
+      "account": "www",
+      "sources": ["https://cgit.freebsd.org/ports/tree/www/nginx"]
+    },
+    {
+      "for": ["openbsd"],
+      "unit": "nginx",
+      "description": "nginx web server",
+      "path": "/usr/local/sbin/nginx",
+      "account": "www",
+      "sources": ["https://cvsweb.openbsd.org/ports/www/nginx/"]
+    },
+    {
+      "for": ["freebsd 14", "freebsd 15"],
+      "package": "nginx",
+      "versions": ["1.30.5", "1.30.6", "1.30.7", "1.30.8", "1.30.9"],
+      "sources": ["https://pkg.freebsd.org/FreeBSD:14:amd64/quarterly/", "https://pkg.freebsd.org/FreeBSD:15:amd64/quarterly/", "https://nginx.org/en/CHANGES-1.30"]
+    },
+    {
+      "for": ["freebsd 13"],
+      "compiled": "pkg.freebsd.org has no packages for FreeBSD 13 since its support ended. These are the versions for FreeBSD 14.",
+      "versions": ["1.30.5", "1.30.6", "1.30.7", "1.30.8", "1.30.9"],
+      "sources": ["https://pkg.freebsd.org/FreeBSD:14:amd64/quarterly/"]
+    },
+    {
+      "for": ["openbsd 7.7"],
+      "package": "nginx",
+      "versions": ["1.26.3"],
+      "sources": ["https://ftp.openbsd.org/pub/OpenBSD/7.7/packages/amd64/"]
+    },
+    {
+      "for": ["openbsd 7.8"],
+      "package": "nginx",
+      "versions": ["1.28.0", "1.28.2"],
+      "sources": ["https://ftp.openbsd.org/pub/OpenBSD/7.8/packages/amd64/", "https://cdn.openbsd.org/pub/OpenBSD/7.8/packages-stable/amd64/"]
+    },
+    {
+      "for": ["openbsd 7.9"],
+      "package": "nginx",
+      "versions": ["1.28.3", "1.30.5"],
+      "sources": ["https://ftp.openbsd.org/pub/OpenBSD/7.9/packages/amd64/", "https://cdn.openbsd.org/pub/OpenBSD/7.9/packages-stable/amd64/"]
+    },
+    {
+      "for": ["openbsd 8.0"],
+      "package": "nginx",
+      "versions": ["1.30.5", "1.30.6", "1.30.7", "1.30.8", "1.30.9"],
+      "sources": ["https://ftp.openbsd.org/pub/OpenBSD/8.0/packages/amd64/", "https://cdn.openbsd.org/pub/OpenBSD/8.0/packages-stable/amd64/"]
+    },
+    {
+      "for": ["debian_family"],
+      "unit": "nginx",
+      "description": "A high performance web server and a reverse proxy server",
+      "path": "/usr/sbin/nginx",
+      "account": "www-data",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/"]
+    },
+    {
+      "for": ["ubuntu 20.04"],
+      "package": "nginx",
+      "versions": ["1.17.10", "1.18.0"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/focal/", "http://archive.ubuntu.com/ubuntu/dists/focal-updates/"]
+    },
+    {
+      "for": ["ubuntu 22.04"],
+      "package": "nginx",
+      "versions": ["1.18.0"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/jammy/", "http://archive.ubuntu.com/ubuntu/dists/jammy-updates/"]
+    },
+    {
+      "for": ["ubuntu 24.04"],
+      "package": "nginx",
+      "versions": ["1.24.0"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/noble/", "http://archive.ubuntu.com/ubuntu/dists/noble-updates/"]
+    },
+    {
+      "for": ["ubuntu 25.10"],
+      "package": "nginx",
+      "versions": ["1.28.0"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/questing/", "http://archive.ubuntu.com/ubuntu/dists/questing-updates/"]
+    },
+    {
+      "for": ["ubuntu 26.04"],
+      "package": "nginx",
+      "versions": ["1.28.3"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://archive.ubuntu.com/ubuntu/dists/resolute-updates/"]
+    },
+    {
+      "for": ["ubuntu 26.10"],
+      "package": "nginx",
+      "versions": ["1.30.4"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/stonking/", "http://archive.ubuntu.com/ubuntu/dists/stonking-updates/"]
+    },
+    {
+      "for": ["debian 11"],
+      "package": "nginx",
+      "versions": ["1.18.0"],
+      "sources": ["http://deb.debian.org/debian/dists/bullseye/", "http://security.debian.org/debian-security/dists/bullseye-security/"]
+    },
+    {
+      "for": ["debian 12"],
+      "package": "nginx",
+      "versions": ["1.22.1"],
+      "sources": ["http://deb.debian.org/debian/dists/bookworm/", "http://security.debian.org/debian-security/dists/bookworm-security/"]
+    },
+    {
+      "for": ["debian 13"],
+      "package": "nginx",
+      "versions": ["1.26.3"],
+      "sources": ["http://deb.debian.org/debian/dists/trixie/", "http://security.debian.org/debian-security/dists/trixie-security/"]
+    },
+    {
+      "for": ["redhat_family"],
+      "unit": "nginx",
+      "description": "The nginx HTTP and reverse proxy server",
+      "path": "/usr/sbin/nginx",
+      "account": "nginx",
+      "sources": ["https://dl.rockylinux.org/pub/rocky/10.3/AppStream/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 8"],
+      "package": "nginx, module stream 1.14, which is the default",
+      "versions": ["1.14.1"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/8.10/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/8.10/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9"],
+      "package": "nginx",
+      "versions": ["1.20.1"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/9.9/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/9.9/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10"],
+      "package": "nginx",
+      "versions": ["1.26.3"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/10.3/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["fedora 42"],
+      "package": "nginx",
+      "versions": ["1.26.3", "1.30.1"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/42/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 43"],
+      "package": "nginx",
+      "versions": ["1.28.0", "1.30.6"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/43/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/43/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 44"],
+      "package": "nginx",
+      "versions": ["1.28.2", "1.30.9"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 45"],
+      "package": "nginx",
+      "versions": ["1.30.5", "1.30.9"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/x86_64/"]
+    },
+    {
+      "for": ["openbsd 7.8-8.0"],
+      "arch": "arm64",
+      "compiled": "The first version is a package for arm64. OpenBSD updates its packages for amd64 and i386 only, so the later ones are built from ports.",
+      "sources": ["https://cdn.openbsd.org/pub/OpenBSD/8.0/packages/aarch64/", "https://cdn.openbsd.org/pub/OpenBSD/8.0/packages-stable/"]
+    }
+  ]
+}

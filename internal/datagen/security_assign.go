@@ -36,11 +36,8 @@ const (
 
 const (
 	appIIS        = "Internet Information Services"
-	appSharePoint = "Microsoft SharePoint Server 2019"
+	appSharePoint = "Microsoft SharePoint Server Subscription Edition"
 	appSQLServer  = "Microsoft SQL Server 2019"
-	appMySQL      = "MySQL"
-	appNodeJS     = "Node.js"
-	appOpenJDK    = "OpenJDK Runtime Environment"
 
 	serviceKDC       = "KDC"
 	serviceTime      = "W32Time"
@@ -57,7 +54,7 @@ const (
 var hostAccounts = map[string]string{
 	appSQLServer:  accountSQLServer,
 	AppPostgreSQL: "postgres",
-	appMySQL:      "mysql",
+	AppMySQL:      "mysql",
 }
 
 // sharedAccounts are the accounts that an application's machines in one tier
@@ -70,8 +67,8 @@ var sharedAccounts = map[string]struct {
 }{
 	appIIS:        {"iis", ServiceAccountGroupManaged},
 	appSharePoint: {"sp", ServiceAccountDomainUser},
-	appNodeJS:     {"node", ServiceAccountObjectStore},
-	appOpenJDK:    {"java", ServiceAccountObjectStore},
+	AppNodeJS:     {"node", ServiceAccountObjectStore},
+	AppOpenJDK:    {"java", ServiceAccountObjectStore},
 }
 
 // tierCodes keep account names within Active Directory's limits.
@@ -374,7 +371,9 @@ func (a *securityAssigner) serviceAccounts() []*ServiceAccount {
 				continue
 			}
 			if template.kind == ServiceAccountGroupManaged && a.env.Domain.Type == DomainSamba {
-				template.kind = ServiceAccountDomainUser // Samba has none of the others before 4.21
+				// Samba has none of the others before 4.21. For later ones, nobody has
+				// recorded that a Windows host can use them.
+				template.kind = ServiceAccountDomainUser
 			}
 			name = "svc-" + template.name + "-" + tierCodes[s.Tier]
 			account := shared[name]

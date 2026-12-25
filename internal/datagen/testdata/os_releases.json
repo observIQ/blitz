@@ -1094,7 +1094,8 @@
      "paid_support_ends": "2028-10-10",
      "name": "Microsoft Windows 10 Pro",
      "build": "19045",
-     "sources": ["https://endoflife.date/api/v1/products/windows/"],
+     "files_build": "19041",
+     "sources": ["https://endoflife.date/api/v1/products/windows/", "https://support.microsoft.com/en-US/servicing/os/windows-10/2022/06/kb5015684-featured-update-to-windows-10-version-22h2-by-using-an-enablement-package"],
      "builds": [
       {"date": "2026-11-13", "version": "10.0.19045.7850"},
       {"date": "2026-12-08", "version": "10.0.19045.7940"},
@@ -1107,7 +1108,8 @@
      "support_ends": "2025-11-11",
      "name": "Microsoft Windows 11 Pro",
      "build": "22631",
-     "sources": ["https://endoflife.date/api/v1/products/windows/"],
+     "files_build": "22621",
+     "sources": ["https://endoflife.date/api/v1/products/windows/", "https://support.microsoft.com/en-us/servicing/os/windows-11/2023/05/kb5027397-feature-update-to-windows-11-version-23h2-by-using-an-enablement-package"],
      "builds": [
       {"date": "2025-09-09", "version": "10.0.22631.5909"},
       {"date": "2025-10-14", "version": "10.0.22631.6060"},
@@ -1133,7 +1135,8 @@
      "support_ends": "2027-10-12",
      "name": "Microsoft Windows 11 Pro",
      "build": "26200",
-     "sources": ["https://endoflife.date/api/v1/products/windows/"],
+     "files_build": "26100",
+     "sources": ["https://endoflife.date/api/v1/products/windows/", "https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/02/kb5054156-feature-update-to-windows-11-version-25h2-by-using-an-enablement-package"],
      "builds": [
       {"date": "2026-12-08", "version": "10.0.26200.10248"},
       {"date": "2026-12-10", "version": "10.0.26200.10251"},
@@ -1160,7 +1163,8 @@
      "support_ends": "2028-10-10",
      "name": "Microsoft Windows 11 Pro",
      "build": "26300",
-     "sources": ["https://endoflife.date/api/v1/products/windows/"],
+     "files_build": "26100",
+     "sources": ["https://endoflife.date/api/v1/products/windows/", "https://support.microsoft.com/en-us/servicing/os/windows-11/2026/09/kb5121794-feature-update-to-windows-11-version-26h2"],
      "builds": [
       {"date": "2026-12-08", "version": "10.0.26300.10248"},
       {"date": "2026-12-10", "version": "10.0.26300.10251"},

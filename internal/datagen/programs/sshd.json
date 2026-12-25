@@ -1,0 +1,24 @@
+{
+  "name": "sshd",
+  "rows": [
+    {
+      "for": ["debian_family"],
+      "package": "openssh-server",
+      "unit": "ssh",
+      "description": "OpenBSD Secure Shell server",
+      "path": "/usr/sbin/sshd",
+      "account": "root",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/"]
+    },
+    {"for": ["ubuntu 22.10+"], "on_demand": true, "sources": ["https://discourse.ubuntu.com/t/30189"]},
+    {
+      "for": ["redhat_family"],
+      "package": "openssh-server",
+      "unit": "sshd",
+      "description": "OpenSSH server daemon",
+      "path": "/usr/sbin/sshd",
+      "account": "root",
+      "sources": ["https://dl.rockylinux.org/pub/rocky/10.3/BaseOS/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    }
+  ]
+}

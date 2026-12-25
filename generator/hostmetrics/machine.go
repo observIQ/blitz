@@ -324,7 +324,10 @@ func (m *machine) install(loads map[string]*load, standalone bool) {
 	names := slices.Clone(m.catalog.system)
 	id := m.host.id
 	for _, s := range id.Services {
-		names = append(names, s.Name)
+		// One that starts on demand has no process until then.
+		if s.StartType != datagen.StartManual {
+			names = append(names, s.Name)
+		}
 	}
 	for _, a := range id.Applications {
 		names = append(names, a.Name)
@@ -484,7 +487,11 @@ func (m *machine) identify(s *software, p *process) {
 			res[key] = value
 		}
 	}
-	set("process.executable.path", spec.path)
+	path := spec.path
+	if file, ok := strings.CutPrefix(path, "/usr/sbin/"); ok && m.host.oneBin {
+		path = "/usr/bin/" + file // the command line keeps the path that the unit has
+	}
+	set("process.executable.path", path)
 	set("process.owner", spec.owner)
 	if args := spec.argv(); args != nil {
 		res["process.command"] = args[0]

@@ -30,6 +30,13 @@ lists the steps. After editing a `.proto` file, regenerate the Go code:
 make proto
 ```
 
+## Updating the OS Releases
+
+The operating system releases of simulated machines are data that somebody updates by hand.
+[Changing the releases](os-releases.md#changing-the-releases) says where to look and what
+to check. The versions, paths and accounts of the programs on each release are data too, and
+[Programs](programs.md) says how to add one.
+
 ## Adding a Data Library
 
 To add a new data library package, create a directory under `generator/filegen/embeddedlibrary/data_library/` with your log files:

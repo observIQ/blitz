@@ -204,9 +204,9 @@ const minHCIDrives = 6
 // hciHypervisors is a hypervisor release that each cluster software release
 // supports.
 var hciHypervisors = map[string]OSInfo{
-	"5.5(2b)": buildExtendedOSInfo(OSESXi, osRelease{"VMware ESXi", "8.0.3", "24280767", "VMware ESXi 8.0 Update 3b (build 24280767)"}),
-	"5.5(2a)": buildExtendedOSInfo(OSESXi, osRelease{"VMware ESXi", "8.0.3", "24022510", "VMware ESXi 8.0 Update 3 (build 24022510)"}),
-	"5.0(2d)": buildExtendedOSInfo(OSESXi, osRelease{"VMware ESXi", "7.0.3", "23794027", "VMware ESXi 7.0 Update 3q (build 23794027)"}),
+	"5.5(2b)": {OSESXi, "VMware ESXi", "8.0.3", "24280767", "VMware ESXi 8.0 Update 3b (build 24280767)"},
+	"5.5(2a)": {OSESXi, "VMware ESXi", "8.0.3", "24022510", "VMware ESXi 8.0 Update 3 (build 24022510)"},
+	"5.0(2d)": {OSESXi, "VMware ESXi", "7.0.3", "23794027", "VMware ESXi 7.0 Update 3q (build 23794027)"},
 }
 
 // hciNodes returns count nodes in as few clusters as fit, evenly filled. The

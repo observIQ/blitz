@@ -3,6 +3,7 @@ package datagen
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand"
 	"slices"
 	"strconv"
@@ -110,7 +111,7 @@ var programNames = []string{
 
 // deployRuntimes run the user's own programs. One program runs on every server
 // that has the runtime.
-var deployRuntimes = []string{appIIS, appDotNET, appNodeJS, appOpenJDK, appIBMJava}
+var deployRuntimes = []string{appIIS, appDotNET, AppNodeJS, AppOpenJDK, appIBMJava}
 
 // configurable is the software whose configuration changes, because a generator
 // can show it. Runtimes stand for the program in them.
@@ -486,16 +487,22 @@ func (p *changePlanner) upgrades() {
 		servers []target
 		oldest  int // position of the oldest version on them
 	}
-	var installed []fleet
-	for _, product := range laterReleases {
-		f := fleet{productReleases: product, oldest: len(product.later)}
-		for _, t := range p.serversWith(product.app) {
-			if at := product.position(t.version()); at >= 0 && at < len(product.later) {
-				f.servers, f.oldest = append(f.servers, t), min(f.oldest, at)
+	var installed []*fleet
+	for _, app := range upgradable() {
+		fleets := map[int]*fleet{} // by the row with their releases
+		for _, t := range p.serversWith(app) {
+			releases, row := upgradesOf(app, t.system.OSInfo, t.system.Arch)
+			at := releases.position(t.version())
+			if at < 0 || at == len(releases.versions)-1 {
+				continue
 			}
+			if fleets[row] == nil {
+				fleets[row] = &fleet{productReleases: releases, oldest: at}
+			}
+			fleets[row].servers, fleets[row].oldest = append(fleets[row].servers, t), min(fleets[row].oldest, at)
 		}
-		if len(f.servers) > 0 {
-			installed = append(installed, f)
+		for _, row := range slices.Sorted(maps.Keys(fleets)) {
+			installed = append(installed, fleets[row])
 		}
 	}
 	for i, n := range r.Perm(len(installed)) {
@@ -503,7 +510,7 @@ func (p *changePlanner) upgrades() {
 			break
 		}
 		product := installed[n]
-		later := product.later[product.oldest:]
+		later := product.versions[product.oldest+1:]
 		to := later[r.Intn(len(later))] // #nosec G404
 		restart := p.outage(between(r, 30*time.Second, 5*time.Minute))
 		p.rollOut(p.times(r, p.opts.Period)[0], product.servers, func(t target) *ChangeEvent {

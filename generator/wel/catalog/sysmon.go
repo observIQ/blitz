@@ -50,7 +50,7 @@ func generateSysmonProcessCreate(r *rand.Rand, opts *GenerateOpts) ([]EventDataF
 		{Name: "ProcessGuid", Value: RandomGUID(r)},
 		{Name: "ProcessId", Value: RandomProcessID(r)},
 		{Name: "Image", Value: processName},
-		{Name: "FileVersion", Value: "10.0.19041.1"},
+		{Name: "FileVersion", Value: opts.windows()},
 		{Name: "Description", Value: "Host Process for Windows Services"},
 		{Name: "Product", Value: "Microsoft Windows Operating System"},
 		{Name: "Company", Value: "Microsoft Corporation"},

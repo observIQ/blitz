@@ -1,0 +1,33 @@
+{
+  "name": "prometheus-node-exporter",
+  "rows": [
+    {
+      "for": ["debian_family", "redhat_family"],
+      "unit": "prometheus-node-exporter",
+      "description": "Prometheus exporter for machine metrics",
+      "path": "/usr/bin/prometheus-node-exporter",
+      "account": "prometheus",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/", "https://dl.fedoraproject.org/pub/epel/10/Everything/x86_64/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    },
+    {
+      "for": ["debian_family"],
+      "package": "prometheus-node-exporter",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/"]
+    },
+    {
+      "for": ["fedora"],
+      "package": "node-exporter",
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9-10"],
+      "package": "node-exporter of EPEL",
+      "sources": ["https://dl.fedoraproject.org/pub/epel/9/Everything/x86_64/", "https://dl.fedoraproject.org/pub/epel/10/Everything/x86_64/"]
+    },
+    {
+      "for": ["redhat_family 8"],
+      "compiled": "EPEL 8 has no node exporter, and Prometheus publishes no packages. These are the values of EPEL 9.",
+      "sources": ["https://dl.fedoraproject.org/pub/epel/8/Everything/x86_64/"]
+    }
+  ]
+}

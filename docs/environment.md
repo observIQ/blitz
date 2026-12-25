@@ -86,6 +86,14 @@ environment:
     domain_admins: 0    # exact Domain Admins membership, which asks for a domain; 0 = user-count-scaled default
 ```
 
+### Operating system releases
+
+Machines run the newest real release of their operating system, and differ in their patch
+level. All Linux machines of an environment run one distribution, which the seed chooses.
+[Operating System Releases](os-releases.md) has the rules and lists the releases.
+
+### Limits and flags
+
 Counts must not be negative, and `hci_nodes` must not be 1 or 2, since a cluster has at least 3 nodes. The config
 is rejected at load time otherwise.
 
@@ -147,36 +155,42 @@ With `domain_type: samba`, the domain controllers are Linux machines that run Sa
 an Active Directory domain controller. The other machines are the same as in a Windows
 domain, and Windows and Linux machines can both be members.
 
-A controller runs one of these releases, with the Samba version that belongs to it:
+A controller runs one of these [releases](os-releases.md), with the Samba version that
+belongs to it:
 
 | Release | Samba | Service |
 |---------|-------|---------|
 | Debian 11 | 4.13 | `samba-ad-dc` |
-| Ubuntu 22.04 | 4.15 | `samba-ad-dc` |
 | Debian 12 | 4.17 | `samba-ad-dc` |
-| Red Hat Enterprise Linux 9.3 | 4.18 | `samba` |
-| Fedora 39 | 4.19 | `samba` |
+| Debian 13 | 4.22 | `samba-ad-dc` |
+| Ubuntu 22.04 | 4.15 | `samba-ad-dc` |
+| Ubuntu 26.04 | 4.23 | `samba-ad-dc` |
+| Red Hat Enterprise Linux 9.4 | 4.19 | `samba` |
+| Red Hat Enterprise Linux, Rocky Linux and AlmaLinux 9.9 | 4.24 | `samba` |
+| Red Hat Enterprise Linux, Rocky Linux and AlmaLinux 10.3 | 4.24 | `samba` |
+| Fedora 45 | 4.25 | `samba` |
 
-Red Hat's own Samba packages leave out the domain controller. A controller on Red Hat
-Enterprise Linux stands for one whose administrators rebuilt the source package with
-that role. Samba calls that build experimental, since it uses MIT Kerberos. The values
-come from Rocky Linux.
+The Samba packages of Red Hat Enterprise Linux, Rocky Linux and AlmaLinux leave out the
+domain controller. A controller there stands for one whose administrators rebuilt the
+source package with that role. The values come from Rocky Linux. Samba calls a build with
+MIT Kerberos experimental. These three and Fedora have one.
 
-Controllers in production run the release of the other Linux servers there if it is in
-the table, and otherwise all the same one. When none was drawn, the first server with
-such a release takes the role.
+The controllers run the [distribution](os-releases.md#how-a-machine-gets-its-release) of
+all Linux machines. The newest release of each one is in the table. When no controller
+was drawn, the first Linux server takes the role.
 
 These things differ from a Windows domain:
 
 - One service has everything that is a service of its own on Windows: DNS, Kerberos,
-  LDAP, SMB and replication. `chronyd` serves the time. Every controller follows
+  LDAP, SMB and replication. chrony serves the time. Every controller follows
   `ntp-03` or `ntp-04`, and Windows machines follow a controller.
 - The functional level is 2008 R2.
 - There is no certificate authority, so web servers and object stores have no
   certificate. Each controller makes its own at its first start. It is valid for 700
-  days, and nobody looks after it.
-- IIS runs as a domain user, `svc-iis-<tier>`, because Samba has group managed service
-  accounts only since version 4.21.
+  days, and nobody looks after it. Up to Samba 4.22, it names the host in capitals and has
+  no subject alternative name.
+- IIS runs as a domain user, `svc-iis-<tier>`. Samba has group managed service accounts
+  only since version 4.21, and we have not tested one with a Windows host.
 - No host runs Exchange, which Microsoft supports only with controllers that run
   Windows. SharePoint can be there: we found nothing that Microsoft has published on
   SharePoint with Samba, for or against.
@@ -184,8 +198,10 @@ These things differ from a Windows domain:
   and one without a role describes a member.
 - The `hostmetrics` generator reports the processes of Samba. Their number, names,
   sizes and use of the processor are those of a real controller of that release without
-  clients. On Red Hat Enterprise Linux, they have no `process.disk.io` and no
+  clients. On Red Hat Enterprise Linux 9.4, they have no `process.disk.io` and no
   `process.open_file_descriptors`, since those were not measured.
+- On Ubuntu 26.04, a controller has no `sshd` process, because systemd starts it for a
+  connection.
 
 ## How generators map to hosts
 
@@ -596,7 +612,7 @@ certificates and another account for IIS.
 | `IIS APPPOOL\DefaultAppPool` | Virtual account of the host | IIS, without a domain |
 | `svc-sp-<tier>` | Domain user | SharePoint, on all its hosts in the tier |
 | `NT SERVICE\MSSQLSERVER` | Virtual account of the host | SQL Server |
-| `postgres`, `mysql`, `www-data` and others | Local account of the host | The database, web server or daemon that runs as it |
+| `postgres`, `mysql`, `www-data` or `nginx`, and others | Local account of the host | The database, web server or daemon that runs as it |
 | `svc-node-<tier>`, `svc-java-<tier>` | Account on an object store | Programs on the tier's hosts with Node.js or a Java runtime |
 
 **There are no secrets.** The environment describes a password or key but has no
@@ -714,7 +730,7 @@ environment:
 |------|--------------|-------------------------------|
 | `deploy` | A new release of the user's own program, which runs in IIS, .NET, Node.js or Java. About once a week for each. | Nothing from the program while it restarts. Then a new `service.version`, and twice the latency until its caches are warm. |
 | `config_change` | A new configuration of a program, a web server, PostgreSQL or a network device. | It sends 0.4, 2 or 3 times as many records, for good. |
-| `patch` | A later release of the operating system. About once a month for each system. | Nothing from the whole machine while it reboots. Then a new `os.version` or `os.build_id`, and `os.description`. |
+| `patch` | A later release of the operating system. About once a month for each system. | Nothing from the whole machine while it reboots. Then a new `os.version` or `os.build_id`, and `os.description`. The events of `wel` have the new version of Windows too. |
 | `upgrade` | A later release of an installed product. About half of the products get one. | Nothing from the product while it restarts. Then a new `service.version`, or `process.runtime.version` for a language runtime. |
 | `scale_in`, `scale_out` | A server leaves a load balancer's pool, and comes back. | Nothing from its web server in between. The others in the pool send more, as much as it is missing. |
 | `incident` | A production machine or program is slow and failing for a while. One in three starts with a crash. | 20% to 50% more errors, and 3 to 8 times the latency. |
@@ -736,8 +752,10 @@ effect.
 `service.name` and `service.version` from the start, so there is a version before
 the first change too. A `service.name` that a generator sets itself stays. The
 names follow the OpenTelemetry semantic conventions. A product only ever gets a
-version that its vendor has released. IIS, Db2, IBM Java and Oracle Database, and
-Fedora Linux, get none, because this list has no later release for them.
+version that its vendor has released, and on Linux, one that the distribution has. IIS
+and the other parts of Windows, the Visual C++ Redistributable, Db2, IBM Java, Oracle
+Database and Samba get none, because Blitz knows no later release of them. A system that
+already runs the newest [build](os-releases.md) of its release gets none either.
 `service.version` of a deploy belongs to a made-up program such as `order-service`.
 
 > The `otlp-grpc` output does not send the generators' resource attributes yet, so
@@ -1037,10 +1055,10 @@ resolved host's identity, following OpenTelemetry semantic conventions:
 | `host.id`                     | OS-appropriate machine id (machine-id / GUID / UUID)       |
 | `host.arch`                   | CPU architecture (semconv `host.arch` value)               |
 | `os.type`                     | semconv value — macOS is reported as `darwin`              |
-| `os.name`                     | e.g. `Ubuntu`, `Microsoft Windows Server 2022`, `macOS`; a domain controller runs Windows Server, or Linux in a [Samba domain](#samba-domains) |
-| `os.version`                  | e.g. `22.04.5`, `10.0.20348.2762`, `14.6.1`                |
+| `os.name`                     | e.g. `Ubuntu`, `Microsoft Windows Server 2025`, `macOS`; a domain controller runs Windows Server, or Linux in a [Samba domain](#samba-domains) |
+| `os.version`                  | e.g. `26.04.1`, `10.0.26100.34034`, `26.7.4`               |
 | `os.build_id`                 | kernel release / Windows build number / macOS build        |
-| `os.description`              | e.g. `Ubuntu 22.04.5 LTS`                                   |
+| `os.description`              | e.g. `Ubuntu 26.04.1 LTS`                                   |
 | `host.ip`                     | `[]string` of the host's interface IPv4 + IPv6 addresses   |
 | `host.mac`                    | `[]string` of the host's interface MAC addresses           |
 | `deployment.environment.name` | deployment tier — `production` / `staging` / `test` / `development` |

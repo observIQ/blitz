@@ -1,0 +1,19 @@
+{
+  "name": "Visual Studio Code",
+  "vendor": "Microsoft Corporation",
+  "rows": [
+    {
+      "for": ["debian_family", "redhat_family"],
+      "path": "/usr/share/code/code",
+      "install": "/usr/share/code",
+      "sources": ["https://packages.microsoft.com/repos/code/", "https://packages.microsoft.com/yumrepos/vscode/"]
+    },
+    {
+      "for": ["ubuntu 20.04-26.10", "debian 11-13", "redhat_family 8-10", "fedora 42-45"],
+      "package": "code of packages.microsoft.com",
+      "versions": ["1.147.0", "1.148.0", "1.149.0", "1.149.1", "1.150.0", "1.151.0", "1.151.1"],
+      "sources": ["https://packages.microsoft.com/repos/code/", "https://packages.microsoft.com/yumrepos/vscode/", "https://code.visualstudio.com/docs/supporting/requirements"],
+      "note": "One package for all of them. It needs version 2.28 of the C library, which is that of Red Hat 8."
+    }
+  ]
+}

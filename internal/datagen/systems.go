@@ -58,26 +58,14 @@ const (
 	ArchX86   Arch = "x86"
 )
 
-// fixedArch is the one architecture an OS ships on: AIX runs only on POWER,
-// and Solaris (as blitz models it), ESXi, Nutanix AHV and XCP-ng on x86-64.
-var fixedArch = map[OSType]Arch{
-	OSAIX:        ArchPPC64,
-	OSSolaris:    ArchAMD64,
-	OSESXi:       ArchAMD64,
-	OSNutanixAHV: ArchAMD64,
-	OSXenDom0:    ArchAMD64,
-}
-
-// pickArch draws a host's architecture: the OS's only one, or amd64 with a
-// 10% share of arm64.
-func pickArch(r *rand.Rand, os OSType) Arch {
-	if a, ok := fixedArch[os]; ok {
-		return a
-	}
+// pickArch draws a host's architecture: amd64 with a 10% share of arm64, or what the OS
+// of q runs on if it does not run on that.
+func pickArch(r *rand.Rand, p osPolicy, q osQuery) Arch {
+	arch := ArchAMD64
 	if r.Float64() < 0.1 { // #nosec G404
-		return ArchARM64
+		arch = ArchARM64
 	}
-	return ArchAMD64
+	return p.fitArch(q, arch)
 }
 
 // ParseArch maps a user-supplied CPU architecture string to an Arch, accepting
@@ -218,13 +206,13 @@ type NetworkInterface struct {
 // CertInfo represents a TLS certificate. The domain CA issued it, or in a Samba domain,
 // which has none, the domain controller that it is for.
 type CertInfo struct {
-	SubjectCN    string // = FQDN, with the host in capitals when Samba made it
+	SubjectCN    string // = FQDN, with the host in capitals when a Samba before 4.23 made it
 	Issuer       string // = DomainIdentity.CA.CommonName, or SubjectCN when Samba made it
 	SerialNumber string // hex serial
 	Thumbprint   string // SHA1 hex (40 chars)
 	ValidFrom    time.Time
 	ValidTo      time.Time
-	SANs         []string // FQDN and sometimes hostname, never an address, none when Samba made it
+	SANs         []string // FQDN and sometimes hostname, never an address, none when a Samba before 4.23 made it
 }
 
 // GenerateSystemIdentity creates a system with the given OS, role, and domain context.
@@ -235,20 +223,24 @@ type CertInfo struct {
 // panicking, so an embedding host handles bad input without crashing.
 // The cert's validity window is centered on the current time.
 func GenerateSystemIdentity(r *rand.Rand, os OSType, role SystemRole, domain *DomainIdentity, names *Pool[string]) (*SystemIdentity, error) {
-	return generateSystemIdentity(r, os, role, domain, names, nil, time.Now())
+	p := newOSPolicy(r.Int63()) // #nosec G404
+	return generateSystemIdentity(r, p, osQuery{os: os, role: role}, domain, names, nil, time.Now())
 }
 
-// generateSystemIdentity is GenerateSystemIdentity with a fleet's used
+// generateSystemIdentity is GenerateSystemIdentity for the OS and role of q, whose
+// architecture it draws, with the releases that p allows, and with a fleet's used
 // hostnames: a drawn hostname already in used gets the next free number
 // instead, and the result is added to used. A nil used skips the check.
 // now anchors the TLS cert's validity window.
-func generateSystemIdentity(r *rand.Rand, os OSType, role SystemRole, domain *DomainIdentity, names *Pool[string], used map[string]bool, now time.Time) (*SystemIdentity, error) {
+func generateSystemIdentity(r *rand.Rand, p osPolicy, q osQuery, domain *DomainIdentity, names *Pool[string], used map[string]bool, now time.Time) (*SystemIdentity, error) {
 	if domain == nil {
 		return nil, fmt.Errorf("datagen: GenerateSystemIdentity: domain must not be nil")
 	}
 	if domain.CA == nil {
 		return nil, fmt.Errorf("datagen: GenerateSystemIdentity: domain.CA must not be nil")
 	}
+
+	os, role := q.os, q.role
 
 	// Pick hostname style based on OS
 	var style HostnameStyle
@@ -267,11 +259,11 @@ func generateSystemIdentity(r *rand.Rand, os OSType, role SystemRole, domain *Do
 	}
 	fqdn := fqdnFor(hostname, domain.Name)
 
-	// Coherent OS release + machine id, from authentic release data.
-	osInfo := GenerateOSInfo(r, os, role)
+	// The architecture comes first, since not every release runs on each, and kernel
+	// names carry it.
+	q.arch = pickArch(r, p, q)
+	osInfo := p.draw(r, q, otherLag)
 	hostID := GenerateHostID(r, os)
-
-	arch := pickArch(r, os)
 
 	// Generate resource specs based on role
 	cpu, mem, disk := generateResourceSpecs(r, role)
@@ -287,7 +279,7 @@ func generateSystemIdentity(r *rand.Rand, os OSType, role SystemRole, domain *Do
 		FQDN:     fqdn,
 		OSInfo:   osInfo,
 		HostID:   hostID,
-		Arch:     arch,
+		Arch:     q.arch,
 		Role:     role,
 		Domain:   domain.Name,
 		OUPath:   ouPath,

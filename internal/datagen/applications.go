@@ -1,8 +1,10 @@
 package datagen
 
 import (
+	"cmp"
 	"math/rand"
 	"slices"
+	"time"
 
 	"go.uber.org/zap"
 )
@@ -18,41 +20,67 @@ type ApplicationIdentity struct {
 }
 
 // Names of applications that other code asks for, as the tables of applications spell
-// them. Generators bind to all but Samba.
+// them. Generators bind to the first three.
 const (
 	AppNginx            = "nginx"
 	AppApacheHTTPServer = "Apache HTTP Server"
 	AppPostgreSQL       = "PostgreSQL"
 	AppSamba            = "Samba"
+	AppMySQL            = "MySQL"
+	AppRedis            = "Redis"
+	AppDocker           = "Docker Engine"
+	AppOpenJDK          = "OpenJDK Runtime Environment"
+	AppNodeJS           = "Node.js"
+
+	// Of the workstations with Linux.
+	AppFirefox          = "Mozilla Firefox"
+	AppChrome           = "Google Chrome"
+	AppLibreOffice      = "LibreOffice"
+	AppVisualStudioCode = "Visual Studio Code"
+	AppSlack            = "Slack"
+	AppGIMP             = "GIMP"
+	AppVLC              = "VLC media player"
+	AppThunderbird      = "Thunderbird"
+)
+
+// windowsBuild is the version of a part of Windows, which is that of the machine.
+const windowsBuild = "10.0."
+
+// The path of Homebrew depends on the processor: https://docs.brew.sh/Installation
+const (
+	homebrewIntel = "/usr/local"
+	homebrewApple = "/opt/homebrew"
 )
 
 // appTemplate defines an application template.
 type appTemplate struct {
 	name        string
-	version     string
+	version     string // "" when a file in programs has it, and the two below
 	vendor      string
 	installPath string
 }
 
 var windowsServerApps = []appTemplate{
-	{"Internet Information Services", "10.0.20348", "Microsoft Corporation", `C:\Windows\System32\inetsrv`},
+	{"Internet Information Services", windowsBuild, "Microsoft Corporation", `C:\Windows\System32\inetsrv`},
 	{"Microsoft SQL Server 2019", "15.0.4322.2", "Microsoft Corporation", `C:\Program Files\Microsoft SQL Server`},
 	{".NET Runtime 8.0", "8.0.1", "Microsoft Corporation", `C:\Program Files\dotnet`},
-	{"Microsoft Exchange Server 2019", "15.2.1118.40", "Microsoft Corporation", `C:\Program Files\Microsoft\Exchange Server`},
-	{"Microsoft SharePoint Server 2019", "16.0.10396.20000", "Microsoft Corporation", `C:\Program Files\Microsoft Office Servers`},
-	{"Windows Server Backup", "10.0.20348", "Microsoft Corporation", `C:\Windows\System32`},
+	{appExchange, "15.2.2562.17", "Microsoft Corporation", `C:\Program Files\Microsoft\Exchange Server`},
+	{appSharePoint, "16.0.19127.20100", "Microsoft Corporation", `C:\Program Files\Microsoft Office Servers`},
+	{"Windows Server Backup", windowsBuild, "Microsoft Corporation", `C:\Windows\System32`},
 	{"Microsoft Visual C++ 2019 Redistributable", "14.29.30133", "Microsoft Corporation", `C:\Program Files\Microsoft Visual Studio`},
 }
 
+// The files in programs have the vendors, versions and paths of these and of the workstation
+// applications, since each release of a distribution has its own.
 var linuxServerApps = []appTemplate{
-	{AppNginx, "1.24.0", "Nginx Inc.", "/usr/sbin/nginx"},
-	{AppApacheHTTPServer, "2.4.58", "Apache Software Foundation", "/usr/sbin/apache2"},
-	{AppPostgreSQL, "16.1", "PostgreSQL Global Development Group", "/usr/lib/postgresql/16"},
-	{"MySQL", "8.0.35", "Oracle Corporation", "/usr/sbin/mysqld"},
-	{"Docker Engine", "24.0.7", "Docker Inc.", "/usr/bin/docker"},
-	{"OpenJDK Runtime Environment", "17.0.9", "Eclipse Adoptium", "/usr/lib/jvm/java-17-openjdk"},
-	{"Node.js", "20.10.0", "OpenJS Foundation", "/usr/bin/node"},
-	{"Redis", "7.2.3", "Redis Ltd.", "/usr/bin/redis-server"},
+	{name: AppNginx},
+	{name: AppApacheHTTPServer},
+	{name: AppPostgreSQL},
+	{name: AppMySQL},
+	{name: AppDocker},
+	{name: AppOpenJDK},
+	{name: AppNodeJS},
+	{name: AppRedis},
 }
 
 var windowsWorkstationApps = []appTemplate{
@@ -67,14 +95,14 @@ var windowsWorkstationApps = []appTemplate{
 }
 
 var linuxWorkstationApps = []appTemplate{
-	{"Mozilla Firefox", "121.0", "Mozilla Foundation", "/usr/lib/firefox"},
-	{"Google Chrome", "120.0.6099.130", "Google LLC", "/opt/google/chrome"},
-	{"LibreOffice", "7.6.4", "The Document Foundation", "/usr/lib/libreoffice"},
-	{"Visual Studio Code", "1.85.1", "Microsoft Corporation", "/usr/share/code"},
-	{"Slack", "4.35.126", "Slack Technologies", "/usr/lib/slack"},
-	{"GIMP", "2.10.36", "The GIMP Team", "/usr/bin/gimp"},
-	{"VLC media player", "3.0.20", "VideoLAN", "/usr/bin/vlc"},
-	{"Thunderbird", "115.6.0", "Mozilla Foundation", "/usr/lib/thunderbird"},
+	{name: AppFirefox},
+	{name: AppChrome},
+	{name: AppLibreOffice},
+	{name: AppVisualStudioCode},
+	{name: AppSlack},
+	{name: AppGIMP},
+	{name: AppVLC},
+	{name: AppThunderbird},
 }
 
 var macosWorkstationApps = []appTemplate{
@@ -85,7 +113,7 @@ var macosWorkstationApps = []appTemplate{
 	{"Slack", "4.35.126", "Slack Technologies", "/Applications/Slack.app"},
 	{"Zoom Workplace", "5.17.0", "Zoom Video Communications", "/Applications/zoom.us.app"},
 	{"Xcode", "15.2", "Apple Inc.", "/Applications/Xcode.app"},
-	{"Homebrew", "4.2.0", "Homebrew", "/opt/homebrew"},
+	{"Homebrew", "4.2.0", "Homebrew", homebrewIntel},
 }
 
 // extendedServerApps holds the application stacks for the Unix
@@ -98,33 +126,33 @@ var extendedServerApps = map[OSType][]appTemplate{
 	},
 	OSSolaris: {
 		{"Oracle Database 19c", "19.3.0.0.0", "Oracle Corporation", "/u01/app/oracle/product/19.0.0/dbhome_1"},
-		{AppApacheHTTPServer, "2.4.58", "Apache Software Foundation", "/usr/apache2/2.4"},
+		{name: AppApacheHTTPServer}, // from the files in programs, as those below
 	},
 	OSFreeBSD: {
-		{AppNginx, "1.24.0", "Nginx Inc.", "/usr/local/sbin/nginx"},
-		{AppPostgreSQL, "16.1", "PostgreSQL Global Development Group", "/usr/local/bin/postgres"},
+		{name: AppNginx},
+		{name: AppPostgreSQL},
 	},
 	OSOpenBSD: {
-		{AppNginx, "1.24.0", "Nginx Inc.", "/usr/local/sbin/nginx"},
-		{AppPostgreSQL, "16.1", "PostgreSQL Global Development Group", "/usr/local/bin/postgres"},
+		{name: AppNginx},
+		{name: AppPostgreSQL},
 	},
 }
 
 var dcApps = []appTemplate{
-	{"Active Directory Domain Services", "10.0.20348", "Microsoft Corporation", `C:\Windows\System32`},
-	{"Active Directory Certificate Services", "10.0.20348", "Microsoft Corporation", `C:\Windows\System32\certsrv`},
-	{"DNS Server", "10.0.20348", "Microsoft Corporation", `C:\Windows\System32\dns.exe`},
-	{"DHCP Server", "10.0.20348", "Microsoft Corporation", `C:\Windows\System32`},
-	{"Remote Server Administration Tools", "10.0.20348", "Microsoft Corporation", `C:\Windows\System32`},
-	{"Group Policy Management Console", "10.0.20348", "Microsoft Corporation", `C:\Windows\System32`},
+	{"Active Directory Domain Services", windowsBuild, "Microsoft Corporation", `C:\Windows\System32`},
+	{"Active Directory Certificate Services", windowsBuild, "Microsoft Corporation", `C:\Windows\System32\certsrv`},
+	{"DNS Server", windowsBuild, "Microsoft Corporation", `C:\Windows\System32\dns.exe`},
+	{"DHCP Server", windowsBuild, "Microsoft Corporation", `C:\Windows\System32`},
+	{"Remote Server Administration Tools", windowsBuild, "Microsoft Corporation", `C:\Windows\System32`},
+	{"Group Policy Management Console", windowsBuild, "Microsoft Corporation", `C:\Windows\System32`},
 }
 
-// installDates provides deterministic install date strings.
-var installDates = NewPool(
-	"2024-01-15", "2024-02-20", "2024-03-10", "2024-04-05",
-	"2024-05-18", "2024-06-22", "2024-07-30", "2024-08-14",
-	"2024-09-01", "2024-10-12", "2024-11-25", "2024-12-03",
-)
+// installDate returns a day in the weeks before the date of the OS releases. The versions
+// above and the newest OS releases were out then.
+func installDate(r *rand.Rand) string {
+	const dates, every = 12, 3
+	return osReleases().AsOf.AddDate(0, 0, -1-every*r.Intn(dates)).Format(time.DateOnly) // #nosec G404
+}
 
 // appTemplates is the application set an os/role host runs, or nil when that
 // combination runs none.
@@ -153,6 +181,7 @@ func appTemplates(os OSType, role SystemRole) []appTemplate {
 }
 
 // GenerateApplicationsForSystem returns applications appropriate for the given OS and role.
+// Parts of Windows have the build of o.
 //
 // Supported combinations:
 //   - OSLinux + RoleDC → Samba.
@@ -169,7 +198,8 @@ func appTemplates(os OSType, role SystemRole) []appTemplate {
 // empty slice and emits a Warn on the injected logger so misconfigurations
 // surface in logs without panicking the caller. A nil logger disables the
 // warning (no global-logger fallback), per the embed-contract logging rules.
-func GenerateApplicationsForSystem(r *rand.Rand, os OSType, role SystemRole, hostname string, logger *zap.Logger) []*ApplicationIdentity {
+func GenerateApplicationsForSystem(r *rand.Rand, o OSInfo, arch Arch, role SystemRole, hostname string, logger *zap.Logger) []*ApplicationIdentity {
+	os := o.Type
 	if logger == nil {
 		logger = zap.NewNop()
 	}
@@ -196,32 +226,69 @@ func GenerateApplicationsForSystem(r *rand.Rand, os OSType, role SystemRole, hos
 	}
 
 	indices := r.Perm(len(templates))
-	apps := make([]*ApplicationIdentity, count)
-	for i := 0; i < count; i++ {
-		apps[i] = templates[indices[i]].install(r, hostname)
+	apps := make([]*ApplicationIdentity, 0, count)
+	for _, i := range indices[:count] {
+		// One without a build is left out here, so the others are the same on every processor.
+		if app := templates[i].install(r, o, arch, hostname); app != nil {
+			apps = append(apps, app)
+		}
 	}
 
 	return apps
 }
 
-// install returns the application as installed on hostname, on a date from r.
-func (t appTemplate) install(r *rand.Rand, hostname string) *ApplicationIdentity {
+// install returns the application as installed on hostname, which runs o on arch, or nil
+// when it has no build for that. It takes a date from r either way.
+func (t appTemplate) install(r *rand.Rand, o OSInfo, arch Arch, hostname string) *ApplicationIdentity {
+	date := installDate(r)
+	if t.version == windowsBuild {
+		t.version += o.BuildID
+	}
+	if t.installPath == homebrewIntel && arch == ArchARM64 {
+		t.installPath = homebrewApple
+	}
+	if t.version == "" {
+		p, ok := ProgramOf(o, arch, t.name)
+		if !ok {
+			return nil
+		}
+		t.version, t.vendor, t.installPath = p.Version(), programs().vendors[t.name], cmp.Or(p.Install, p.Path)
+	}
 	return &ApplicationIdentity{
 		Name:        t.name,
 		Version:     t.version,
 		Vendor:      t.vendor,
 		InstallPath: t.installPath,
-		InstallDate: installDates.Random(r),
+		InstallDate: date,
 		SystemRef:   hostname,
 	}
 }
 
-// installApplications adds the named applications s lacks. A name its OS and
-// role cannot run is left out.
+// installApplications adds the named applications s lacks. A name its OS, role
+// and processor cannot run is left out. An application that cannot be beside a new one goes.
 func installApplications(r *rand.Rand, s *SystemIdentity, names []string) {
 	for _, t := range appTemplates(s.OSInfo.Type, s.Role) {
 		if slices.Contains(names, t.name) && !s.runs(t.name) {
-			s.Applications = append(s.Applications, t.install(r, s.Hostname))
+			if app := t.install(r, s.OSInfo, s.Arch, s.Hostname); app != nil {
+				s.uninstall(notBeside[t.name])
+				s.Applications = append(s.Applications, app)
+			}
 		}
 	}
+}
+
+// runOn reports whether the named applications have a build for a machine with o on arch.
+func runOn(o OSInfo, arch Arch, role SystemRole, names []string) bool {
+	return !slices.ContainsFunc(appTemplates(o.Type, role), func(t appTemplate) bool {
+		if t.version != "" || !slices.Contains(names, t.name) {
+			return false
+		}
+		_, ok := ProgramOf(o, arch, t.name)
+		return !ok
+	})
+}
+
+// uninstall removes the named application, if s has it.
+func (s *SystemIdentity) uninstall(name string) {
+	s.Applications = slices.DeleteFunc(s.Applications, func(a *ApplicationIdentity) bool { return a.Name == name })
 }

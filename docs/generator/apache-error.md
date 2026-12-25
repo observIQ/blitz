@@ -4,6 +4,8 @@
 
 The Apache Error generator creates logs in Apache Error Log Format, used for logging server errors, warnings, and other diagnostic information. The format follows the specification: `[timestamp] [level] [pid:tid] [client] message`.
 
+On a Linux host, the name of the program and its paths are those of the distribution: `apache2` on Debian and Ubuntu, and `httpd` on the others.
+
 ## Example Logs
 
 ```

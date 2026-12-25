@@ -1,0 +1,174 @@
+{
+  "name": "MySQL",
+  "vendor": "Oracle Corporation",
+  "rows": [
+    {
+      "for": ["debian_family"],
+      "unit": "mysql",
+      "description": "MySQL Community Server",
+      "path": "/usr/sbin/mysqld",
+      "account": "mysql",
+      "data": "/var/lib/mysql",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "https://repo.mysql.com/apt/debian/pool/mysql-8.4-lts/m/mysql-community/"]
+    },
+    {
+      "for": ["ubuntu 20.04"],
+      "package": "mysql-server",
+      "versions": ["8.0.19", "8.0.42"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/focal/", "http://archive.ubuntu.com/ubuntu/dists/focal-updates/"]
+    },
+    {
+      "for": ["ubuntu 22.04"],
+      "package": "mysql-server",
+      "versions": ["8.0.28", "8.0.46"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/jammy/", "http://archive.ubuntu.com/ubuntu/dists/jammy-updates/"]
+    },
+    {
+      "for": ["ubuntu 24.04"],
+      "package": "mysql-server",
+      "versions": ["8.0.36", "8.0.46"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/noble/", "http://archive.ubuntu.com/ubuntu/dists/noble-updates/"]
+    },
+    {
+      "for": ["ubuntu 25.10"],
+      "package": "mysql-server",
+      "versions": ["8.4.6", "8.4.10"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/questing/", "http://archive.ubuntu.com/ubuntu/dists/questing-updates/"]
+    },
+    {
+      "for": ["ubuntu 26.04"],
+      "package": "mysql-server",
+      "versions": ["8.4.8", "8.4.13.1"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://archive.ubuntu.com/ubuntu/dists/resolute-updates/"]
+    },
+    {
+      "for": ["ubuntu 26.10"],
+      "package": "mysql-server",
+      "versions": ["9.7.2", "9.7.4.1"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/stonking/", "http://archive.ubuntu.com/ubuntu/dists/stonking-updates/"]
+    },
+    {
+      "for": ["debian 11"],
+      "package": "mysql-community-server of repo.mysql.com, the last one for Debian 11",
+      "versions": ["8.4.0"],
+      "sources": ["https://repo.mysql.com/apt/debian/pool/mysql-8.4-lts/m/mysql-community/"]
+    },
+    {
+      "for": ["debian 12-13"],
+      "package": "mysql-community-server of repo.mysql.com",
+      "versions": ["8.4.11", "8.4.13"],
+      "sources": ["https://repo.mysql.com/apt/debian/pool/mysql-8.4-lts/m/mysql-community/"],
+      "note": "Debian has MariaDB and no MySQL."
+    },
+    {
+      "for": ["redhat_family"],
+      "unit": "mysqld",
+      "description": "MySQL 8.4 database server",
+      "path": "/usr/libexec/mysqld",
+      "account": "mysql",
+      "data": "/var/lib/mysql",
+      "sources": ["https://dl.rockylinux.org/pub/rocky/10.3/AppStream/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 8-9", "fedora 42"],
+      "description": "MySQL 8.0 database server",
+      "sources": ["https://dl.rockylinux.org/pub/rocky/8.10/AppStream/x86_64/os/", "https://dl.rockylinux.org/pub/rocky/9.9/AppStream/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/42/Everything/x86_64/"]
+    },
+    {
+      "for": ["redhat_family 8"],
+      "package": "mysql-server, module stream 8.0, which is the default",
+      "versions": ["8.0.36", "8.0.41", "8.0.43", "8.0.44", "8.0.45", "8.0.46"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/8.10/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/8.10/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.4"],
+      "package": "mysql-server",
+      "versions": ["8.0.36"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.4/AppStream/x86_64/os/", "https://vault.almalinux.org/9.4/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.5"],
+      "package": "mysql-server",
+      "versions": ["8.0.36", "8.0.41"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.5/AppStream/x86_64/os/", "https://vault.almalinux.org/9.5/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.6"],
+      "package": "mysql-server",
+      "versions": ["8.0.41", "8.0.43"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.6/AppStream/x86_64/os/", "https://vault.almalinux.org/9.6/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.7"],
+      "package": "mysql-server",
+      "versions": ["8.0.43", "8.0.44", "8.0.45"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.7/AppStream/x86_64/os/", "https://vault.almalinux.org/9.7/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.8"],
+      "package": "mysql-server",
+      "versions": ["8.0.45", "8.0.46"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.8/AppStream/x86_64/os/", "https://vault.almalinux.org/9.8/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9"],
+      "package": "mysql-server",
+      "versions": ["8.0.46"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/9.9/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/9.9/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10.0"],
+      "package": "mysql8.4-server",
+      "versions": ["8.4.4", "8.4.6"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/10.0/AppStream/x86_64/os/", "https://vault.almalinux.org/10.0/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10.1"],
+      "package": "mysql8.4-server",
+      "versions": ["8.4.6", "8.4.7", "8.4.8"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/10.1/AppStream/x86_64/os/", "https://vault.almalinux.org/10.1/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10.2"],
+      "package": "mysql8.4-server",
+      "versions": ["8.4.8", "8.4.9", "8.4.11"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/10.2/AppStream/x86_64/os/", "https://vault.almalinux.org/10.2/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10"],
+      "package": "mysql8.4-server",
+      "versions": ["8.4.11", "8.4.13", "8.4.13.1"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/10.3/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["fedora 42"],
+      "package": "mysql-server",
+      "versions": ["8.0.40", "8.0.46"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/42/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 43"],
+      "package": "mysql-server",
+      "versions": ["8.4.6", "8.4.13.1"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/43/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/43/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 44"],
+      "package": "mysql-server",
+      "versions": ["8.4.8", "8.4.13.1"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 45"],
+      "package": "mysql8.4-server",
+      "versions": ["8.4.11", "8.4.13.1"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/x86_64/"]
+    },
+    {
+      "for": ["debian 11-13"],
+      "arch": "arm64",
+      "compiled": "Debian has MariaDB and no MySQL, and repo.mysql.com has packages for amd64 and i386 only. These are its values.",
+      "sources": ["https://repo.mysql.com/apt/debian/dists/trixie/mysql-8.4-lts/", "https://repo.mysql.com/apt/debian/pool/mysql-8.4-lts/m/mysql-community/", "http://deb.debian.org/debian/dists/trixie/"]
+    }
+  ]
+}

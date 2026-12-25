@@ -1,0 +1,31 @@
+{
+  "name": "Slack",
+  "vendor": "Slack Technologies",
+  "rows": [
+    {
+      "for": ["debian_family", "redhat_family"],
+      "path": "/usr/lib/slack/slack",
+      "install": "/usr/lib/slack",
+      "sources": ["https://packagecloud.io/slacktechnologies/slack/debian/", "https://packagecloud.io/slacktechnologies/slack/fedora/"]
+    },
+    {
+      "for": ["ubuntu 22.04-26.10", "debian 12-13", "redhat_family 9-10", "fedora 42-45"],
+      "package": "slack-desktop, or slack as an RPM, of packagecloud.io/slacktechnologies",
+      "versions": ["4.53.292", "4.53.304"],
+      "sources": ["https://packagecloud.io/slacktechnologies/slack/debian/", "https://packagecloud.io/slacktechnologies/slack/fedora/"]
+    },
+    {
+      "for": ["ubuntu 20.04", "debian 11", "redhat_family 8"],
+      "package": "slack-desktop, or slack as an RPM, of packagecloud.io/slacktechnologies",
+      "versions": ["4.50.143"],
+      "sources": ["https://packagecloud.io/slacktechnologies/slack/debian/", "https://packagecloud.io/slacktechnologies/slack/fedora/", "https://slack.com/help/articles/115002037526-System-requirements-for-using-Slack"],
+      "note": "The last one that runs there. Slack 4.51 and later need GLIBCXX_3.4.29, which these releases do not have."
+    },
+    {
+      "for": ["debian_family", "redhat_family"],
+      "arch": "arm64",
+      "missing": "Slack is closed, and its DEB, RPM, snap and flatpak are for amd64 only.",
+      "sources": ["https://packagecloud.io/slacktechnologies/slack/debian/", "https://packagecloud.io/slacktechnologies/slack/fedora/", "https://snapcraft.io/slack", "https://flathub.org/apps/com.slack.Slack"]
+    }
+  ]
+}

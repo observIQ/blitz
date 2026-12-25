@@ -1,0 +1,37 @@
+{
+  "name": "dbus",
+  "rows": [
+    {
+      "for": ["debian_family"],
+      "package": "dbus",
+      "unit": "dbus",
+      "description": "D-Bus System Message Bus",
+      "path": "/usr/bin/dbus-daemon",
+      "account": "messagebus",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/"]
+    },
+    {
+      "for": ["ubuntu 26.10+"],
+      "package": "dbus-broker",
+      "unit": "dbus-broker",
+      "path": "/usr/bin/dbus-broker-launch",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/stonking/", "http://archive.ubuntu.com/ubuntu/dists/stonking-updates/"]
+    },
+    {
+      "for": ["redhat_family"],
+      "package": "dbus-broker",
+      "unit": "dbus-broker",
+      "description": "D-Bus System Message Bus",
+      "path": "/usr/bin/dbus-broker-launch",
+      "account": "dbus",
+      "sources": ["https://dl.rockylinux.org/pub/rocky/10.3/BaseOS/x86_64/os/", "https://dl.rockylinux.org/pub/rocky/9.9/BaseOS/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 8"],
+      "package": "dbus-daemon",
+      "unit": "dbus",
+      "path": "/usr/bin/dbus-daemon",
+      "sources": ["https://dl.rockylinux.org/pub/rocky/8.10/BaseOS/x86_64/os/", "https://repo.almalinux.org/almalinux/8.10/BaseOS/x86_64/os/"]
+    }
+  ]
+}

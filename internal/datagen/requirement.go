@@ -104,6 +104,9 @@ func (r HostRequirement) runsOn(os OSType, role SystemRole) bool {
 		if !slices.ContainsFunc(templates, func(t appTemplate) bool { return t.name == name }) {
 			return false
 		}
+		if other := notBeside[name]; other != "" && slices.Contains(r.Applications, other) {
+			return false
+		}
 	}
 	return true
 }
@@ -156,7 +159,7 @@ func (s *SystemIdentity) runsService(name string) bool {
 }
 
 // runtimes run a program. They are not a service themselves.
-var runtimes = map[string]bool{appDotNET: true, appNodeJS: true, appOpenJDK: true, appIBMJava: true}
+var runtimes = map[string]bool{appDotNET: true, AppNodeJS: true, AppOpenJDK: true, appIBMJava: true}
 
 // IsRuntime reports whether the named application is a language runtime.
 func IsRuntime(app string) bool { return runtimes[app] }

@@ -347,7 +347,8 @@ func (g *Generator) generateAndWrite(ctx context.Context, rng *rand.Rand) error 
 
 	// Generate the event record
 	recordID := g.recordID.Add(1)
-	record := GenerateRecord(rng, def, g.opts, recordID)
+	attrs := g.static.Record("wel.channel", def.Channel)
+	record := GenerateRecord(rng, def, g.optsUnder(attrs), recordID)
 
 	// Render as XML for the consumer
 	xml := record.ToXML()
@@ -363,7 +364,7 @@ func (g *Generator) generateAndWrite(ctx context.Context, rng *rand.Rand) error 
 		Message: xml,
 		Metadata: embed.LogRecordMetadata{
 			Severity: record.LevelName,
-			Resource: g.static.Record("wel.channel", record.Channel),
+			Resource: attrs,
 		},
 	}
 
@@ -379,6 +380,18 @@ func (g *Generator) generateAndWrite(ctx context.Context, rng *rand.Rand) error 
 	}
 
 	return nil
+}
+
+// optsUnder returns the options for an event with the resource attrs. Windows has the
+// version in there, which a patch changes, so that the event and its resource have the
+// same update. The build of files can be another one.
+func (g *Generator) optsUnder(attrs map[string]any) *catalog.GenerateOpts {
+	opts := *g.opts
+	if attrs["os.type"] == datagen.OSWindows.SemconvOSType() {
+		version, _ := attrs["os.version"].(string)
+		opts.WindowsVersion = datagen.WindowsFileVersion(version)
+	}
+	return &opts
 }
 
 // cloneStrings returns a defensive copy of s. Constructor uses it so a

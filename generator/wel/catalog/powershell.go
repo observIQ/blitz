@@ -3,6 +3,7 @@ package catalog
 import (
 	"fmt"
 	"math/rand"
+	"strings"
 )
 
 const powershellChannel = "Microsoft-Windows-PowerShell/Operational"
@@ -56,9 +57,10 @@ func init() {
 			cmds := []string{"Get-Process", "Get-Service", "Get-EventLog", "Get-ADUser", "Invoke-WebRequest"}
 			cmd := cmds[r.Intn(len(cmds))] // #nosec G404
 			user := opts.pickQualified(r)
+			shell := "5.1." + strings.TrimPrefix(opts.windows(), "10.0.") // Windows PowerShell has the build of Windows
 			data := []EventDataField{
-				{Name: "ContextInfo", Value: fmt.Sprintf("Severity = Informational\n\tHost Name = ConsoleHost\n\tHost Version = 5.1.19041.1\n\tHost ID = %s\n\tHost Application = C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\n\tEngine Version = 5.1.19041.1\n\tRunspace ID = %s\n\tPipeline ID = 1\n\tCommand Name = %s\n\tCommand Type = Cmdlet\n\tScript Name = \n\tCommand Path = \n\tSequence Number = 1\n\tUser = %s\n\tConnected User = \n\tShell ID = Microsoft.PowerShell",
-					RandomGUID(r), RandomGUID(r), cmd, user)},
+				{Name: "ContextInfo", Value: fmt.Sprintf("Severity = Informational\n\tHost Name = ConsoleHost\n\tHost Version = %s\n\tHost ID = %s\n\tHost Application = C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\n\tEngine Version = %s\n\tRunspace ID = %s\n\tPipeline ID = 1\n\tCommand Name = %s\n\tCommand Type = Cmdlet\n\tScript Name = \n\tCommand Path = \n\tSequence Number = 1\n\tUser = %s\n\tConnected User = \n\tShell ID = Microsoft.PowerShell",
+					shell, RandomGUID(r), shell, RandomGUID(r), cmd, user)},
 				{Name: "Payload", Value: fmt.Sprintf("CommandInvocation(%s): \"%s\"", cmd, cmd)},
 			}
 			return data, fmt.Sprintf("CommandInvocation(%s): \"%s\"\nUser = %s", cmd, cmd, user)

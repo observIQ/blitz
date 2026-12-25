@@ -1,0 +1,19 @@
+{
+  "name": "Google Chrome",
+  "vendor": "Google LLC",
+  "rows": [
+    {
+      "for": ["debian_family", "redhat_family"],
+      "path": "/opt/google/chrome/chrome",
+      "install": "/opt/google/chrome",
+      "sources": ["https://dl.google.com/linux/chrome/deb/", "https://dl.google.com/linux/chrome/rpm/stable/x86_64/"]
+    },
+    {
+      "for": ["ubuntu 20.04-26.10", "debian 11-13", "redhat_family 8-10", "fedora 42-45"],
+      "package": "google-chrome-stable of dl.google.com",
+      "versions": ["158.0.8127.36", "158.0.8127.88", "158.0.8127.107", "159.0.8154.58", "159.0.8154.107", "159.0.8154.112"],
+      "sources": ["https://dl.google.com/linux/chrome/deb/", "https://dl.google.com/linux/chrome/rpm/stable/x86_64/", "https://versionhistory.googleapis.com/v1/chrome/platforms/linux/channels/stable/versions/all/releases", "https://support.google.com/chrome/a/answer/7100626"],
+      "note": "One package for all of them."
+    }
+  ]
+}

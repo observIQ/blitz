@@ -1,0 +1,23 @@
+{
+  "name": "cron",
+  "rows": [
+    {
+      "for": ["debian_family"],
+      "package": "cron",
+      "unit": "cron",
+      "description": "Regular background program processing daemon",
+      "path": "/usr/sbin/cron",
+      "account": "root",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/"]
+    },
+    {
+      "for": ["redhat_family"],
+      "package": "cronie",
+      "unit": "crond",
+      "description": "Command Scheduler",
+      "path": "/usr/sbin/crond",
+      "account": "root",
+      "sources": ["https://dl.rockylinux.org/pub/rocky/10.3/BaseOS/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    }
+  ]
+}

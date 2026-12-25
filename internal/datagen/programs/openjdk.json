@@ -1,0 +1,43 @@
+{
+  "name": "OpenJDK Runtime Environment",
+  "vendor": "Eclipse Adoptium",
+  "rows": [
+    {
+      "for": ["debian_family"],
+      "path": "/usr/lib/jvm/temurin-17-jdk-{arch}/bin/java",
+      "install": "/usr/lib/jvm/temurin-17-jdk-{arch}",
+      "sources": ["https://packages.adoptium.net/artifactory/deb/"],
+      "note": "The application is the build of Adoptium, so the packages of the distributions do not count."
+    },
+    {
+      "for": ["ubuntu 20.04", "ubuntu 22.04", "ubuntu 24.04", "ubuntu 26.04", "debian 11-13"],
+      "package": "temurin-17-jdk of packages.adoptium.net",
+      "versions": ["17.0.21", "17.0.21.1"],
+      "sources": ["https://packages.adoptium.net/artifactory/deb/dists/"]
+    },
+    {
+      "for": ["ubuntu 25.10"],
+      "compiled": "packages.adoptium.net has no packages for questing. These are the ones for Ubuntu 26.04.",
+      "versions": ["17.0.21", "17.0.21.1"],
+      "sources": ["https://packages.adoptium.net/artifactory/deb/dists/"]
+    },
+    {
+      "for": ["ubuntu 26.10"],
+      "compiled": "packages.adoptium.net has no packages for stonking. These are the ones for Ubuntu 26.04.",
+      "versions": ["17.0.21", "17.0.21.1"],
+      "sources": ["https://packages.adoptium.net/artifactory/deb/dists/"]
+    },
+    {
+      "for": ["redhat_family"],
+      "path": "/usr/lib/jvm/java-17-temurin-jdk/bin/java",
+      "install": "/usr/lib/jvm/java-17-temurin-jdk",
+      "sources": ["https://packages.adoptium.net/artifactory/rpm/"]
+    },
+    {
+      "for": ["redhat_family 8-10", "fedora 42-45"],
+      "package": "temurin-17-jdk of packages.adoptium.net",
+      "versions": ["17.0.21", "17.0.21.1"],
+      "sources": ["https://packages.adoptium.net/artifactory/rpm/rhel/", "https://packages.adoptium.net/artifactory/rpm/fedora/"]
+    }
+  ]
+}

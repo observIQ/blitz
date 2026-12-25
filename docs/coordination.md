@@ -132,8 +132,8 @@ instance names. Start all three. On one computer, also give each its own
 ```yaml
 environment:                 # only the one of the provider, a, is used
   domain_name: corp.example.com
-  seed_config: {shared: 1741}
-  failures: {enabled: true}
+  seed_config: {shared: 1122475}
+  failures: {enabled: true, count: 8}
   change_events: {duration: 5m}
 generators:
   - type: postgres
@@ -153,25 +153,25 @@ coordination:
   partitions: [a, b, c]
 ```
 
-About 25 seconds after the start, PostgreSQL crashes on `mimir-log-08`, which
-instance `c` describes. For 30 seconds:
+About 16 seconds after the start, PostgreSQL crashes on `minerva-api-06`, which
+instance `a` describes. For 30 seconds:
 
 | Instance | Its output |
 |----------|------------|
-| `c` | No PostgreSQL log lines at all. They begin again after the 30 seconds. |
-| `b` | Every request in the nginx log fails, with status 500, 502, 503 or 504. Its host `vali-cache-11` runs a program that uses that database. Before and after, only a few requests fail. |
-| `a` | Nothing changes yet. None of its generators describes anything that needs the database. |
+| `a` | No PostgreSQL log lines at all. They begin again after the 30 seconds. |
+| `c` | Every request in the nginx log fails, with status 500, 502, 503 or 504. Its host `fenrir-api-06` runs a program that uses that database. Before and after, only a few requests fail. |
+| `b` | Nothing changes yet. None of its generators describes anything that needs the database. |
 
-About 3 minutes 50 seconds after the start, a rack loses its power for 30 seconds. It
+About 2 minutes 20 seconds after the start, a rack loses its power for 30 seconds. It
 holds machines of all three instances, so each of them has a log that stops meanwhile.
 
 All three log the same `failure` and `failure consequence` lines at the start (see
-[What to compare with](environment.md#what-to-compare-with)). Instance `b` also logs
-that this one comes from another instance:
+[What to compare with](environment.md#what-to-compare-with)). Instance `c` also logs
+what reaches it from another instance:
 
 ```json
-{"message":"failures and changes from other instances","instance":"b","failures":1,"changes":0}
-{"message":"failure from another instance","id":"failure-1","kind":"crash","from":["c"],"start":"2026-12-24T01:31:56.134Z","end":"2026-12-24T01:32:26.134Z","affected":5,"described":[{"machine":"system/vali-cache-11","software":"nginx"}]}
+{"message":"failures and changes from other instances","instance":"c","failures":1,"changes":0}
+{"message":"failure from another instance","id":"failure-1","kind":"crash","from":["a"],"start":"2026-12-25T16:06:41.469Z","end":"2026-12-25T16:07:11.469Z","affected":5,"described":[{"machine":"system/fenrir-api-06","software":"nginx"}]}
 ```
 
 These messages and fields stay as they are, so a test can read them:

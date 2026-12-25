@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"cmp"
 	"fmt"
 	"math/rand"
 	"slices"
@@ -98,9 +99,16 @@ type GenerateOpts struct {
 	IPs       []string
 	Hostnames []string
 	State     *StateTracker
+	// WindowsVersion is the version that the files of the host's Windows have,
+	// 10.0.<build>.<update>. Its build can be older than that of the Windows itself, see
+	// datagen.WindowsFileVersion. Empty means one of Windows 10.
+	WindowsVersion string
 	// Uptime tells how long the host has been up. Nil means that it has just booted.
 	Uptime func() time.Duration
 }
+
+// windows returns the version that the files of Windows have on the host.
+func (o *GenerateOpts) windows() string { return cmp.Or(o.WindowsVersion, "10.0.19041.1") }
 
 // choose draws one of choices, which on a host in no domain are only those that need
 // none.

@@ -1,0 +1,132 @@
+{
+  "name": "VLC media player",
+  "vendor": "VideoLAN",
+  "rows": [
+    {
+      "for": ["debian_family", "redhat_family"],
+      "path": "/usr/bin/vlc",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/", "https://dl.fedoraproject.org/pub/epel/10/Everything/x86_64/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    },
+    {
+      "for": ["ubuntu 20.04"],
+      "package": "vlc",
+      "versions": ["3.0.9.2"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/focal/", "http://archive.ubuntu.com/ubuntu/dists/focal-updates/"]
+    },
+    {
+      "for": ["ubuntu 22.04"],
+      "package": "vlc",
+      "versions": ["3.0.16"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/jammy/", "http://archive.ubuntu.com/ubuntu/dists/jammy-updates/"]
+    },
+    {
+      "for": ["ubuntu 24.04"],
+      "package": "vlc",
+      "versions": ["3.0.20"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/noble/", "http://archive.ubuntu.com/ubuntu/dists/noble-updates/"]
+    },
+    {
+      "for": ["ubuntu 25.10"],
+      "package": "vlc",
+      "versions": ["3.0.21"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/questing/", "http://archive.ubuntu.com/ubuntu/dists/questing-updates/"]
+    },
+    {
+      "for": ["ubuntu 26.04"],
+      "package": "vlc",
+      "versions": ["3.0.23"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://archive.ubuntu.com/ubuntu/dists/resolute-updates/"]
+    },
+    {
+      "for": ["ubuntu 26.10"],
+      "package": "vlc",
+      "versions": ["3.0.24"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/stonking/", "http://archive.ubuntu.com/ubuntu/dists/stonking-updates/"]
+    },
+    {
+      "for": ["debian 11"],
+      "package": "vlc",
+      "versions": ["3.0.21", "3.0.23"],
+      "sources": ["http://deb.debian.org/debian/dists/bullseye/", "http://security.debian.org/debian-security/dists/bullseye-security/"]
+    },
+    {
+      "for": ["debian 12"],
+      "package": "vlc",
+      "versions": ["3.0.23", "3.0.24"],
+      "sources": ["http://deb.debian.org/debian/dists/bookworm/", "http://security.debian.org/debian-security/dists/bookworm-security/"]
+    },
+    {
+      "for": ["debian 13"],
+      "package": "vlc",
+      "versions": ["3.0.24"],
+      "sources": ["http://deb.debian.org/debian/dists/trixie/", "http://security.debian.org/debian-security/dists/trixie-security/"]
+    },
+    {
+      "for": ["redhat_family 8"],
+      "package": "vlc of RPM Fusion",
+      "versions": ["3.0.24"],
+      "sources": ["https://download1.rpmfusion.org/free/el/updates/8/x86_64/", "https://dl.fedoraproject.org/pub/epel/8/Everything/x86_64/"],
+      "note": "EPEL 8 has no vlc."
+    },
+    {
+      "for": ["redhat_family 9.4", "redhat_family 9.5", "redhat_family 9.6"],
+      "package": "vlc of EPEL",
+      "versions": ["3.0.21"],
+      "sources": ["https://dl.fedoraproject.org/pub/archive/epel/9.4/Everything/x86_64/", "https://dl.fedoraproject.org/pub/archive/epel/9.5/Everything/x86_64/", "https://dl.fedoraproject.org/pub/archive/epel/9.6/Everything/x86_64/"]
+    },
+    {
+      "for": ["redhat_family 9.7"],
+      "package": "vlc of EPEL",
+      "versions": ["3.0.23"],
+      "sources": ["https://dl.fedoraproject.org/pub/archive/epel/9.7/Everything/x86_64/"]
+    },
+    {
+      "for": ["redhat_family 9"],
+      "package": "vlc of EPEL",
+      "versions": ["3.0.24"],
+      "sources": ["https://dl.fedoraproject.org/pub/archive/epel/9.8/Everything/x86_64/", "https://dl.fedoraproject.org/pub/epel/9/Everything/x86_64/"]
+    },
+    {
+      "for": ["redhat_family 10.0"],
+      "package": "vlc of EPEL",
+      "versions": ["3.0.21"],
+      "sources": ["https://dl.fedoraproject.org/pub/archive/epel/10.0/Everything/x86_64/"]
+    },
+    {
+      "for": ["redhat_family 10.1"],
+      "package": "vlc of EPEL",
+      "versions": ["3.0.23"],
+      "sources": ["https://dl.fedoraproject.org/pub/archive/epel/10.1/Everything/x86_64/"]
+    },
+    {
+      "for": ["redhat_family 10"],
+      "package": "vlc of EPEL",
+      "versions": ["3.0.24"],
+      "sources": ["https://dl.fedoraproject.org/pub/archive/epel/10.2/Everything/x86_64/", "https://dl.fedoraproject.org/pub/epel/10/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 42"],
+      "package": "vlc",
+      "versions": ["3.0.21", "3.0.23"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/42/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 43"],
+      "package": "vlc",
+      "versions": ["3.0.21", "3.0.24"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/43/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/43/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 44"],
+      "package": "vlc",
+      "versions": ["3.0.23", "3.0.24"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 45"],
+      "package": "vlc",
+      "versions": ["3.0.24"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/x86_64/"]
+    }
+  ]
+}

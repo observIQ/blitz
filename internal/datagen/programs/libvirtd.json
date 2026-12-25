@@ -1,0 +1,24 @@
+{
+  "name": "libvirtd",
+  "rows": [
+    {
+      "for": ["debian_family", "redhat_family"],
+      "package": "libvirt-daemon",
+      "unit": "libvirtd",
+      "description": "libvirt legacy monolithic daemon",
+      "path": "/usr/sbin/libvirtd",
+      "account": "root",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/", "https://dl.rockylinux.org/pub/rocky/10.3/BaseOS/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    },
+    {
+      "for": ["ubuntu 20.04-22.04", "debian 11-12", "redhat_family 8"],
+      "description": "Virtualization daemon",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/jammy-updates/", "http://deb.debian.org/debian/dists/bookworm/", "https://dl.rockylinux.org/pub/rocky/8.10/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["fedora"],
+      "path": "/usr/bin/libvirtd",
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/43/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    }
+  ]
+}

@@ -15,6 +15,7 @@
   - [Output Configuration](#output-configuration)
     - [Multiple Outputs (Fan-Out)](#multiple-outputs-fan-out)
   - [Environment Domain Configuration](#environment-domain-configuration)
+  - [Operating System Versions](#operating-system-versions)
   - [Environment Seed Configuration](#environment-seed-configuration)
   - [Environment Change Events](#environment-change-events)
   - [Environment Failures](#environment-failures)

@@ -58,12 +58,12 @@ var freeBSDCatalog = &catalog{
 			}}
 		},
 		datagen.AppNginx: func(h *host, _ load) []processSpec {
-			return nginxProcesses(h, processSpec{path: "/usr/local/sbin/nginx", owner: "root"}, "/usr/local/sbin/nginx", "www")
+			p := h.program(datagen.AppNginx)
+			return nginxProcesses(h, processSpec{path: p.Path, owner: "root"}, p.Path, p.Account)
 		},
 		datagen.AppPostgreSQL: func(h *host, l load) []processSpec {
-			return postgresProcesses(h, l, processSpec{
-				path: "/usr/local/bin/postgres", args: []string{"-D", "/var/db/postgres/data16"}, owner: "postgres",
-			}, "", false)
+			p := h.program(datagen.AppPostgreSQL)
+			return postgresProcesses(h, l, processSpec{path: p.Path, args: []string{"-D", p.Data}, owner: p.Account}, "", p.Major(), false)
 		},
 	},
 }

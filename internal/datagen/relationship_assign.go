@@ -6,12 +6,11 @@ import (
 )
 
 const (
-	appExchange    = "Microsoft Exchange Server 2019"
+	appExchange    = "Microsoft Exchange Server Subscription Edition"
 	appDotNET      = ".NET Runtime 8.0"
 	appOracle      = "Oracle Database 19c"
 	appIBMJava     = "IBM Java"
 	appDb2         = "IBM Db2"
-	appRedis       = "Redis"
 	modelObjectMP  = "Alletra MP X10000" // stores objects, not blocks
 	protocolSMB    = "smb"
 	protocolNFS    = "nfs"
@@ -47,13 +46,13 @@ type dataStore struct {
 var databases = []dataStore{
 	{appSQLServer, conversation{"tds", "tcp", 1433, false}, &conversation{}}, // port 5022, but no source tells which side connects
 	{AppPostgreSQL, conversation{"postgresql", "tcp", 5432, false}, &conversation{"postgresql", "tcp", 5432, true}},
-	{appMySQL, conversation{"mysql", "tcp", 3306, false}, &conversation{"mysql", "tcp", 3306, true}},
+	{AppMySQL, conversation{"mysql", "tcp", 3306, false}, &conversation{"mysql", "tcp", 3306, true}},
 	{appOracle, conversation{"tns", "tcp", 1521, false}, nil},
 	{appDb2, conversation{"drda", "tcp", 25000, false}, nil}, // the default from 11.5.6 on
 }
 
 var caches = []dataStore{
-	{appRedis, conversation{"resp", "tcp", 6379, false}, &conversation{"resp", "tcp", 6379, true}},
+	{AppRedis, conversation{"resp", "tcp", 6379, false}, &conversation{"resp", "tcp", 6379, true}},
 }
 
 // databaseClients are the programs that keep their data in a database, with
@@ -62,13 +61,13 @@ var databaseClients = map[string][]string{
 	appIIS:        {appSQLServer},
 	appDotNET:     {appSQLServer},
 	appSharePoint: {appSQLServer},
-	appNodeJS:     {AppPostgreSQL, appMySQL},
-	appOpenJDK:    {AppPostgreSQL, appMySQL, appOracle},
+	AppNodeJS:     {AppPostgreSQL, AppMySQL},
+	AppOpenJDK:    {AppPostgreSQL, AppMySQL, appOracle},
 	appIBMJava:    {appDb2},
 }
 
 // programRuntimes run the programs behind a web server, and use a cache.
-var programRuntimes = []string{appNodeJS, appOpenJDK}
+var programRuntimes = []string{AppNodeJS, AppOpenJDK}
 
 // deploymentTiers are in the order that load balancers list their pools.
 var deploymentTiers = []DeploymentTier{TierProd, TierStaging, TierTest, TierDev}
@@ -127,7 +126,7 @@ func (s *SystemIdentity) webPort(app string) int {
 	switch {
 	case app == AppApacheHTTPServer && s.runs(AppNginx):
 		return portHTTPSToo
-	case app == appOpenJDK && s.runs(appNodeJS):
+	case app == AppOpenJDK && s.runs(AppNodeJS):
 		return portHTTPToo
 	case slices.Contains(programRuntimes, app):
 		return portHTTP
@@ -346,7 +345,7 @@ func (a *relationshipAssigner) programs(databaseServers, cacheServers []*store) 
 				a.use(from, s.Tier, RequirementDatabase, EffectDown, poolOf(users{app.Name, s.Tier}, products, databaseServers))
 			}
 			if slices.Contains(programRuntimes, app.Name) {
-				a.use(from, s.Tier, RequirementCache, EffectDegraded, poolOf(users{"", s.Tier}, []string{appRedis}, cacheServers))
+				a.use(from, s.Tier, RequirementCache, EffectDegraded, poolOf(users{"", s.Tier}, []string{AppRedis}, cacheServers))
 			}
 		}
 	}

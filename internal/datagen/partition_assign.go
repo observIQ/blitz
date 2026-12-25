@@ -151,8 +151,9 @@ func machineNeeds(env *Environment, p *placer, networks []*NetworkIdentity, seed
 
 	systemSeed := seeds.ResolveSeed(IdentitySystems)
 	servicesSeed, applicationsSeed := seeds.ResolveSeed(IdentityServices), seeds.ResolveSeed(IdentityApplications)
-	// From the same seed as the fleet, so it has the same OS baselines.
-	b := newSystemBuilder(systemSeed, servicesSeed, applicationsSeed, opts.DomainType, domain, networks, opts.Now, opts.Logger)
+	// From the same seed as the fleet, since the patch level of a production host follows from it
+	// and the hostname.
+	b := newSystemBuilder(systemSeed, servicesSeed, applicationsSeed, opts.DomainType, domain, networks, opts.releases, opts.Now, opts.Logger)
 	b.r, b.rServices, b.rApplications = seededRNG(systemSeed, stage), seededRNG(servicesSeed, stage), seededRNG(applicationsSeed, stage)
 	for _, s := range env.Systems {
 		b.used[s.Hostname] = true

@@ -7,14 +7,12 @@ import (
 	"github.com/observiq/blitz/internal/datagen"
 )
 
-// sambaController is what a Samba domain controller of one version runs, as a real one
+// sambaController is what a Samba domain controller of one release runs, as a real one
 // without clients showed it. Unlike elsewhere in the program tables, the sizes and costs
 // are measurements. Where only the sum of the processor time is known, half of it counts
 // as user time.
 type sambaController struct {
-	// plain marks a build whose tasks keep the command line of the samba program. In the
-	// others, the command line says what the task is.
-	plain bool
+	titles sambaTitles
 	// partial marks a recording without the descriptors and the disk traffic. The
 	// metrics of those are missing too.
 	partial bool
@@ -23,6 +21,21 @@ type sambaController struct {
 	// processes are in the order of their start.
 	processes []sambaProcess
 }
+
+// sambaTitles is which processes show what they do in place of their command line.
+type sambaTitles int
+
+const (
+	// titleTasks is for the tasks of the samba program, as "samba: task[ldap] pre-fork
+	// master". The children of smbd keep the command line.
+	titleTasks sambaTitles = iota
+	// titleNone is for a build in which every process keeps the command line.
+	titleNone
+	// titleAll is as titleTasks, but the children of smbd have a title too.
+	titleAll
+	// titleBare is as titleAll, without the name of the program in front.
+	titleBare
+)
 
 type sambaProcess struct {
 	// name is a task of the samba program, "ldap[master]" or "ldap(0)", or a key of
@@ -35,8 +48,6 @@ type sambaProcess struct {
 	idle                    work
 }
 
-const sambaPath = "/usr/sbin/samba"
-
 var (
 	sambaArgs       = []string{"-D", "--option=server role check:inhibit=yes", "--foreground"}
 	smbdProcess     = processSpec{path: "/usr/sbin/smbd", args: sambaArgs}
@@ -45,9 +56,10 @@ var (
 
 // sambaPrograms are the processes that are no task of the samba program. A %s stands for
 // the short name of the domain. {arch} is that of debianLibraries, since only Ubuntu has
-// such a program.
+// such a program. Programs in /usr/sbin are where the release has the samba program, except
+// for krb5kdc, which is not a part of Samba.
 var sambaPrograms = map[string]processSpec{
-	"samba":         {title: "samba: root process"},
+	"samba":         {title: "root process"},
 	"krb5kdc":       {path: "/usr/sbin/krb5kdc", args: []string{"-n"}},
 	"smbd":          smbdProcess,
 	"smbd-notifyd":  smbdProcess,
@@ -63,6 +75,22 @@ var sambaPrograms = map[string]processSpec{
 	"winbindd idmap":  {path: winbinddProcess.path, title: "winbindd: idmap child"},
 	"wb[%s]":          winbinddProcess,
 	"wb-idmap":        winbinddProcess,
+}
+
+// sambaChildTitles are the titles of the children of smbd and winbindd, by the name in
+// sambaPrograms. The dot and the space at an end are there on a real machine too.
+var sambaChildTitles = map[sambaTitles]map[string]string{
+	titleAll: {
+		"smbd-notifyd":  "smbd: notifyd .",
+		"smbd-cleanupd": "smbd: cleanupd ",
+		"wb[%s]":        "winbindd: domain child [%s]",
+	},
+	titleBare: {
+		"smbd-notifyd":  "notifyd",
+		"smbd-cleanupd": "cleanupd",
+		"wb[%s]":        "domain child [%s]",
+		"wb-idmap":      "idmap child",
+	},
 }
 
 // debianLibraries are the names that Debian and Ubuntu give the directory for the
@@ -85,14 +113,18 @@ func kernelName(name string) string { return name[:min(len(name), 15)] }
 // it starts, there is one that waits for the other's end.
 func samba(h *host, _ load) []processSpec {
 	rel, _ := datagen.SambaReleaseOf(h.id.OSInfo)
-	controller := sambaControllers[rel.Version]
+	controller := sambaControllers[rel.RecordedOn]
 	inDomain := strings.NewReplacer("%s", cmp.Or(h.netBIOS, "WORKGROUP")).Replace
 	var out []processSpec
 	add := func(p processSpec) int {
 		if p.path == "" {
-			p.path = sambaPath
-			if controller.plain {
+			p.path = rel.Path
+			switch controller.titles {
+			case titleNone:
 				p.title, p.args = "", []string{"--foreground", "--no-process-group"}
+			case titleBare:
+			default:
+				p.title = "samba: " + p.title
 			}
 		}
 		p.owner, p.unit, p.threads, p.partial = "root", rel.Unit+".service", 1, controller.partial
@@ -105,16 +137,20 @@ func samba(h *host, _ load) []processSpec {
 		// An architecture that is not in the list gets the path of amd64.
 		p.path = strings.Replace(p.path, "{arch}", cmp.Or(debianLibraries[h.id.Arch], debianLibraries[datagen.ArchAMD64]), 1)
 		if task, ok := strings.CutSuffix(row.name, "[master]"); ok {
-			p.title = "samba: task[" + task + "] pre-fork master"
+			p.title = "task[" + task + "] pre-fork master"
 		} else if task, worker, ok := strings.Cut(row.name, "("); ok {
-			p.title = "samba: task[" + task + "] pre-forked worker(" + worker
+			p.title = "task[" + task + "] pre-forked worker(" + worker
 		}
+		if file, ok := strings.CutPrefix(p.path, "/usr/sbin/"); ok && file != "krb5kdc" {
+			p.path = strings.TrimSuffix(rel.Path, "samba") + file
+		}
+		p.title = cmp.Or(sambaChildTitles[controller.titles][row.name], p.title)
 		name, _, _ := strings.Cut(row.name, " ")
 		p.name, p.title, p.parent = kernelName(inDomain(name)), inDomain(p.title), at[row.parent]
 		p.residentMiB, p.virtualMiB, p.files, p.idle = row.residentMiB, row.virtualMiB, row.files, row.idle
-		if p.parent > 0 && out[p.parent-1].path == sambaPath {
+		if p.parent > 0 && out[p.parent-1].path == rel.Path {
 			p.parent = add(processSpec{
-				title: "samba: tfork waiter process(%d)", waits: true, parent: p.parent,
+				title: "tfork waiter process(%d)", waits: true, parent: p.parent,
 				residentMiB: controller.waiterMiB, virtualMiB: controller.processes[0].virtualMiB, files: 2,
 			})
 		}
@@ -123,9 +159,10 @@ func samba(h *host, _ load) []processSpec {
 	return out
 }
 
-// sambaControllers has an entry for each version of Samba that datagen knows.
+// sambaControllers has an entry for each release that a controller was recorded on, by
+// datagen.SambaRelease.RecordedOn.
 var sambaControllers = map[string]sambaController{
-	"4.13.13": {waiterMiB: 25.6, processes: []sambaProcess{ // Debian 11
+	"Debian GNU/Linux 11": {waiterMiB: 25.6, processes: []sambaProcess{
 		{"samba", 0, 42.0, 129.0, 48, work{user: 6e-07, system: 6e-07}},
 		{"s3fs[master]", 1, 26.5, 129.0, 24, work{user: 4e-07, system: 4e-07}},
 		{"rpc[master]", 1, 28.7, 129.0, 37, work{user: 4e-07, system: 4e-07}},
@@ -159,7 +196,73 @@ var sambaControllers = map[string]sambaController{
 		{"ldap(2)", 8, 31.8, 127.8, 36, work{user: 4e-07, system: 4e-07}},
 		{"ldap(3)", 8, 31.8, 127.8, 37, work{user: 8e-07, system: 8e-07}},
 	}},
-	"4.15.13": {waiterMiB: 30.3, processes: []sambaProcess{ // Ubuntu 22.04
+	"Debian GNU/Linux 12": {waiterMiB: 30.6, processes: []sambaProcess{
+		{"samba", 0, 48.1, 136.7, 48, work{user: 4e-07, system: 4e-07}},
+		{"s3fs[master]", 1, 31.8, 136.7, 24, work{user: 5e-07, system: 5e-07}},
+		{"rpc[master]", 1, 37.3, 136.7, 37, work{user: 6e-07, system: 6e-07}},
+		{"smbd", 2, 62.3, 142.3, 40, work{user: 1e-06, system: 1e-06, write: 5}},
+		{"nbt[master]", 1, 38.3, 136.7, 31, work{user: 0, system: 0}},
+		{"rpc(0)", 3, 38.2, 101.8, 35, work{user: 0.0002, system: 0.0001, write: 11982}},
+		{"wrepl[master]", 1, 31.6, 136.7, 27, work{user: 6e-07, system: 6e-07}},
+		{"rpc(1)", 3, 31.4, 101.4, 18, work{user: 6e-07, system: 6e-07}},
+		{"ldap[master]", 1, 40.6, 136.7, 50, work{user: 7e-07, system: 7e-07}},
+		{"rpc(2)", 3, 31.4, 101.4, 19, work{user: 6e-07, system: 6e-07}},
+		{"cldap[master]", 1, 38.7, 136.7, 35, work{user: 2e-06, system: 2e-06}},
+		{"rpc(3)", 3, 31.4, 101.4, 20, work{user: 7e-07, system: 7e-07}},
+		{"kdc[master]", 1, 32.8, 136.7, 56, work{user: 7e-07, system: 7e-07}},
+		{"drepl[master]", 1, 38.8, 136.7, 35, work{user: 0.0001, system: 6e-05}},
+		{"kdc(0)", 13, 39.5, 136.7, 41, work{user: 5e-07, system: 5e-07}},
+		{"winbindd[master]", 1, 31.8, 136.7, 40, work{user: 7e-07, system: 7e-07}},
+		{"kdc(1)", 13, 39.5, 136.7, 42, work{user: 6e-07, system: 6e-07}},
+		{"ntp_signd[master]", 1, 36.9, 136.7, 40, work{user: 5e-07, system: 5e-07}},
+		{"winbindd", 16, 58.5, 137.1, 31, work{user: 5e-06, system: 5e-06, write: 5}},
+		{"kdc(2)", 13, 39.5, 136.7, 43, work{user: 4e-07, system: 4e-07}},
+		{"kcc[master]", 1, 45.4, 136.7, 41, work{user: 0, system: 1e-05}},
+		{"kdc(3)", 13, 39.5, 136.7, 44, work{user: 4e-07, system: 4e-07}},
+		{"dnsupdate[master]", 1, 37.0, 136.7, 43, work{user: 0, system: 9e-06, write: 14}},
+		{"dns[master]", 1, 38.8, 137.1, 50, work{user: 6e-07, system: 6e-07}},
+		{"smbd-notifyd", 4, 42.2, 141.0, 32, work{user: 3e-07, system: 3e-07}},
+		{"cleanupd", 4, 37.9, 141.0, 32, work{user: 3e-07, system: 3e-07}},
+		{"winbindd domain", 19, 43.9, 137.6, 32, work{user: 4e-07, system: 4e-07}},
+		{"ldap(0)", 9, 36.9, 135.4, 34, work{user: 6e-07, system: 6e-07}},
+		{"ldap(1)", 9, 36.9, 135.4, 35, work{user: 8e-07, system: 8e-07}},
+		{"ldap(2)", 9, 36.9, 135.4, 36, work{user: 6e-07, system: 6e-07}},
+		{"ldap(3)", 9, 36.9, 135.4, 37, work{user: 5e-07, system: 5e-07}},
+	}},
+	"Debian GNU/Linux 13": {titles: titleAll, waiterMiB: 31.4, processes: []sambaProcess{
+		{"samba", 0, 51.0, 147.2, 48, work{user: 4e-07, system: 4e-07}},
+		{"s3fs[master]", 1, 32.6, 147.2, 24, work{user: 4e-07, system: 4e-07}},
+		{"rpc[master]", 1, 37.6, 147.2, 37, work{user: 4e-07, system: 4e-07}},
+		{"smbd", 2, 66.4, 155.7, 40, work{user: 9e-07, system: 9e-07}},
+		{"nbt[master]", 1, 37.7, 147.2, 33, work{user: 5e-07, system: 5e-07}},
+		{"rpc(0)", 3, 33.3, 111.6, 34, work{user: 1e-06, system: 1e-06}},
+		{"wrepl[master]", 1, 32.5, 147.2, 27, work{user: 4e-07, system: 4e-07}},
+		{"rpc(1)", 3, 32.2, 111.6, 18, work{user: 4e-07, system: 4e-07}},
+		{"ldap[master]", 1, 41.4, 147.2, 51, work{user: 5e-07, system: 5e-07}},
+		{"rpc(2)", 3, 32.2, 111.6, 19, work{user: 4e-07, system: 4e-07}},
+		{"cldap[master]", 1, 36.8, 147.2, 34, work{user: 4e-07, system: 4e-07}},
+		{"rpc(3)", 3, 32.2, 111.6, 20, work{user: 4e-07, system: 4e-07}},
+		{"kdc[master]", 1, 33.0, 147.2, 54, work{user: 4e-07, system: 4e-07}},
+		{"drepl[master]", 1, 38.4, 147.2, 35, work{user: 0.0001, system: 4e-05}},
+		{"kdc(0)", 13, 39.0, 146.0, 36, work{user: 5e-07, system: 5e-07}},
+		{"winbindd[master]", 1, 32.6, 147.2, 40, work{user: 4e-07, system: 4e-07}},
+		{"kdc(1)", 13, 39.0, 146.0, 37, work{user: 5e-07, system: 5e-07}},
+		{"ntp_signd[master]", 1, 36.6, 147.2, 40, work{user: 4e-07, system: 4e-07}},
+		{"winbindd", 16, 60.9, 148.2, 30, work{user: 5e-06, system: 5e-06}},
+		{"kdc(2)", 13, 39.0, 146.0, 38, work{user: 4e-07, system: 4e-07}},
+		{"kcc[master]", 1, 45.0, 147.2, 41, work{user: 3e-06, system: 3e-06}},
+		{"kdc(3)", 13, 39.0, 146.0, 39, work{user: 4e-07, system: 4e-07}},
+		{"dnsupdate[master]", 1, 36.6, 147.2, 43, work{user: 2e-06, system: 2e-06}},
+		{"dns[master]", 1, 39.7, 147.6, 50, work{user: 9e-06, system: 0}},
+		{"smbd-notifyd", 4, 37.8, 153.0, 31, work{user: 3e-07, system: 3e-07}},
+		{"smbd-cleanupd", 4, 37.5, 153.0, 31, work{user: 3e-07, system: 3e-07}},
+		{"wb[%s]", 19, 41.1, 148.7, 31, work{user: 3e-07, system: 3e-07}},
+		{"ldap(0)", 9, 36.5, 146.0, 35, work{user: 5e-07, system: 5e-07}},
+		{"ldap(1)", 9, 36.5, 146.0, 36, work{user: 4e-07, system: 4e-07}},
+		{"ldap(2)", 9, 36.5, 146.0, 37, work{user: 4e-07, system: 4e-07}},
+		{"ldap(3)", 9, 36.5, 146.0, 38, work{user: 5e-07, system: 5e-07}},
+	}},
+	"Ubuntu 22.04.5": {waiterMiB: 30.3, processes: []sambaProcess{
 		{"samba", 0, 46.1, 134.3, 48, work{user: 4e-07, system: 4e-07}},
 		{"s3fs[master]", 1, 31.9, 134.3, 24, work{user: 5e-07, system: 5e-07}},
 		{"rpc[master]", 1, 33.5, 134.3, 37, work{user: 4e-07, system: 4e-07}},
@@ -194,71 +297,41 @@ var sambaControllers = map[string]sambaController{
 		{"ldap(2)", 8, 38.4, 133.1, 36, work{user: 7e-07, system: 7e-07}},
 		{"ldap(3)", 8, 38.4, 133.1, 37, work{user: 4e-07, system: 4e-07}},
 	}},
-	"4.17.12": {waiterMiB: 30.6, processes: []sambaProcess{ // Debian 12
-		{"samba", 0, 48.1, 136.7, 48, work{user: 4e-07, system: 4e-07}},
-		{"s3fs[master]", 1, 31.8, 136.7, 24, work{user: 5e-07, system: 5e-07}},
-		{"rpc[master]", 1, 37.3, 136.7, 37, work{user: 6e-07, system: 6e-07}},
-		{"smbd", 2, 62.3, 142.3, 40, work{user: 1e-06, system: 1e-06, write: 5}},
-		{"nbt[master]", 1, 38.3, 136.7, 31, work{user: 0, system: 0}},
-		{"rpc(0)", 3, 38.2, 101.8, 35, work{user: 0.0002, system: 0.0001, write: 11982}},
-		{"wrepl[master]", 1, 31.6, 136.7, 27, work{user: 6e-07, system: 6e-07}},
-		{"rpc(1)", 3, 31.4, 101.4, 18, work{user: 6e-07, system: 6e-07}},
-		{"ldap[master]", 1, 40.6, 136.7, 50, work{user: 7e-07, system: 7e-07}},
-		{"rpc(2)", 3, 31.4, 101.4, 19, work{user: 6e-07, system: 6e-07}},
-		{"cldap[master]", 1, 38.7, 136.7, 35, work{user: 2e-06, system: 2e-06}},
-		{"rpc(3)", 3, 31.4, 101.4, 20, work{user: 7e-07, system: 7e-07}},
-		{"kdc[master]", 1, 32.8, 136.7, 56, work{user: 7e-07, system: 7e-07}},
-		{"drepl[master]", 1, 38.8, 136.7, 35, work{user: 0.0001, system: 6e-05}},
-		{"kdc(0)", 13, 39.5, 136.7, 41, work{user: 5e-07, system: 5e-07}},
-		{"winbindd[master]", 1, 31.8, 136.7, 40, work{user: 7e-07, system: 7e-07}},
-		{"kdc(1)", 13, 39.5, 136.7, 42, work{user: 6e-07, system: 6e-07}},
-		{"ntp_signd[master]", 1, 36.9, 136.7, 40, work{user: 5e-07, system: 5e-07}},
-		{"winbindd", 16, 58.5, 137.1, 31, work{user: 5e-06, system: 5e-06, write: 5}},
-		{"kdc(2)", 13, 39.5, 136.7, 43, work{user: 4e-07, system: 4e-07}},
-		{"kcc[master]", 1, 45.4, 136.7, 41, work{user: 0, system: 1e-05}},
-		{"kdc(3)", 13, 39.5, 136.7, 44, work{user: 4e-07, system: 4e-07}},
-		{"dnsupdate[master]", 1, 37.0, 136.7, 43, work{user: 0, system: 9e-06, write: 14}},
-		{"dns[master]", 1, 38.8, 137.1, 50, work{user: 6e-07, system: 6e-07}},
-		{"smbd-notifyd", 4, 42.2, 141.0, 32, work{user: 3e-07, system: 3e-07}},
-		{"cleanupd", 4, 37.9, 141.0, 32, work{user: 3e-07, system: 3e-07}},
-		{"winbindd domain", 19, 43.9, 137.6, 32, work{user: 4e-07, system: 4e-07}},
-		{"ldap(0)", 9, 36.9, 135.4, 34, work{user: 6e-07, system: 6e-07}},
-		{"ldap(1)", 9, 36.9, 135.4, 35, work{user: 8e-07, system: 8e-07}},
-		{"ldap(2)", 9, 36.9, 135.4, 36, work{user: 6e-07, system: 6e-07}},
-		{"ldap(3)", 9, 36.9, 135.4, 37, work{user: 5e-07, system: 5e-07}},
+	"Ubuntu 26.04.1": {titles: titleAll, waiterMiB: 31.4, processes: []sambaProcess{
+		{"samba", 0, 53.6, 149.7, 50, work{user: 5e-07, system: 5e-07}},
+		{"s3fs[master]", 1, 32.8, 149.7, 24, work{user: 5e-07, system: 5e-07}},
+		{"rpc[master]", 1, 37.6, 149.7, 37, work{user: 4e-07, system: 4e-07}},
+		{"smbd", 2, 68.6, 157.6, 40, work{user: 0, system: 2e-06}},
+		{"nbt[master]", 1, 37.9, 149.7, 33, work{user: 0, system: 0}},
+		{"rpc(0)", 3, 33.3, 114.1, 34, work{user: 5e-07, system: 5e-07}},
+		{"wrepl[master]", 1, 32.6, 149.7, 27, work{user: 4e-07, system: 4e-07}},
+		{"rpc(1)", 3, 32.4, 114.1, 18, work{user: 5e-07, system: 5e-07}},
+		{"ldap[master]", 1, 40.0, 149.7, 51, work{user: 5e-07, system: 5e-07}},
+		{"rpc(2)", 3, 32.4, 114.1, 19, work{user: 4e-07, system: 4e-07}},
+		{"cldap[master]", 1, 37.0, 149.7, 34, work{user: 4e-07, system: 4e-07}},
+		{"kdc[master]", 1, 33.1, 149.7, 54, work{user: 4e-07, system: 4e-07}},
+		{"rpc(3)", 3, 32.4, 114.1, 20, work{user: 5e-07, system: 5e-07}},
+		{"drepl[master]", 1, 38.1, 149.7, 35, work{user: 9e-05, system: 2e-05}},
+		{"kdc(0)", 12, 39.1, 148.5, 36, work{user: 4e-07, system: 4e-07}},
+		{"ft_scanner[master]", 1, 37.1, 149.7, 37, work{user: 1e-07, system: 1e-07}},
+		{"kdc(1)", 12, 39.1, 148.5, 37, work{user: 5e-07, system: 5e-07}},
+		{"winbindd[master]", 1, 32.7, 149.7, 42, work{user: 5e-07, system: 5e-07}},
+		{"kdc(2)", 12, 39.1, 148.5, 38, work{user: 4e-07, system: 4e-07}},
+		{"ntp_signd[master]", 1, 36.8, 149.7, 42, work{user: 4e-07, system: 4e-07}},
+		{"winbindd", 18, 62.9, 150.2, 30, work{user: 0, system: 9e-06}},
+		{"kdc(3)", 12, 39.1, 148.5, 39, work{user: 5e-07, system: 5e-07}},
+		{"kcc[master]", 1, 45.3, 149.7, 43, work{user: 3e-06, system: 3e-06}},
+		{"dnsupdate[master]", 1, 36.8, 149.7, 45, work{user: 2e-06, system: 2e-06}},
+		{"dns[master]", 1, 39.7, 150.1, 52, work{user: 2e-06, system: 2e-06}},
+		{"smbd-notifyd", 4, 38.0, 154.9, 31, work{user: 3e-07, system: 3e-07}},
+		{"smbd-cleanupd", 4, 37.8, 154.9, 31, work{user: 2e-07, system: 2e-07}},
+		{"wb[%s]", 21, 38.9, 150.7, 31, work{user: 3e-07, system: 3e-07}},
+		{"ldap(0)", 9, 36.8, 148.5, 35, work{user: 5e-07, system: 5e-07}},
+		{"ldap(1)", 9, 36.8, 148.5, 36, work{user: 5e-07, system: 5e-07}},
+		{"ldap(2)", 9, 36.8, 148.5, 37, work{user: 5e-07, system: 5e-07}},
+		{"ldap(3)", 9, 36.8, 148.5, 38, work{user: 5e-07, system: 5e-07}},
 	}},
-	"4.18.6": {plain: true, partial: true, waiterMiB: 30.3, processes: []sambaProcess{ // RHEL 9.3
-		{"samba", 0, 48.2, 138.7, 0, work{user: 4e-07, system: 4e-07}},
-		{"s3fs[master]", 1, 31.8, 138.7, 0, work{user: 4e-07, system: 4e-07}},
-		{"rpc[master]", 1, 36.8, 138.7, 0, work{user: 4e-07, system: 4e-07}},
-		{"smbd", 2, 62.6, 145.1, 0, work{}},
-		{"nbt[master]", 1, 36.6, 138.7, 0, work{}},
-		{"rpc(0)", 3, 32.5, 103.4, 0, work{user: 5e-07, system: 5e-07}},
-		{"wrepl[master]", 1, 31.7, 138.7, 0, work{user: 2e-06, system: 2e-06}},
-		{"ldap[master]", 1, 38.2, 138.7, 0, work{user: 4e-07, system: 4e-07}},
-		{"rpc(1)", 3, 31.6, 103.4, 0, work{user: 4e-07, system: 4e-07}},
-		{"cldap[master]", 1, 36.1, 138.7, 0, work{user: 6e-07, system: 6e-07}},
-		{"kdc[master]", 1, 43.7, 140.0, 0, work{user: 6e-07, system: 6e-07}},
-		{"drepl[master]", 1, 37.0, 138.7, 0, work{user: 8e-05, system: 8e-05}},
-		{"krb5kdc", 11, 51.0, 135.1, 0, work{user: 1e-07, system: 1e-07}},
-		{"rpc(2)", 3, 31.6, 103.4, 0, work{user: 4e-07, system: 4e-07}},
-		{"winbindd[master]", 1, 31.8, 138.7, 0, work{user: 4e-07, system: 4e-07}},
-		{"rpc(3)", 3, 31.6, 103.4, 0, work{user: 4e-07, system: 4e-07}},
-		{"ntp_signd[master]", 1, 35.9, 138.7, 0, work{user: 4e-07, system: 4e-07}},
-		{"winbindd", 15, 58.8, 140.0, 0, work{user: 4e-06, system: 4e-06}},
-		{"kcc[master]", 1, 43.7, 138.7, 0, work{user: 4e-06, system: 4e-06}},
-		{"dnsupdate[master]", 1, 35.8, 138.7, 0, work{}},
-		{"dns[master]", 1, 37.8, 139.1, 0, work{user: 7e-07, system: 7e-07}},
-		{"smbd-notifyd", 4, 41.1, 143.1, 0, work{user: 3e-07, system: 3e-07}},
-		{"smbd-cleanupd", 4, 36.6, 143.1, 0, work{user: 3e-07, system: 3e-07}},
-		{"wb[%s]", 18, 42.7, 140.0, 0, work{user: 3e-07, system: 3e-07}},
-		{"wb-idmap", 18, 43.8, 140.9, 0, work{user: 4e-07, system: 4e-07}},
-		{"ldap(0)", 8, 35.8, 137.5, 0, work{user: 9e-07, system: 9e-07}},
-		{"ldap(1)", 8, 35.8, 137.5, 0, work{user: 5e-07, system: 5e-07}},
-		{"ldap(2)", 8, 35.8, 137.5, 0, work{user: 4e-07, system: 4e-07}},
-		{"ldap(3)", 8, 35.8, 137.5, 0, work{user: 5e-07, system: 5e-07}},
-	}},
-	"4.19.4": {plain: true, partial: true, waiterMiB: 30.7, processes: []sambaProcess{ // RHEL 9.4
+	"Rocky Linux 9.4": {titles: titleNone, partial: true, waiterMiB: 30.7, processes: []sambaProcess{
 		{"samba", 0, 49.0, 140.3, 0, work{user: 4e-07, system: 4e-07}},
 		{"s3fs[master]", 1, 32.0, 140.3, 0, work{user: 4e-07, system: 4e-07}},
 		{"rpc[master]", 1, 36.6, 140.3, 0, work{user: 6e-07, system: 6e-07}},
@@ -289,35 +362,100 @@ var sambaControllers = map[string]sambaController{
 		{"ldap(2)", 9, 35.5, 139.0, 0, work{user: 4e-07, system: 4e-07}},
 		{"ldap(3)", 9, 35.5, 139.0, 0, work{user: 4e-07, system: 4e-07}},
 	}},
-	"4.19.9": {plain: true, waiterMiB: 31.5, processes: []sambaProcess{ // Fedora 39
-		{"samba", 0, 51.5, 143.8, 48, work{user: 4e-07, system: 4e-07}},
-		{"s3fs[master]", 1, 32.8, 143.8, 24, work{user: 4e-07, system: 4e-07}},
-		{"smbd", 2, 63.8, 149.5, 41, work{user: 0, system: 3e-06, write: 5}},
-		{"rpc[master]", 1, 37.7, 143.8, 37, work{user: 0, system: 2e-06}},
-		{"nbt[master]", 1, 38.7, 143.8, 33, work{user: 0, system: 0}},
-		{"rpc(0)", 4, 39.1, 108.6, 35, work{user: 0.0002, system: 8e-05, write: 11211}},
-		{"wrepl[master]", 1, 32.6, 143.8, 27, work{user: 7e-07, system: 7e-07}},
-		{"ldap[master]", 1, 39.7, 143.8, 50, work{user: 6e-07, system: 6e-07}},
-		{"rpc(1)", 4, 32.4, 108.2, 18, work{user: 1e-06, system: 1e-06}},
-		{"cldap[master]", 1, 38.7, 143.8, 35, work{user: 2e-06, system: 2e-06}},
-		{"rpc(2)", 4, 32.4, 108.2, 19, work{user: 7e-07, system: 7e-07}},
-		{"kdc[master]", 1, 44.6, 143.8, 44, work{user: 6e-07, system: 6e-07}},
-		{"drepl[master]", 1, 40.1, 143.8, 35, work{user: 0.0001, system: 3e-05}},
-		{"rpc(3)", 4, 32.4, 108.2, 20, work{user: 5e-07, system: 5e-07}},
-		{"krb5kdc", 12, 53.5, 138.2, 19, work{user: 2e-07, system: 2e-07}},
-		{"winbindd[master]", 1, 32.8, 143.8, 40, work{user: 8e-07, system: 8e-07}},
-		{"ntp_signd[master]", 1, 37.6, 143.8, 40, work{user: 4e-07, system: 4e-07}},
-		{"winbindd", 16, 59.7, 144.4, 33, work{user: 5e-06, system: 5e-06, write: 5}},
-		{"kcc[master]", 1, 43.8, 143.8, 41, work{user: 0, system: 8e-06}},
-		{"dnsupdate[master]", 1, 37.6, 143.8, 43, work{user: 4e-06, system: 4e-06, write: 23}},
-		{"dns[master]", 1, 39.0, 144.2, 50, work{user: 4e-07, system: 4e-07}},
-		{"smbd-notifyd", 3, 38.5, 147.5, 32, work{user: 3e-07, system: 3e-07}},
-		{"wb[%s]", 18, 40.2, 144.4, 32, work{user: 3e-07, system: 3e-07}},
-		{"smbd-cleanupd", 3, 38.3, 147.5, 32, work{user: 3e-07, system: 3e-07}},
-		{"wb-idmap", 18, 40.7, 144.4, 32, work{user: 5e-07, system: 5e-07}},
-		{"ldap(0)", 8, 37.5, 142.6, 34, work{user: 6e-07, system: 6e-07}},
-		{"ldap(1)", 8, 37.5, 142.6, 35, work{user: 7e-07, system: 7e-07}},
-		{"ldap(2)", 8, 37.5, 142.6, 36, work{user: 5e-07, system: 5e-07}},
-		{"ldap(3)", 8, 37.5, 142.6, 37, work{user: 4e-07, system: 4e-07}},
+	"Rocky Linux 9.9": {titles: titleBare, waiterMiB: 31.1, processes: []sambaProcess{
+		{"samba", 0, 50.8, 145.3, 50, work{user: 5e-07, system: 5e-07}},
+		{"s3fs[master]", 1, 32.2, 145.3, 24, work{user: 4e-07, system: 4e-07}},
+		{"rpc[master]", 1, 37.5, 145.3, 37, work{user: 5e-07, system: 5e-07}},
+		{"smbd", 2, 64.6, 150.9, 41, work{user: 8e-07, system: 8e-07, write: 5}},
+		{"nbt[master]", 1, 37.6, 145.3, 33, work{user: 2e-07, system: 2e-07}},
+		{"rpc(0)", 3, 32.9, 109.7, 33, work{user: 4e-07, system: 4e-07}},
+		{"wrepl[master]", 1, 32.1, 145.3, 27, work{user: 7e-07, system: 7e-07}},
+		{"rpc(1)", 3, 32.0, 109.7, 18, work{user: 4e-07, system: 4e-07}},
+		{"ldap[master]", 1, 39.1, 145.3, 51, work{user: 4e-07, system: 4e-07}},
+		{"rpc(2)", 3, 32.0, 109.7, 19, work{user: 4e-07, system: 4e-07}},
+		{"cldap[master]", 1, 36.8, 145.3, 34, work{user: 5e-07, system: 5e-07}},
+		{"rpc(3)", 3, 32.0, 109.7, 20, work{user: 4e-07, system: 4e-07}},
+		{"kdc[master]", 1, 43.9, 145.3, 45, work{user: 4e-07, system: 4e-07}},
+		{"drepl[master]", 1, 37.9, 145.3, 35, work{user: 0.0001, system: 2e-05}},
+		{"krb5kdc", 13, 53.6, 139.1, 19, work{user: 1e-07, system: 1e-07}},
+		{"ft_scanner[master]", 1, 36.8, 145.3, 37, work{user: 1e-07, system: 1e-07}},
+		{"winbindd[master]", 1, 32.2, 145.3, 42, work{user: 4e-07, system: 4e-07}},
+		{"ntp_signd[master]", 1, 36.6, 145.3, 42, work{user: 4e-07, system: 4e-07}},
+		{"winbindd", 17, 61.4, 145.8, 32, work{user: 9e-06, system: 0, write: 5}},
+		{"kcc[master]", 1, 45.3, 145.3, 43, work{user: 3e-06, system: 3e-06}},
+		{"dnsupdate[master]", 1, 36.6, 145.3, 45, work{user: 2e-06, system: 2e-06}},
+		{"dns[master]", 1, 38.9, 145.7, 52, work{user: 2e-06, system: 2e-06}},
+		{"smbd-notifyd", 4, 37.6, 148.9, 31, work{user: 3e-07, system: 3e-07}},
+		{"smbd-cleanupd", 4, 37.4, 148.9, 31, work{user: 3e-07, system: 3e-07}},
+		{"wb[%s]", 19, 39.1, 145.8, 31, work{user: 4e-07, system: 4e-07}},
+		{"wb-idmap", 19, 40.1, 146.7, 31, work{user: 3e-07, system: 3e-07}},
+		{"ldap(0)", 9, 36.5, 144.1, 35, work{user: 5e-07, system: 5e-07}},
+		{"ldap(1)", 9, 36.5, 144.1, 36, work{user: 5e-07, system: 5e-07}},
+		{"ldap(2)", 9, 36.5, 144.1, 37, work{user: 4e-07, system: 4e-07}},
+		{"ldap(3)", 9, 36.5, 144.1, 38, work{user: 4e-07, system: 4e-07}},
+	}},
+	"Rocky Linux 10.3": {titles: titleBare, waiterMiB: 31.2, processes: []sambaProcess{
+		{"samba", 0, 48.8, 144.1, 50, work{user: 4e-07, system: 4e-07}},
+		{"s3fs[master]", 1, 32.2, 144.1, 24, work{user: 4e-07, system: 4e-07}},
+		{"rpc[master]", 1, 36.9, 144.1, 37, work{user: 4e-07, system: 4e-07}},
+		{"smbd", 2, 62.7, 149.9, 41, work{user: 8e-07, system: 8e-07, write: 5}},
+		{"nbt[master]", 1, 37.2, 144.1, 33, work{user: 4e-07, system: 4e-07}},
+		{"rpc(0)", 3, 32.8, 108.5, 33, work{user: 4e-07, system: 4e-07}},
+		{"wrepl[master]", 1, 32.0, 144.1, 27, work{user: 5e-07, system: 5e-07}},
+		{"rpc(1)", 3, 32.0, 108.5, 18, work{user: 5e-07, system: 5e-07}},
+		{"ldap[master]", 1, 38.2, 144.1, 51, work{user: 4e-07, system: 4e-07}},
+		{"rpc(2)", 3, 32.0, 108.5, 19, work{user: 4e-07, system: 4e-07}},
+		{"cldap[master]", 1, 36.3, 144.1, 34, work{user: 4e-07, system: 4e-07}},
+		{"rpc(3)", 3, 32.0, 108.5, 20, work{user: 6e-07, system: 6e-07}},
+		{"kdc[master]", 1, 42.8, 144.2, 45, work{user: 4e-07, system: 4e-07}},
+		{"drepl[master]", 1, 37.2, 144.1, 35, work{user: 0.0001, system: 2e-05}},
+		{"krb5kdc", 13, 50.9, 138.0, 19, work{user: 1e-07, system: 1e-07}},
+		{"ft_scanner[master]", 1, 36.4, 144.1, 37, work{user: 2e-07, system: 2e-07}},
+		{"winbindd[master]", 1, 32.2, 144.1, 42, work{user: 5e-07, system: 5e-07}},
+		{"ntp_signd[master]", 1, 36.1, 144.1, 42, work{user: 4e-07, system: 4e-07}},
+		{"winbindd", 17, 59.1, 144.7, 32, work{user: 4e-06, system: 4e-06, write: 5}},
+		{"kcc[master]", 1, 44.6, 144.1, 43, work{user: 0, system: 6e-06}},
+		{"dnsupdate[master]", 1, 36.1, 144.1, 45, work{user: 2e-06, system: 2e-06}},
+		{"dns[master]", 1, 38.3, 144.5, 52, work{user: 2e-06, system: 2e-06}},
+		{"smbd-notifyd", 4, 37.2, 147.8, 31, work{user: 3e-07, system: 3e-07}},
+		{"smbd-cleanupd", 4, 36.9, 147.8, 31, work{user: 3e-07, system: 3e-07}},
+		{"wb[%s]", 19, 38.1, 144.7, 31, work{user: 3e-07, system: 3e-07}},
+		{"wb-idmap", 19, 39.4, 145.7, 31, work{user: 3e-07, system: 3e-07}},
+		{"ldap(0)", 9, 36.1, 142.9, 35, work{user: 7e-07, system: 7e-07}},
+		{"ldap(1)", 9, 36.1, 142.9, 36, work{user: 4e-07, system: 4e-07}},
+		{"ldap(2)", 9, 36.1, 142.9, 37, work{user: 6e-07, system: 6e-07}},
+		{"ldap(3)", 9, 36.1, 142.9, 38, work{user: 4e-07, system: 4e-07}},
+	}},
+	"Fedora Linux 45": {titles: titleBare, waiterMiB: 32.0, processes: []sambaProcess{
+		{"samba", 0, 53.1, 149.9, 50, work{user: 4e-07, system: 4e-07}},
+		{"s3fs[master]", 1, 33.2, 149.9, 24, work{user: 5e-07, system: 5e-07}},
+		{"rpc[master]", 1, 39.3, 149.9, 37, work{user: 4e-07, system: 4e-07}},
+		{"smbd", 2, 67.6, 155.9, 40, work{user: 7e-07, system: 7e-07, write: 5}},
+		{"nbt[master]", 1, 38.7, 149.9, 33, work{user: 5e-07, system: 5e-07}},
+		{"rpc(0)", 3, 33.8, 114.3, 32, work{user: 5e-07, system: 5e-07}},
+		{"wrepl[master]", 1, 33.1, 149.9, 27, work{user: 4e-07, system: 4e-07}},
+		{"rpc(1)", 3, 32.9, 114.3, 16, work{user: 6e-07, system: 6e-07}},
+		{"ldap[master]", 1, 40.4, 149.9, 51, work{user: 5e-07, system: 5e-07}},
+		{"cldap[master]", 1, 37.9, 149.9, 34, work{user: 4e-07, system: 4e-07}},
+		{"rpc(2)", 3, 32.9, 114.3, 16, work{user: 4e-07, system: 4e-07}},
+		{"kdc[master]", 1, 45.7, 149.9, 45, work{user: 5e-07, system: 5e-07}},
+		{"rpc(3)", 3, 32.9, 114.3, 16, work{user: 7e-07, system: 7e-07}},
+		{"drepl[master]", 1, 39.2, 149.9, 35, work{user: 0.0001, system: 2e-05}},
+		{"krb5kdc", 12, 55.0, 143.9, 19, work{user: 1e-07, system: 1e-07}},
+		{"ft_scanner[master]", 1, 38.0, 149.9, 37, work{user: 2e-07, system: 2e-07}},
+		{"winbindd[master]", 1, 33.2, 149.9, 42, work{user: 4e-07, system: 4e-07}},
+		{"ntp_signd[master]", 1, 37.7, 149.9, 42, work{user: 4e-07, system: 4e-07}},
+		{"winbindd", 17, 63.6, 150.6, 32, work{user: 9e-06, system: 0, write: 5}},
+		{"kcc[master]", 1, 46.7, 149.9, 43, work{user: 0, system: 6e-06}},
+		{"dnsupdate[master]", 1, 37.6, 149.9, 45, work{user: 2e-06, system: 2e-06}},
+		{"dns[master]", 1, 40.2, 150.3, 52, work{user: 2e-06, system: 2e-06}},
+		{"smbd-notifyd", 4, 38.8, 153.7, 31, work{user: 3e-07, system: 3e-07}},
+		{"smbd-cleanupd", 4, 38.5, 153.7, 32, work{user: 3e-07, system: 3e-07}},
+		{"wb[%s]", 19, 39.8, 150.6, 31, work{user: 4e-07, system: 4e-07}},
+		{"wb-idmap", 19, 41.2, 151.6, 31, work{user: 4e-07, system: 4e-07}},
+		{"ldap(0)", 9, 37.6, 148.7, 31, work{user: 5e-07, system: 5e-07}},
+		{"ldap(1)", 9, 37.6, 148.7, 31, work{user: 5e-07, system: 5e-07}},
+		{"ldap(2)", 9, 37.6, 148.7, 31, work{user: 5e-07, system: 5e-07}},
+		{"ldap(3)", 9, 37.6, 148.7, 31, work{user: 5e-07, system: 5e-07}},
 	}},
 }

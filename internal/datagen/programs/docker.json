@@ -1,0 +1,110 @@
+{
+  "name": "Docker Engine",
+  "vendor": "Docker Inc.",
+  "rows": [
+    {
+      "for": ["debian_family"],
+      "unit": "docker",
+      "description": "Docker Application Container Engine",
+      "path": "/usr/sbin/dockerd",
+      "account": "root",
+      "install": "/usr/bin/docker",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/"]
+    },
+    {"for": ["ubuntu"], "path": "/usr/bin/dockerd", "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/"]},
+    {
+      "for": ["ubuntu 20.04"],
+      "package": "docker.io",
+      "versions": ["19.03.8", "20.10.21", "26.1.3"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/focal/", "http://archive.ubuntu.com/ubuntu/dists/focal-updates/"]
+    },
+    {
+      "for": ["ubuntu 22.04"],
+      "package": "docker.io",
+      "versions": ["20.10.12", "29.1.3"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/jammy/", "http://archive.ubuntu.com/ubuntu/dists/jammy-updates/"]
+    },
+    {
+      "for": ["ubuntu 24.04"],
+      "package": "docker.io",
+      "versions": ["24.0.7", "29.1.3"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/noble/", "http://archive.ubuntu.com/ubuntu/dists/noble-updates/"]
+    },
+    {
+      "for": ["ubuntu 25.10"],
+      "package": "docker.io",
+      "versions": ["28.2.2", "29.1.3"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/questing/", "http://archive.ubuntu.com/ubuntu/dists/questing-updates/"]
+    },
+    {
+      "for": ["ubuntu 26.04"],
+      "package": "docker.io",
+      "versions": ["29.1.3"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://archive.ubuntu.com/ubuntu/dists/resolute-updates/"]
+    },
+    {
+      "for": ["ubuntu 26.10"],
+      "package": "docker.io",
+      "versions": ["29.7.2"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/stonking/", "http://archive.ubuntu.com/ubuntu/dists/stonking-updates/"]
+    },
+    {
+      "for": ["debian 11"],
+      "package": "docker.io",
+      "versions": ["20.10.5"],
+      "sources": ["http://deb.debian.org/debian/dists/bullseye/", "http://security.debian.org/debian-security/dists/bullseye-security/"]
+    },
+    {
+      "for": ["debian 12"],
+      "package": "docker.io",
+      "versions": ["20.10.24"],
+      "sources": ["http://deb.debian.org/debian/dists/bookworm/", "http://security.debian.org/debian-security/dists/bookworm-security/"]
+    },
+    {
+      "for": ["debian 13"],
+      "package": "docker.io",
+      "versions": ["26.1.5"],
+      "sources": ["http://deb.debian.org/debian/dists/trixie/", "http://security.debian.org/debian-security/dists/trixie-security/"]
+    },
+    {
+      "for": ["redhat_family"],
+      "unit": "docker",
+      "description": "Docker Application Container Engine",
+      "path": "/usr/bin/dockerd",
+      "account": "root",
+      "install": "/usr/bin/docker",
+      "sources": ["https://download.docker.com/linux/rhel/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 8-10"],
+      "package": "docker-ce of download.docker.com",
+      "versions": ["29.8.2", "29.9.0", "29.9.1", "29.9.2", "29.9.3", "29.10.0", "29.10.1", "29.10.2"],
+      "sources": ["https://download.docker.com/linux/rhel/8/x86_64/stable/", "https://download.docker.com/linux/rhel/9/x86_64/stable/", "https://download.docker.com/linux/rhel/10/x86_64/stable/"],
+      "note": "The distributions have podman and no Docker."
+    },
+    {
+      "for": ["fedora 42"],
+      "package": "moby-engine",
+      "versions": ["27.5.1", "29.4.2"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/42/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 43"],
+      "package": "moby-engine",
+      "versions": ["28.4.0", "29.9.3"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/43/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/43/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 44"],
+      "package": "moby-engine",
+      "versions": ["29.3.0", "29.10.2"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 45"],
+      "package": "moby-engine",
+      "versions": ["29.7.2", "29.10.2"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/x86_64/"]
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "name": "GIMP",
+  "vendor": "The GIMP Team",
+  "rows": [
+    {
+      "for": ["debian_family", "redhat_family"],
+      "path": "/usr/bin/gimp",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/", "https://dl.rockylinux.org/pub/rocky/9.9/AppStream/x86_64/os/", "https://dl.rockylinux.org/pub/rocky/8.10/AppStream/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    },
+    {
+      "for": ["ubuntu 20.04"],
+      "package": "gimp",
+      "versions": ["2.10.18"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/focal/", "http://archive.ubuntu.com/ubuntu/dists/focal-updates/"]
+    },
+    {
+      "for": ["ubuntu 22.04"],
+      "package": "gimp",
+      "versions": ["2.10.30"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/jammy/", "http://archive.ubuntu.com/ubuntu/dists/jammy-updates/"]
+    },
+    {
+      "for": ["ubuntu 24.04"],
+      "package": "gimp",
+      "versions": ["2.10.36"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/noble/", "http://archive.ubuntu.com/ubuntu/dists/noble-updates/"]
+    },
+    {
+      "for": ["ubuntu 25.10"],
+      "package": "gimp",
+      "versions": ["3.0.4"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/questing/", "http://archive.ubuntu.com/ubuntu/dists/questing-updates/"]
+    },
+    {
+      "for": ["ubuntu 26.04"],
+      "package": "gimp",
+      "versions": ["3.2.2"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://archive.ubuntu.com/ubuntu/dists/resolute-updates/"]
+    },
+    {
+      "for": ["ubuntu 26.10"],
+      "package": "gimp",
+      "versions": ["3.2.6"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/stonking/", "http://archive.ubuntu.com/ubuntu/dists/stonking-updates/"]
+    },
+    {
+      "for": ["debian 11"],
+      "package": "gimp",
+      "versions": ["2.10.22"],
+      "sources": ["http://deb.debian.org/debian/dists/bullseye/", "http://security.debian.org/debian-security/dists/bullseye-security/"]
+    },
+    {
+      "for": ["debian 12"],
+      "package": "gimp",
+      "versions": ["2.10.34"],
+      "sources": ["http://deb.debian.org/debian/dists/bookworm/", "http://security.debian.org/debian-security/dists/bookworm-security/"]
+    },
+    {
+      "for": ["debian 13"],
+      "package": "gimp",
+      "versions": ["3.0.4"],
+      "sources": ["http://deb.debian.org/debian/dists/trixie/", "http://security.debian.org/debian-security/dists/trixie-security/"]
+    },
+    {
+      "for": ["redhat_family 8"],
+      "package": "gimp, module stream 2.8, which is the default",
+      "versions": ["2.8.22"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/8.10/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/8.10/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.4", "redhat_family 9.5", "redhat_family 9.6"],
+      "package": "gimp",
+      "versions": ["2.99.8"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.4/AppStream/x86_64/os/", "https://vault.almalinux.org/9.4/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9"],
+      "package": "gimp",
+      "versions": ["3.0.4"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/9.9/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/9.9/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10"],
+      "package": "flatpak org.gimp.GIMP of Flathub",
+      "versions": ["3.2.8"],
+      "path": "/var/lib/flatpak/app/org.gimp.GIMP/current/active/files/bin/gimp",
+      "install": "/var/lib/flatpak/app/org.gimp.GIMP",
+      "sources": ["https://flathub.org/apps/org.gimp.GIMP", "https://github.com/flathub/org.gimp.GIMP", "https://dl.rockylinux.org/pub/rocky/10.3/AppStream/x86_64/os/"],
+      "note": "The distributions have no package since release 10."
+    },
+    {
+      "for": ["fedora 42"],
+      "package": "gimp",
+      "versions": ["3.0.2", "3.2.4"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/42/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 43"],
+      "package": "gimp",
+      "versions": ["3.0.4", "3.2.6"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/43/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/43/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 44"],
+      "package": "gimp",
+      "versions": ["3.2.0", "3.2.8"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 45"],
+      "package": "gimp",
+      "versions": ["3.2.6", "3.2.8"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/x86_64/"]
+    }
+  ]
+}

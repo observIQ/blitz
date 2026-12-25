@@ -1,0 +1,38 @@
+{
+  "name": "nova-compute",
+  "rows": [
+    {
+      "for": ["debian_family"],
+      "package": "nova-compute",
+      "unit": "nova-compute",
+      "description": "OpenStack Nova Compute (nova-compute)",
+      "path": "/usr/bin/nova-compute",
+      "account": "nova",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/"]
+    },
+    {"for": ["ubuntu"], "description": "OpenStack Compute", "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/"]},
+    {
+      "for": ["redhat_family"],
+      "unit": "openstack-nova-compute",
+      "description": "OpenStack Nova Compute Server",
+      "path": "/usr/bin/nova-compute",
+      "account": "nova",
+      "sources": ["https://vault.centos.org/8-stream/cloud/x86_64/openstack-yoga/", "https://mirror.stream.centos.org/SIGs/9-stream/cloud/x86_64/openstack-epoxy/"]
+    },
+    {
+      "for": ["redhat_family 8-9"],
+      "package": "openstack-nova-compute of RDO",
+      "sources": ["https://vault.centos.org/8-stream/cloud/x86_64/openstack-yoga/", "https://mirror.stream.centos.org/SIGs/9-stream/cloud/x86_64/openstack-epoxy/"]
+    },
+    {
+      "for": ["redhat_family 10"],
+      "compiled": "RDO has no packages for release 10, and the distribution has none. These are the values of RDO for release 9.",
+      "sources": ["https://mirror.stream.centos.org/SIGs/10-stream/"]
+    },
+    {
+      "for": ["fedora 42-45"],
+      "compiled": "RDO has no packages for Fedora, and the distribution has none. These are the values of RDO for release 9.",
+      "sources": ["https://mirror.stream.centos.org/SIGs/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    }
+  ]
+}

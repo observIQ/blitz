@@ -1,0 +1,23 @@
+{
+  "name": "chronyd",
+  "rows": [
+    {
+      "for": ["debian_family"],
+      "package": "chrony",
+      "unit": "chrony",
+      "description": "chrony, an NTP client/server",
+      "path": "/usr/sbin/chronyd",
+      "account": "_chrony",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/"]
+    },
+    {
+      "for": ["redhat_family"],
+      "package": "chrony",
+      "unit": "chronyd",
+      "description": "NTP client/server",
+      "path": "/usr/sbin/chronyd",
+      "account": "chrony",
+      "sources": ["https://dl.rockylinux.org/pub/rocky/10.3/BaseOS/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    }
+  ]
+}

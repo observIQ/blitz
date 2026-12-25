@@ -264,6 +264,9 @@ type EnvironmentOpts struct {
 	Failures FailureOpts
 	// Traffic turns the traffic between the machines on.
 	Traffic bool
+	// releases is what the machines may run. GenerateEnvironment sets it. Hyperconverged
+	// nodes have the release that their platform comes with.
+	releases osPolicy
 	// Bind, when set, binds the generators to their machines (see
 	// Environment.Bind). It runs once everything but Failures and Traffic is there,
 	// so that a failure can reach what a generator describes. An error from it fails
@@ -374,6 +377,8 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 		return nil, err
 	}
 	opts.DomainType = kind
+	systemSeed := seeds.ResolveSeed(IdentitySystems)
+	opts.releases = newOSPolicy(systemSeed)
 
 	// Generate the domain. Without a request it only serves the stages below, whose
 	// draws are then the same either way.
@@ -401,14 +406,13 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	// Generate systems with a mix of OS/roles. Services and applications
 	// have their own seeded RNGs so changing IdentityServices or
 	// IdentityApplications independently re-randomizes those slices.
-	systemSeed := seeds.ResolveSeed(IdentitySystems)
 	servicesSeed := seeds.ResolveSeed(IdentityServices)
 	applicationsSeed := seeds.ResolveSeed(IdentityApplications)
 	hosts, vendors, routers := opts.RequiredHosts, opts.RequiredVendors, opts.RequiredRouters
 	if len(opts.Partitions) > 0 {
 		hosts, vendors, routers = nil, nil, 0 // addPartitions sees to them
 	}
-	systems, err := genSystems(systemSeed, servicesSeed, applicationsSeed, opts.SystemCount, hosts, kind, domain, networks, opts.Now, opts.Logger)
+	systems, err := genSystems(systemSeed, servicesSeed, applicationsSeed, opts.SystemCount, hosts, kind, domain, networks, opts.releases, opts.Now, opts.Logger)
 	if err != nil {
 		return nil, err
 	}
@@ -709,72 +713,49 @@ type systemBuilder struct {
 	kind     DomainType // empty for no domain
 	domain   *DomainIdentity
 	networks []*NetworkIdentity
+	releases osPolicy
 	now      time.Time
 	logger   *zap.Logger
-
-	// prodBaseline is the prod-tier OS release per family, chosen once so every
-	// prod host of a family is pinned to the same conservative release (real
-	// fleets keep prod uniform). Non-prod hosts roll newer and vary per host.
-	prodBaseline map[OSType]OSInfo
-	// prodDCBaseline is apart, since domain controllers run Windows Server.
-	prodDCBaseline OSInfo
-	used           map[string]bool // hostnames
+	used     map[string]bool // hostnames
+	apps     []string        // that the next machine has to run
 }
 
-func newSystemBuilder(systemSeed, servicesSeed, applicationsSeed int64, kind DomainType, domain *DomainIdentity, networks []*NetworkIdentity, now time.Time, logger *zap.Logger) *systemBuilder {
-	r := rand.New(rand.NewSource(systemSeed)) // #nosec G404
+func newSystemBuilder(systemSeed, servicesSeed, applicationsSeed int64, kind DomainType, domain *DomainIdentity, networks []*NetworkIdentity, releases osPolicy, now time.Time, logger *zap.Logger) *systemBuilder {
 	return &systemBuilder{
 		systemSeed:       systemSeed,
 		servicesSeed:     servicesSeed,
 		applicationsSeed: applicationsSeed,
-		r:                r,
+		r:                rand.New(rand.NewSource(systemSeed)),       // #nosec G404
 		rServices:        rand.New(rand.NewSource(servicesSeed)),     // #nosec G404
 		rApplications:    rand.New(rand.NewSource(applicationsSeed)), // #nosec G404
 		kind:             kind,
 		domain:           domain,
 		networks:         networks,
+		releases:         releases,
 		now:              now,
 		logger:           logger,
-		prodBaseline: map[OSType]OSInfo{
-			OSLinux:   osInfoForTier(r, OSLinux, RoleServer, true),
-			OSWindows: osInfoForTier(r, OSWindows, RoleServer, true),
-			OSMacOS:   osInfoForTier(r, OSMacOS, RoleWorkstation, true),
-		},
-		prodDCBaseline: osInfoForTier(r, OSWindows, RoleDC, true),
-		used:           map[string]bool{},
+		used:             map[string]bool{},
 	}
 }
 
 func (b *systemBuilder) build(spec osRoleSpec) (*SystemIdentity, error) {
 	r := b.r
-	sys, err := generateSystemIdentity(r, spec.os, spec.role, b.domain, spec.pool, b.used, b.now)
+	sys, err := generateSystemIdentity(r, b.releases, osQuery{os: spec.os, role: spec.role, apps: b.apps}, b.domain, spec.pool, b.used, b.now)
 	if err != nil {
 		return nil, err
 	}
 
-	// Assign a deployment tier and cluster the OS release by it: prod hosts
-	// share the pinned family baseline; non-prod hosts roll newer and vary.
 	sys.Tier = weightedSelect(r, DeploymentTiers, deploymentTierWeights)
-	switch {
-	case sys.Tier == TierProd && spec.role == RoleDC:
-		sys.OSInfo = b.prodDCBaseline
-	case sys.Tier == TierProd:
-		info, ok := b.prodBaseline[spec.os]
-		if !ok {
-			// The OSes beyond Linux, Windows, and macOS (the hypervisor
-			// hosts and Unix families) get their baseline on first use.
-			info = osInfoForTier(r, spec.os, spec.role, true)
-			b.prodBaseline[spec.os] = info
-		}
-		sys.OSInfo = info
-	default:
-		sys.OSInfo = osInfoForTier(r, spec.os, spec.role, false)
+	if sys.Tier == TierProd {
+		// An RNG of its own keeps the draws that follow the same for every tier.
+		q := osQuery{os: spec.os, role: spec.role, arch: sys.Arch}
+		sys.OSInfo = b.releases.draw(seededRNG(b.systemSeed, "production release/"+sys.Hostname), q, productionLag)
 	}
 
 	// Services and applications use their own RNGs so the seeds in
 	// SeedConfig actually drive what's generated, per identity type.
-	sys.Services = GenerateServicesForSystem(b.rServices, sys.OSInfo.Type, sys.Role, sys.Hostname)
-	sys.Applications = GenerateApplicationsForSystem(b.rApplications, sys.OSInfo.Type, sys.Role, sys.Hostname, b.logger)
+	sys.Services = GenerateServicesForSystem(b.rServices, sys.OSInfo, sys.Role, sys.Hostname)
+	sys.Applications = GenerateApplicationsForSystem(b.rApplications, sys.OSInfo, sys.Arch, sys.Role, sys.Hostname, b.logger)
 
 	// Assign network interface
 	if len(b.networks) > 0 {
@@ -794,6 +775,8 @@ func (b *systemBuilder) build(spec osRoleSpec) (*SystemIdentity, error) {
 
 // buildFor builds a host that meets req.
 func (b *systemBuilder) buildFor(req HostRequirement) (*SystemIdentity, error) {
+	b.apps = req.Applications
+	defer func() { b.apps = nil }()
 	sys, err := b.build(specFor(b.r, req))
 	if err != nil {
 		return nil, err
@@ -815,8 +798,8 @@ func (b *systemBuilder) buildFor(req HostRequirement) (*SystemIdentity, error) {
 // for service and application generation so changes to either seed only
 // re-randomize that slice. now anchors the validity of the systems' TLS certs.
 // domain is needed without a kind too, since it names the hosts.
-func generateSystems(systemSeed, servicesSeed, applicationsSeed int64, count int, required []HostRequirement, kind DomainType, domain *DomainIdentity, networks []*NetworkIdentity, now time.Time, logger *zap.Logger) ([]*SystemIdentity, error) {
-	b := newSystemBuilder(systemSeed, servicesSeed, applicationsSeed, kind, domain, networks, now, logger)
+func generateSystems(systemSeed, servicesSeed, applicationsSeed int64, count int, required []HostRequirement, kind DomainType, domain *DomainIdentity, networks []*NetworkIdentity, releases osPolicy, now time.Time, logger *zap.Logger) ([]*SystemIdentity, error) {
+	b := newSystemBuilder(systemSeed, servicesSeed, applicationsSeed, kind, domain, networks, releases, now, logger)
 	systems := make([]*SystemIdentity, 0, count+len(required))
 	for i := 0; i < count; i++ {
 		// Pick OS/role using weighted selection

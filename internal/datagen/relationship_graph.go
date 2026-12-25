@@ -241,7 +241,8 @@ func (b *graphBuilder) onController(id, service string) Endpoint {
 	if s := b.systems[id]; s != nil && s.Role == RoleDC {
 		if rel, ok := SambaReleaseOf(s.OSInfo); ok {
 			if service == serviceTime {
-				return b.on(id, rel.TimeUnit)
+				p, _ := ProgramOf(s.OSInfo, s.Arch, ProgramTime)
+				return b.on(id, p.Unit)
 			}
 			service = rel.Unit
 		}

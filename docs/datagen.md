@@ -309,6 +309,11 @@ so it is a real OS.
 
 ### The `OSType` set
 
+[Operating System Releases](os-releases.md) lists the releases of each, and says how a
+machine gets one. `osPolicy` in `os_policy.go` is the one place that answers which releases
+and which Linux distribution an environment runs. Anything that gives a machine its
+system asks it.
+
 `ParseOSType` gates the user-facing `os:` knob against this set; each value has a
 coherent release pool, an OS-appropriate `host.id`, and a bespoke server-role
 service roster.
@@ -747,7 +752,7 @@ to go through the events up to now.
 
 ```go
 for _, c := range env.ChangeEvents {
-    fmt.Println(c.Time, c.Kind, c.Target.MachineID, c.Target.Software, c.From, c.To) // "... upgrade system/thor-web-01 nginx 1.24.0 1.26.1"
+    fmt.Println(c.Time, c.Kind, c.Target.MachineID, c.Target.Software, c.From, c.To) // "... upgrade system/thor-web-01 nginx 1.30.5 1.30.6"
 }
 ```
 
@@ -758,10 +763,12 @@ for _, c := range env.ChangeEvents {
   event, also when no release of it fits into the run.
 - `internal/dispatch` turns the events into the effects that generators follow (see
   [Machine State](architecture.md#machine-state)).
-- `releases.go` has the later releases of each product and operating system, with
-  the vendor's page for each. Add only releases that a vendor has published. When you
-  change a version in the application templates or the operating system pools,
-  update the list as well. `TestReleaseListsAreInOrder` checks that they fit.
+- The later releases of a product are in its [program file](programs.md), and those of the
+  products for Windows in `releases.go`, with the vendor's page for each. Add only releases
+  that a vendor has published. When you change a version in the application templates for
+  Windows, update the list as well. `TestWindowsReleasesAreInOrder` checks that they fit.
+  Operating systems have theirs in `os_releases.json`, and
+  [Changing the releases](os-releases.md#changing-the-releases) says how to add one.
 - `ValidateChangeEvents` refuses an event that is out of order, that happens to a
   machine or software that is not there, or that has a value outside its range. A
   generated or decoded environment always passes.

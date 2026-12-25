@@ -35,15 +35,15 @@ func init() {
 		EventID:  1000,
 		Level:    LevelError,
 		MinRole:  RoleWorkstation,
-		Generate: func(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {
+		Generate: func(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 			app := faultingApps[r.Intn(len(faultingApps))]       // #nosec G404
 			mod := faultingModules[r.Intn(len(faultingModules))] // #nosec G404
 			data := []EventDataField{
 				{Name: "AppName", Value: app},
-				{Name: "AppVersion", Value: "10.0.19041.1"},
+				{Name: "AppVersion", Value: opts.windows()},
 				{Name: "AppTimestamp", Value: RandomHexID(r, 4)},
 				{Name: "ModName", Value: mod},
-				{Name: "ModVersion", Value: "10.0.19041.1"},
+				{Name: "ModVersion", Value: opts.windows()},
 				{Name: "ModTimestamp", Value: RandomHexID(r, 4)},
 				{Name: "ExceptionCode", Value: "0xc0000005"},
 				{Name: "FaultOffset", Value: RandomHexID(r, 4)},
@@ -53,7 +53,7 @@ func init() {
 				{Name: "ModPath", Value: fmt.Sprintf(`C:\Windows\System32\%s`, mod)},
 				{Name: "ReportId", Value: RandomGUID(r)},
 			}
-			return data, fmt.Sprintf("Faulting application name: %s, version: 10.0.19041.1, faulting module name: %s, exception code: 0xc0000005", app, mod)
+			return data, fmt.Sprintf("Faulting application name: %s, version: %s, faulting module name: %s, exception code: 0xc0000005", app, opts.windows(), mod)
 		},
 	})
 
@@ -64,11 +64,11 @@ func init() {
 		EventID:  1002,
 		Level:    LevelError,
 		MinRole:  RoleWorkstation,
-		Generate: func(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {
+		Generate: func(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 			app := faultingApps[r.Intn(len(faultingApps))] // #nosec G404
 			data := []EventDataField{
 				{Name: "AppName", Value: app},
-				{Name: "AppVersion", Value: "10.0.19041.1"},
+				{Name: "AppVersion", Value: opts.windows()},
 				{Name: "ProcessId", Value: RandomProcessID(r)},
 				{Name: "StartTime", Value: RandomHexID(r, 8)},
 				{Name: "TerminationTime", Value: "4294967295"},

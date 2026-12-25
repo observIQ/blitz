@@ -1,0 +1,25 @@
+{
+  "name": "Node.js",
+  "vendor": "OpenJS Foundation",
+  "rows": [
+    {
+      "for": ["debian_family", "redhat_family"],
+      "path": "/usr/bin/node",
+      "sources": ["https://deb.nodesource.com/node_20.x/", "https://rpm.nodesource.com/pub_20.x/"]
+    },
+    {
+      "for": ["ubuntu 20.04-26.10", "debian 11-13"],
+      "package": "nodejs of deb.nodesource.com",
+      "versions": ["20.10.0", "20.11.1", "20.12.2", "20.14.0", "20.16.0", "20.18.1", "20.18.3", "20.19.2"],
+      "sources": ["https://deb.nodesource.com/node_20.x/dists/nodistro/"],
+      "note": "One package for all releases. The application is version 20, which most distributions do not have."
+    },
+    {
+      "for": ["redhat_family 8-10", "fedora 42-45"],
+      "package": "nodejs of rpm.nodesource.com",
+      "versions": ["20.10.0", "20.11.1", "20.12.2", "20.14.0", "20.16.0", "20.18.1", "20.18.3", "20.19.2"],
+      "sources": ["https://rpm.nodesource.com/pub_20.x/nodistro/nodejs/x86_64/"],
+      "note": "One package for all releases. The application is version 20, which most distributions do not have."
+    }
+  ]
+}

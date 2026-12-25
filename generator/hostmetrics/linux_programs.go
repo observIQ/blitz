@@ -14,15 +14,17 @@ func linuxCatalog(os datagen.OSType) *catalog {
 		system:   []string{"systemd", "systemd-journald", "systemd-udevd", "dbus", "systemd-logind", "agetty"},
 		programs: linuxPrograms,
 		aliases: map[string]string{
-			"postgresql":                  datagen.AppPostgreSQL,
-			"docker":                      "Docker Engine",
-			"OpenJDK Runtime Environment": "java",
-			"Node.js":                     "node",
-			datagen.AppApacheHTTPServer:   "apache",
-			"openstack-nova-compute":      "nova-compute",
-			"samba-ad-dc":                 datagen.AppSamba,
-			"samba":                       datagen.AppSamba,
-			"chrony":                      "chronyd",
+			"postgresql":                datagen.AppPostgreSQL,
+			"docker":                    datagen.AppDocker,
+			datagen.AppOpenJDK:          "java",
+			datagen.AppNodeJS:           "node",
+			datagen.AppApacheHTTPServer: "apache",
+			"openstack-nova-compute":    datagen.ProgramNova,
+			"samba-ad-dc":               datagen.AppSamba,
+			"samba":                     datagen.AppSamba,
+			"chrony":                    "chronyd",
+			"crond":                     "cron",
+			"ssh":                       "sshd",
 		},
 		runtimes: []string{"java", "node"},
 	}
@@ -48,96 +50,96 @@ var linuxPrograms = map[string]program{
 	"systemd-logind":   systemdHelper("systemd-logind", "", 7, 2),
 	"dbus":             dbusProcesses,
 	"agetty": func(h *host, _ load) []processSpec {
-		// Since systemd 250 the unit reads the terminal from standard input.
-		line := []string{"--noclear", "tty1"}
-		if strings.HasPrefix(h.id.OSInfo.Version, "12") || h.modernRedHat() {
-			line = []string{"--noclear", "-"}
+		argv0 := "/sbin/agetty"
+		if h.systemd >= 259 {
+			argv0 = "/usr/sbin/agetty"
 		}
 		return []processSpec{{
-			path: "/usr/sbin/agetty", argv0: "/sbin/agetty", args: append([]string{"-o", `-p -- \u`}, append(line, "linux")...),
-			noCommand: !h.slices, owner: "root", unit: "system-getty.slice/getty@tty1.service",
+			path: "/usr/sbin/agetty", argv0: argv0, args: agettyArgs(h.systemd),
+			noCommand: h.hypervisor, owner: "root", unit: "system-getty.slice/getty@tty1.service",
 			residentMiB: 0.9, virtualMiB: 6, threads: 1, files: 4,
 		}}
 	},
 	"sshd": func(h *host, _ load) []processSpec {
+		if h.ubuntu() && h.systemd >= 251 { // since 22.10, ssh.socket starts it for a connection
+			return nil
+		}
 		p := processSpec{
-			path: "/usr/sbin/sshd", args: []string{"-D"}, owner: "root", unit: "ssh.service",
+			args:        []string{"-D"},
 			residentMiB: 7.5, virtualMiB: 15, threads: 1, files: 7, idle: work{user: 1e-6, system: 1e-6},
 		}
-		if h.redHat {
-			p.unit = "sshd.service"
-		}
-		if h.id.OSInfo.Type != datagen.OSXenDom0 && h.id.OSInfo.Type != datagen.OSNutanixAHV {
+		h.installed(&p, datagen.ProgramSSH)
+		switch {
+		case h.hypervisor:
+		case h.redHat && h.systemd < 247:
+			p.noCommand = true // Red Hat 8 adds options from the file of its crypto policy
+		default:
 			p.title = "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups"
 		}
 		return []processSpec{p}
 	},
 	"cron": func(h *host, _ load) []processSpec {
 		p := processSpec{
-			path: "/usr/sbin/cron", args: []string{"-f"}, owner: "root", unit: "cron.service",
+			args:        []string{"-f"},
 			residentMiB: 0.95, virtualMiB: 9, threads: 1, files: 6, idle: work{user: 2e-6, system: 4e-6},
 		}
 		switch {
 		case h.redHat:
-			p.path, p.args, p.unit = "/usr/sbin/crond", []string{"-n"}, "crond.service"
-		case strings.HasPrefix(h.id.OSInfo.Name, "Ubuntu"):
+			p.args = []string{"-n"}
+		case h.ubuntu() && h.systemd >= 249:
 			p.args = []string{"-f", "-P"}
 		}
-		return []processSpec{p}
+		return h.installed(&p, datagen.ProgramCron)
 	},
 	"rsyslog": func(h *host, _ load) []processSpec {
 		p := processSpec{
-			path: "/usr/sbin/rsyslogd", args: []string{"-n", "-iNONE"}, owner: "root", unit: "rsyslog.service",
+			args:        []string{"-n", "-iNONE"},
 			residentMiB: 5, virtualMiB: 217, threads: 4, files: 9, idle: work{user: 5e-5, system: 5e-5, write: 180},
 		}
-		switch {
-		case h.redHat:
+		if h.redHat {
 			p.args = []string{"-n"}
-		case strings.HasPrefix(h.id.OSInfo.Name, "Ubuntu"):
-			p.owner = "syslog"
 		}
-		return []processSpec{p}
+		return h.installed(&p, datagen.ProgramSyslog)
 	},
-	"NetworkManager": func(*host, load) []processSpec {
-		return []processSpec{{
-			path: "/usr/sbin/NetworkManager", args: []string{"--no-daemon"}, owner: "root", unit: "NetworkManager.service",
+	"NetworkManager": func(h *host, _ load) []processSpec {
+		return h.installed(&processSpec{
+			args:        []string{"--no-daemon"},
 			residentMiB: 19, virtualMiB: 260, threads: 3, files: 26, idle: work{user: 4e-5, system: 3e-5, write: 20},
-		}}
+		}, datagen.ProgramNetworkManager)
 	},
-	"prometheus-node-exporter": func(*host, load) []processSpec {
-		return []processSpec{{
-			path: "/usr/bin/prometheus-node-exporter", owner: "prometheus", unit: "prometheus-node-exporter.service",
+	"prometheus-node-exporter": func(h *host, _ load) []processSpec {
+		return h.installed(&processSpec{
 			residentMiB: 22, virtualMiB: 1240, threads: 8, files: 11, idle: work{user: 8e-4, system: 6e-4},
-		}}
+		}, datagen.ProgramNodeExporter)
 	},
 	datagen.AppSamba: samba,
 	"chronyd": func(h *host, _ load) []processSpec {
-		p := processSpec{
-			path: "/usr/sbin/chronyd", owner: "chrony", unit: "chronyd.service",
+		return h.installed(&processSpec{
 			// The options come from a file that the Red Hat packages fill in.
 			noCommand: true, residentMiB: 3.5, virtualMiB: 84, threads: 1, files: 8, idle: work{user: 2e-6, system: 4e-6, write: 1},
-		}
-		if !h.redHat {
-			p.owner, p.unit = "_chrony", "chrony.service"
-		}
-		return []processSpec{p}
+		}, datagen.ProgramTime)
 	},
 	datagen.AppNginx: func(h *host, _ load) []processSpec {
-		m := processSpec{path: "/usr/sbin/nginx", owner: "root", unit: "nginx.service"}
-		if h.redHat {
-			return nginxProcesses(h, m, "/usr/sbin/nginx", "nginx")
+		p := h.program(datagen.AppNginx)
+		title := p.Path
+		if !h.redHat {
+			title += " -g daemon on; master_process on;"
 		}
-		return nginxProcesses(h, m, "/usr/sbin/nginx -g daemon on; master_process on;", "www-data")
+		return nginxProcesses(h, processSpec{path: p.Path, owner: "root", unit: p.Unit + ".service"}, title, p.Account)
 	},
 	"apache": func(h *host, _ load) []processSpec {
 		m := processSpec{
-			path: "/usr/sbin/apache2", args: []string{"-k", "start"}, owner: "root", unit: "apache2.service",
+			args:        []string{"-k", "start"},
 			residentMiB: 6, virtualMiB: 8, threads: 1, files: 9, idle: work{user: 1e-5, system: 2e-5},
 		}
-		worker, children := "www-data", 2
-		if h.redHat {
-			m.path, m.args, m.unit = "/usr/sbin/httpd", []string{"-DFOREGROUND"}, "httpd.service"
-			worker, children = "apache", 3
+		h.installed(&m, datagen.AppApacheHTTPServer)
+		worker, children := m.owner, 2
+		m.owner = "root"
+		switch {
+		case h.redHat:
+			m.args, children = []string{"-DFOREGROUND"}, 3
+		case h.ubuntu() && h.systemd >= 259: // the apachectl of 26.04
+			m.args = append(m.args, "-DFOREGROUND")
 		}
 		out := []processSpec{m}
 		for range children {
@@ -151,56 +153,57 @@ var linuxPrograms = map[string]program{
 		return out
 	},
 	datagen.AppPostgreSQL: func(h *host, l load) []processSpec {
-		if h.redHat {
-			return postgresProcesses(h, l, processSpec{
-				path: "/usr/pgsql-16/bin/postgres", args: []string{"-D", "/var/lib/pgsql/16/data/"},
-				owner: "postgres", unit: "postgresql-16.service",
-			}, "", true)
+		p := h.program(datagen.AppPostgreSQL)
+		server := processSpec{path: p.Path, args: []string{"-D", p.Data}, owner: p.Account, unit: p.Unit + ".service"}
+		if link := "/usr/bin/postmaster"; p.Path == link { // to this file
+			server.name, server.argv0, server.path = "postmaster", link, "/usr/bin/postgres"
 		}
-		return postgresProcesses(h, l, processSpec{
-			path:  "/usr/lib/postgresql/16/bin/postgres",
-			args:  []string{"-D", "/var/lib/postgresql/16/main", "-c", "config_file=/etc/postgresql/16/main/postgresql.conf"},
-			owner: "postgres", unit: "system-postgresql.slice/postgresql@16-main.service",
-		}, "16/main: ", false)
+		if h.redHat {
+			return postgresProcesses(h, l, server, "", p.Major(), true)
+		}
+		// Each cluster has a unit, a directory and a name, as "16/main".
+		cluster := strings.TrimPrefix(p.Data, "/var/lib/postgresql/")
+		server.args = append(server.args, "-c", "config_file="+p.Config)
+		server.unit = "system-postgresql.slice/postgresql@" + strings.Replace(cluster, "/", "-", 1) + ".service"
+		return postgresProcesses(h, l, server, cluster+": ", p.Major(), false)
 	},
-	"MySQL": func(h *host, l load) []processSpec {
+	datagen.AppMySQL: func(h *host, l load) []processSpec {
 		p := processSpec{
-			path: "/usr/sbin/mysqld", owner: "mysql", unit: "mysql.service",
 			residentMiB: 390, virtualMiB: 1800, threads: 38 + len(l.clients)*connectionsPerPeer, files: 60,
 			idle: work{user: 1.5e-3, system: 9e-4, write: 700}, each: work{user: 5e-4, system: 1.5e-4, read: 4096, write: 6000},
 		}
 		if h.redHat {
-			p.unit = "mysqld.service"
+			p.args = []string{"--basedir=/usr"}
 		}
-		return []processSpec{p}
+		return h.installed(&p, datagen.AppMySQL)
 	},
-	"Redis": func(h *host, l load) []processSpec {
+	datagen.AppRedis: func(h *host, l load) []processSpec {
 		address := "127.0.0.1" // what the packages set
 		if l.remote {
 			address = "*"
 		}
 		p := processSpec{
-			path: "/usr/bin/redis-server", title: "/usr/bin/redis-server " + address + ":6379", owner: "redis", unit: "redis-server.service",
 			residentMiB: 14, virtualMiB: 66, threads: 5, files: 12, idle: work{user: 6e-4, system: 6e-4}, each: work{user: 2e-5, system: 3e-5},
 		}
-		if h.redHat {
-			p.unit = "redis.service"
-		} else {
+		h.installed(&p, datagen.AppRedis)
+		p.title = p.path + " " + address + ":6379"
+		if !h.redHat {
 			p.name, p.path = "redis-server", "/usr/bin/redis-check-rdb" // the name is a link to this file
 		}
 		return []processSpec{p}
 	},
-	"Docker Engine": func(*host, load) []processSpec {
-		return []processSpec{
-			{
-				path: "/usr/bin/containerd", owner: "root", unit: "containerd.service",
-				residentMiB: 42, virtualMiB: 1750, threads: 12, files: 14, idle: work{user: 7e-4, system: 5e-4, write: 30},
-			},
-			{
-				path: "/usr/bin/dockerd", args: []string{"-H", "fd://", "--containerd=/run/containerd/containerd.sock"}, owner: "root", unit: "docker.service",
-				residentMiB: 74, virtualMiB: 2100, threads: 14, files: 26, idle: work{user: 5e-4, system: 4e-4, write: 60},
-			},
+	datagen.AppDocker: func(h *host, _ load) []processSpec {
+		p := processSpec{
+			args:        []string{"-H", "fd://", "--containerd=/run/containerd/containerd.sock"},
+			residentMiB: 74, virtualMiB: 2100, threads: 14, files: 26, idle: work{user: 5e-4, system: 4e-4, write: 60},
 		}
+		if h.id.OSInfo.Name == "Fedora Linux" {
+			p.args = append(p.args, "--selinux-enabled", "--userland-proxy-path", "/usr/bin/docker-proxy", "--init-path", "/usr/bin/tini-static")
+		}
+		return append([]processSpec{{
+			path: "/usr/bin/containerd", owner: "root", unit: "containerd.service",
+			residentMiB: 42, virtualMiB: 1750, threads: 12, files: 14, idle: work{user: 7e-4, system: 5e-4, write: 30},
+		}}, h.installed(&p, datagen.AppDocker)...)
 	},
 	"kubernetes": func(*host, load) []processSpec {
 		return []processSpec{
@@ -219,32 +222,28 @@ var linuxPrograms = map[string]program{
 			},
 		}
 	},
-	"java": func(*host, load) []processSpec {
-		return []processSpec{javaProcess("/usr/lib/jvm/java-17-openjdk/bin/java", "myapp.service")}
+	"java": func(h *host, _ load) []processSpec {
+		return []processSpec{javaProcess(h.program(datagen.AppOpenJDK).Path, "myapp.service")}
 	},
-	"node": func(*host, load) []processSpec {
+	"node": func(h *host, _ load) []processSpec {
 		return []processSpec{{
-			path: "/usr/bin/node", args: []string{"/var/myapp/server.js"}, owner: "myapp", unit: "myapp-node.service",
+			path: h.program(datagen.AppNodeJS).Path, args: []string{"/var/myapp/server.js"}, owner: "myapp", unit: "myapp-node.service",
 			residentMiB: 72, virtualMiB: 1030, threads: 11, files: 22,
 			idle: work{user: 5e-4, system: 1.5e-4}, each: work{user: 7e-4, system: 1.2e-4, write: 350},
 		}}
 	},
 	"libvirtd": func(h *host, _ load) []processSpec {
-		return []processSpec{{
-			path: "/usr/sbin/libvirtd", args: []string{"--timeout", "120"}, noCommand: h.id.OSInfo.Type == datagen.OSNutanixAHV, owner: "root", unit: "libvirtd.service",
+		return h.installed(&processSpec{
+			args: []string{"--timeout", "120"}, noCommand: h.id.OSInfo.Type == datagen.OSNutanixAHV,
 			residentMiB: 32, virtualMiB: 1600, threads: 20, files: 34, idle: work{user: 3e-4, system: 3e-4},
-		}}
+		}, datagen.ProgramLibvirt)
 	},
 	"nova-compute": func(h *host, _ load) []processSpec {
-		unit := "nova-compute.service"
-		if h.redHat {
-			unit = "openstack-" + unit
-		}
-		return []processSpec{pythonAgent("nova-compute", "nova", unit)}
+		return pythonAgent(h, "nova-compute", datagen.ProgramNova)
 	},
-	"neutron-openvswitch-agent": func(*host, load) []processSpec {
+	"neutron-openvswitch-agent": func(h *host, _ load) []processSpec {
 		// The kernel keeps 15 characters of a script's name.
-		return []processSpec{pythonAgent("neutron-openvsw", "neutron", "neutron-openvswitch-agent.service")}
+		return pythonAgent(h, "neutron-openvsw", datagen.ProgramNeutron)
 	},
 	"xapi":        dom0Daemon("/opt/xensource/bin/xapi", 95, 900, 22, 60, 3e-3),
 	"xenstored":   dom0Daemon("/usr/sbin/oxenstored", 12, 40, 1, 40, 5e-4),
@@ -257,8 +256,37 @@ var linuxPrograms = map[string]program{
 	},
 }
 
-// modernRedHat reports a Red Hat release with systemd 250 or later.
-func (h *host) modernRedHat() bool { return h.redHat && h.slices }
+// program returns a program as the machine's distribution installs it.
+func (h *host) program(name string) datagen.Program {
+	p, _ := datagen.ProgramOf(h.id.OSInfo, h.id.Arch, name)
+	return p
+}
+
+// installed completes p with the path, account and unit that the distribution gives the
+// named program, and returns it.
+func (h *host) installed(p *processSpec, name string) []processSpec {
+	from := h.program(name)
+	p.path, p.owner, p.unit = from.Path, from.Account, from.Unit+".service"
+	return []processSpec{*p}
+}
+
+func (h *host) ubuntu() bool { return strings.HasPrefix(h.id.OSInfo.Name, "Ubuntu") }
+
+// agettyArgs returns the arguments in getty@.service, on the first terminal.
+func agettyArgs(systemd int) []string {
+	switch {
+	case systemd < 250:
+		return []string{"-o", `-p -- \u`, "--noclear", "tty1", "linux"}
+	case systemd < 257:
+		return []string{"-o", `-p -- \u`, "--noclear", "-", "linux"}
+	case systemd < 258:
+		return []string{"-o", `-- \u`, "--noreset", "--noclear", "-", "linux"}
+	case systemd < 260:
+		return []string{"--noreset", "--noclear", "--issue-file=/etc/issue:/etc/issue.d:/run/issue.d:/usr/lib/issue.d", "-", "linux"}
+	default:
+		return []string{"--noreset", "--noclear", "-", "linux"}
+	}
+}
 
 func systemdProcess(h *host, _ load) []processSpec {
 	p := processSpec{
@@ -279,60 +307,61 @@ func systemdHelper(name, subgroup string, resident float64, files int) program {
 			path: "/usr/lib/systemd/" + name, owner: "root", unit: name + ".service",
 			residentMiB: resident, virtualMiB: resident + 24, threads: 1, files: 14 + files, idle: work{user: 1e-5, system: 2e-5},
 		}
-		if !h.redHat {
+		if !h.redHat && h.systemd < 255 {
 			p.argv0 = "/lib/systemd/" + name
 		}
 		if name == "systemd-journald" {
 			p.idle.write = 260
 		}
-		if name == "systemd-udevd" && (!h.redHat || h.modernRedHat()) { // a link to this file, but not in systemd 239
+		if name == "systemd-udevd" && h.systemd >= 247 { // a link to this file since then
 			p.name, p.argv0, p.path = name, cmp.Or(p.argv0, p.path), "/usr/bin/udevadm"
 		}
-		if subgroup != "" && h.id.OSInfo.Name == "Fedora Linux" { // DelegateSubgroup= is from systemd 254
+		if subgroup != "" && h.systemd >= 254 { // the first with DelegateSubgroup=
 			p.unit += "/" + subgroup
 		}
 		return []processSpec{p}
 	}
 }
 
-// dbusProcesses returns the message bus: dbus-broker on the Red Hat
-// distributions since 8, dbus-daemon elsewhere.
+// dbusProcesses returns the message bus: dbus-broker on the Red Hat distributions since 9 and
+// on Ubuntu since 26.10, dbus-daemon elsewhere.
 func dbusProcesses(h *host, _ load) []processSpec {
 	idle := work{user: 2e-5, system: 2e-5}
-	if h.modernRedHat() {
-		return []processSpec{
-			{
-				path: "/usr/bin/dbus-broker-launch", args: []string{"--scope", "system", "--audit"}, owner: "dbus", unit: "dbus-broker.service",
-				residentMiB: 3.6, virtualMiB: 10, threads: 1, files: 9, idle: work{user: 1e-6, system: 1e-6},
-			},
-			{
-				path: "/usr/bin/dbus-broker", noCommand: true, owner: "dbus", unit: "dbus-broker.service", parent: 1,
-				residentMiB: 2.4, virtualMiB: 5, threads: 1, files: 24, idle: idle,
-			},
-		}
+	if h.hypervisor { // little is known of its programs
+		return []processSpec{{
+			path: "/usr/bin/dbus-daemon", noCommand: true, owner: "dbus", unit: "dbus.service",
+			residentMiB: 4.4, virtualMiB: 9, threads: 1, files: 22, idle: idle,
+		}}
+	}
+	bus := h.program(datagen.ProgramBus)
+	if bus.Unit == "dbus-broker" {
+		launcher := h.installed(&processSpec{
+			args:        []string{"--scope", "system", "--audit"},
+			residentMiB: 3.6, virtualMiB: 10, threads: 1, files: 9, idle: work{user: 1e-6, system: 1e-6},
+		}, datagen.ProgramBus)
+		return append(launcher, processSpec{
+			path: "/usr/bin/dbus-broker", noCommand: true, owner: bus.Account, unit: launcher[0].unit, parent: 1,
+			residentMiB: 2.4, virtualMiB: 5, threads: 1, files: 24, idle: idle,
+		})
 	}
 	p := processSpec{
-		path:  "/usr/bin/dbus-daemon",
-		args:  []string{"--system", "--address=systemd:", "--nofork", "--nopidfile", "--systemd-activation", "--syslog-only"},
-		owner: "messagebus", unit: "dbus.service", noCommand: !h.slices,
+		args:        []string{"--system", "--address=systemd:", "--nofork", "--nopidfile", "--systemd-activation", "--syslog-only"},
 		residentMiB: 4.4, virtualMiB: 9, threads: 1, files: 22, idle: idle,
 	}
-	if h.redHat {
-		p.owner = "dbus"
-	}
-	if strings.HasPrefix(h.id.OSInfo.Name, "Ubuntu") {
+	if h.ubuntu() && h.systemd >= 249 {
 		p.argv0 = "@dbus-daemon"
 	}
-	return []processSpec{p}
+	return h.installed(&p, datagen.ProgramBus)
 }
 
 // pythonAgent is an OpenStack agent. It is a Python script, and the interpreter
 // and options differ between the distributions.
-func pythonAgent(name, owner, unit string) processSpec {
-	return processSpec{
-		name: name, noCommand: true, owner: owner, unit: unit,
+func pythonAgent(h *host, name, program string) []processSpec {
+	p := h.program(program)
+	return []processSpec{{
+		name: name, noCommand: true, owner: p.Account, unit: p.Unit + ".service",
 		residentMiB: 135, virtualMiB: 2100, threads: 24, files: 26, idle: work{user: 6e-3, system: 9e-4, write: 220},
-	}
+	}}
 }
 
 func dom0Daemon(path string, resident, virtual float64, threads, files int, cpu float64) program {

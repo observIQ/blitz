@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,6 +49,7 @@ type ApacheErrorLogGenerator struct {
 	stopCh   chan struct{}
 	tracker  *count.Tracker
 	metrics  *generator.Metrics
+	messages map[string][]errorMessage // by log level
 }
 
 // New creates a new Apache Error log generator. The consumer receives
@@ -79,6 +81,7 @@ func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.Log
 		static:   resource.FromIdentity(o.Identity, "apache", "apache.format", "error").Under(o.Hook),
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
+		messages: messagesOn(o.Identity),
 	}, nil
 }
 
@@ -262,7 +265,7 @@ func (g *ApacheErrorLogGenerator) generateApacheErrorLogData() (*apacheErrorLogD
 	}
 
 	// Generate error message
-	data.message = generateErrorMessage(r, data.level)
+	data.message = generateErrorMessage(r, g.messages, data.level)
 
 	return data, nil
 }
@@ -332,11 +335,38 @@ var (
 	}
 )
 
-// generateErrorMessage generates a random error message based on log level
-func generateErrorMessage(r *rand.Rand, level string) string {
-	messages, ok := errorMessages[level]
+// messagesOn returns errorMessages as a host logs them. The packages of a Linux
+// distribution decide the name of the program and where its files are. Without a Linux host,
+// all of them can occur.
+func messagesOn(host *datagen.SystemIdentity) map[string][]errorMessage {
+	if host == nil || host.OSInfo.Type != datagen.OSLinux {
+		return errorMessages
+	}
+	// The variables are from the envvars file that only Debian and Ubuntu have.
+	name, foreign := "httpd", []string{"apache2", "${APACHE_"}
+	if host.OSInfo.DebianFamily() {
+		name, foreign = "apache2", []string{"httpd", "/usr/local/apache2"}
+	}
+	out := map[string][]errorMessage{}
+	for level, messages := range errorMessages {
+		for _, m := range messages {
+			values := slices.DeleteFunc(slices.Clone(m.values), func(v string) bool {
+				return slices.ContainsFunc(foreign, func(part string) bool { return strings.Contains(v, part) })
+			})
+			if len(values) == 0 && len(m.values) > 0 {
+				continue
+			}
+			out[level] = append(out[level], errorMessage{strings.Replace(m.text, ": httpd: ", ": "+name+": ", 1), values})
+		}
+	}
+	return out
+}
+
+// generateErrorMessage generates a random error message of a log level
+func generateErrorMessage(r *rand.Rand, from map[string][]errorMessage, level string) string {
+	messages, ok := from[level]
 	if !ok {
-		messages = errorMessages["debug"] // Safety net: every level has messages.
+		messages = from["debug"] // Safety net: every level has messages.
 	}
 	m := messages[r.Intn(len(messages))] // #nosec G404
 	if strings.Contains(m.text, "%d") {

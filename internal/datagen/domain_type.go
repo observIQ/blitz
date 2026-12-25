@@ -2,7 +2,6 @@ package datagen
 
 import (
 	"fmt"
-	"math/rand"
 	"slices"
 	"strings"
 )
@@ -43,8 +42,24 @@ var domainApps = map[string][]DomainType{
 	appSharePoint: {DomainWindows, DomainSamba},
 }
 
-// domainType checks that the options which need a domain have one, and returns its
-// type.
+// notEverywhere has the Windows products that Microsoft does not support on every OS that
+// machines of their kind can have, with the names of those that it does. A new OS stays
+// without them until somebody has looked it up. No such rule holds for Linux, where a
+// program can also be built from its source.
+var notEverywhere = map[string][]string{
+	// learn.microsoft.com, "Exchange Server supportability matrix".
+	appExchange: {"Microsoft Windows Server 2019", "Microsoft Windows Server 2022", "Microsoft Windows Server 2025"},
+	// learn.microsoft.com, "Software requirements for SharePoint Servers for SharePoint
+	// Server Subscription Edition".
+	appSharePoint: {"Microsoft Windows Server 2019", "Microsoft Windows Server 2022", "Microsoft Windows Server 2025"},
+}
+
+// notBeside are the products that Microsoft does not support on one machine:
+// learn.microsoft.com, "Exchange Server 2019 and SE system requirements", under "Installing
+// other software on Exchange Server".
+var notBeside = map[string]string{appExchange: appSharePoint, appSharePoint: appExchange}
+
+// domainType checks that the options which need a domain have one, and returns its type.
 func (o *EnvironmentOpts) domainType() (DomainType, error) {
 	if o.DomainType == "" {
 		if slices.ContainsFunc(o.RequiredHosts, HostRequirement.NeedsController) {
@@ -62,8 +77,9 @@ func (o *EnvironmentOpts) domainType() (DomainType, error) {
 	return kind, nil
 }
 
-// settle makes a machine that was drawn or added fit the domain of the environment. The
-// draws are the same for every domain type, so what differs comes from RNGs of its own.
+// settle makes a machine that was drawn or added fit the domain of the environment, and its
+// applications its OS. The draws are the same for every domain type and OS, so
+// what differs comes from RNGs of its own.
 func (b *systemBuilder) settle(s *SystemIdentity) *SystemIdentity {
 	switch b.kind {
 	case "":
@@ -79,33 +95,35 @@ func (b *systemBuilder) settle(s *SystemIdentity) *SystemIdentity {
 		s.Cert = nil
 	}
 	s.Applications = slices.DeleteFunc(s.Applications, func(a *ApplicationIdentity) bool {
-		types, limited := domainApps[a.Name]
-		return limited && !slices.Contains(types, b.kind)
+		if types, limited := domainApps[a.Name]; limited && !slices.Contains(types, b.kind) {
+			return true
+		}
+		systems, limited := notEverywhere[a.Name]
+		return limited && !slices.Contains(systems, s.OSInfo.Name)
 	})
+	// Exchange stays, since it fits fewer domains than SharePoint.
+	if s.runs(appExchange) {
+		s.uninstall(appSharePoint)
+	}
 	return s
 }
 
 // demote turns a drawn domain controller into a Windows server. It keeps its hardware,
-// address and host ID.
+// address, host ID and release.
 func (b *systemBuilder) demote(dc *SystemIdentity) *SystemIdentity {
 	id := "standalone server/" + dc.Hostname
 	r := seededRNG(b.systemSeed, id)
 	s := dc.WithHostname(unusedHostname(GenerateHostname(r, StyleWindows, RomanNames), b.used))
 	s.Role = RoleServer
 	s.OUPath = generateOUPath(RoleServer, b.domain.Name)
-	b.reinstall(s, r, id, b.prodBaseline[OSWindows])
+	b.reinstall(s, id)
 	return s
 }
 
-// reinstall gives a Windows machine what its new role runs. r draws the release of a
-// machine that is not in production.
-func (b *systemBuilder) reinstall(s *SystemIdentity, r *rand.Rand, id string, prod OSInfo) {
-	s.OSInfo = prod
-	if s.Tier != TierProd {
-		s.OSInfo = osInfoForTier(r, OSWindows, s.Role, false)
-	}
-	s.Services = GenerateServicesForSystem(seededRNG(b.servicesSeed, id), OSWindows, s.Role, s.Hostname)
-	s.Applications = GenerateApplicationsForSystem(seededRNG(b.applicationsSeed, id), OSWindows, s.Role, s.Hostname, b.logger)
+// reinstall gives a Windows Server machine what its new role runs.
+func (b *systemBuilder) reinstall(s *SystemIdentity, id string) {
+	s.Services = GenerateServicesForSystem(seededRNG(b.servicesSeed, id), s.OSInfo, s.Role, s.Hostname)
+	s.Applications = GenerateApplicationsForSystem(seededRNG(b.applicationsSeed, id), s.OSInfo, s.Arch, s.Role, s.Hostname, b.logger)
 }
 
 // canPromote reports whether a machine is a server that can become a controller: one with
@@ -147,7 +165,7 @@ func (b *systemBuilder) ensureController(systems []*SystemIdentity) ([]*SystemId
 	if b.kind == DomainSamba {
 		b.installSamba(s, id)
 	} else {
-		b.reinstall(s, r, id, b.prodDCBaseline)
+		b.reinstall(s, id)
 	}
 	systems[server] = s
 	return systems, nil

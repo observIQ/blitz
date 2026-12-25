@@ -99,24 +99,37 @@ type host struct {
 	cores   int
 	// redHat tells the RPM distributions from the Debian ones.
 	redHat bool
+	// systemd is the major version of systemd.
+	systemd int
+	// hypervisor tells the hosts of Xen and AHV, of which less is known.
+	hypervisor bool
 	// slices is set where the unified control group hierarchy is the default.
 	slices bool
 	// pageSize is what memory comes in, and on Unix block traffic too, in bytes.
 	pageSize int64
 	pids     pidRange
+	// oneBin is set where /usr/sbin is a link to /usr/bin.
+	oneBin bool
 	// draw returns a number in [0, n).
 	draw func(n int) int
 }
 
 func newHost(id *datagen.SystemIdentity, cores int, draw func(int) int) *host {
-	name := id.OSInfo.Name
-	debian := strings.HasPrefix(name, "Ubuntu") || strings.HasPrefix(name, "Debian")
 	h := &host{
 		id: id, cores: cores, draw: draw,
-		redHat: !debian, pageSize: pageSizeOf(id),
-		slices: id.OSInfo.Type == datagen.OSLinux || id.OSInfo.Type == datagen.OSOpenStackKVM,
+		redHat:     !id.OSInfo.DebianFamily(),
+		pageSize:   pageSizeOf(id),
+		hypervisor: id.OSInfo.Type == datagen.OSXenDom0 || id.OSInfo.Type == datagen.OSNutanixAHV,
 	}
-	h.pids = pidsOf(id, cores, h.slices) // the hosts of Xen and AHV have an older systemd
+	if h.hypervisor {
+		h.pids = pidsOf(id, cores, false) // with an older systemd
+		return h
+	}
+	h.systemd = h.program(datagen.ProgramJournal).Major()
+	h.pids = pidsOf(id, cores, h.systemd >= 243)
+	// Ubuntu 20.04 and Red Hat 8 are the last with the old control groups.
+	h.slices = h.systemd >= 247
+	h.oneBin = id.OSInfo.Name == "Fedora Linux" && h.systemd >= 257 // since Fedora 42
 	return h
 }
 
@@ -149,12 +162,21 @@ func pidsOf(id *datagen.SystemIdentity, cores int, raised bool) pidRange {
 }
 
 // pageSizeOf returns the size of a page of memory. That of Apple silicon is four times the
-// usual one.
+// usual one, and that of Red Hat 8 and its rebuilds on arm64 sixteen times.
 func pageSizeOf(id *datagen.SystemIdentity) int64 {
-	if id.OSInfo.Type == datagen.OSMacOS && id.Arch == datagen.ArchARM64 {
-		return 16 << 10
+	if id.Arch == datagen.ArchARM64 {
+		switch o := id.OSInfo; {
+		case o.Type == datagen.OSMacOS:
+			return 16 << 10
+		case isRedHat(o.Name) && strings.HasPrefix(o.Version, "8."):
+			return 64 << 10
+		}
 	}
 	return 4 << 10
+}
+
+func isRedHat(name string) bool {
+	return name == "Red Hat Enterprise Linux" || name == "Rocky Linux" || name == "AlmaLinux"
 }
 
 // program is a program in a table: it returns its processes on h under l.
@@ -237,12 +259,31 @@ func (p *processSpec) argv() []string {
 
 // postgresProcesses returns the server and its children. Children name
 // themselves after the cluster, when it has a name, and what they do.
-func postgresProcesses(h *host, l load, server processSpec, cluster string, logger bool) []processSpec {
-	child := func(does string, resident float64, idle work) processSpec {
+func postgresProcesses(h *host, l load, server processSpec, cluster string, major int, logger bool) []processSpec {
+	backend := func(does string, resident float64, idle work) processSpec {
 		return processSpec{
-			path: server.path, title: "postgres: " + cluster + does, owner: server.owner, unit: server.unit, parent: 1,
+			path: server.path, name: server.name, title: "postgres: " + cluster + does, owner: server.owner, unit: server.unit, parent: 1,
 			residentMiB: resident, virtualMiB: server.virtualMiB, threads: 1, files: 12, idle: idle,
 		}
+	}
+	// The other processes that the server starts. Version 10 has other names for them, and
+	// those before 13 put three spaces after a name.
+	child := func(does string, resident float64, idle work) processSpec {
+		switch {
+		case major > 10:
+		case does == "logical replication launcher":
+			does = "bgworker: " + does
+		case does == "background writer":
+			does = "writer process"
+		case does == "walwriter":
+			does = "wal writer process"
+		default:
+			does += " process"
+		}
+		if major < 13 {
+			does += "   "
+		}
+		return backend(does, resident, idle)
 	}
 	server.residentMiB, server.virtualMiB = 28, 220
 	server.threads, server.files = 1, 24
@@ -258,6 +299,14 @@ func postgresProcesses(h *host, l load, server processSpec, cluster string, logg
 		child("autovacuum launcher", 9, work{user: 1e-5, system: 1e-5}),
 		child("logical replication launcher", 7, work{user: 1e-6, system: 1e-6}),
 	)
+	if major < 15 {
+		out = append(out, child("stats collector", 5, work{user: 1e-5, system: 2e-5, write: 512}))
+	}
+	if major >= 18 {
+		for i := range 3 { // the default of io_workers
+			out = append(out, child("io worker "+strconv.Itoa(i), 7, work{user: 1e-6, system: 1e-6}))
+		}
+	}
 
 	// Every connection has a backend. A few serve the load that comes from
 	// machines outside the environment.
@@ -273,7 +322,7 @@ func postgresProcesses(h *host, l load, server processSpec, cluster string, logg
 	}
 	from = from[:min(len(from), limit-reserved)]
 	for _, name := range from {
-		b := child("postgres postgres "+name+" idle", 14, work{user: 2e-6, system: 1e-6})
+		b := backend("postgres postgres "+name+" idle", 14, work{user: 2e-6, system: 1e-6})
 		b.late = true
 		b.each = work{user: 6e-4, system: 1.5e-4, read: 4096, write: 8192}
 		out = append(out, b)

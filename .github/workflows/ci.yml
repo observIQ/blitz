@@ -66,6 +66,9 @@ jobs:
               - 'proto/**'
               - 'buf*.yaml'
               - 'generator/**/data_library/**'
+              - 'internal/datagen/os_releases.json' # Is part of the binary.
+              - 'internal/datagen/programs/**' # Is part of the binary.
+              - 'docs/os-releases.md' # A test compares it with the data.
             scripts:
               - 'scripts/**'
               - 'package/scripts/**'

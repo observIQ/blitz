@@ -1,0 +1,42 @@
+{
+  "name": "neutron-openvswitch-agent",
+  "rows": [
+    {
+      "for": ["debian_family"],
+      "package": "neutron-openvswitch-agent",
+      "unit": "neutron-openvswitch-agent",
+      "description": "Openstack Neutron OpenVSwitch Agent (neutron-openvswitch-agent)",
+      "path": "/usr/bin/neutron-openvswitch-agent",
+      "account": "neutron",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/"]
+    },
+    {
+      "for": ["ubuntu"],
+      "description": "Openstack Neutron Open vSwitch Plugin Agent",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/"]
+    },
+    {
+      "for": ["redhat_family"],
+      "unit": "neutron-openvswitch-agent",
+      "description": "OpenStack Neutron Open vSwitch Agent",
+      "path": "/usr/bin/neutron-openvswitch-agent",
+      "account": "neutron",
+      "sources": ["https://vault.centos.org/8-stream/cloud/x86_64/openstack-yoga/", "https://mirror.stream.centos.org/SIGs/9-stream/cloud/x86_64/openstack-epoxy/"]
+    },
+    {
+      "for": ["redhat_family 8-9"],
+      "package": "openstack-neutron-openvswitch of RDO",
+      "sources": ["https://vault.centos.org/8-stream/cloud/x86_64/openstack-yoga/", "https://mirror.stream.centos.org/SIGs/9-stream/cloud/x86_64/openstack-epoxy/"]
+    },
+    {
+      "for": ["redhat_family 10"],
+      "compiled": "RDO has no packages for release 10, and the distribution has none. These are the values of RDO for release 9.",
+      "sources": ["https://mirror.stream.centos.org/SIGs/10-stream/"]
+    },
+    {
+      "for": ["fedora 42-45"],
+      "compiled": "RDO has no packages for Fedora, and the distribution has none. These are the values of RDO for release 9.",
+      "sources": ["https://mirror.stream.centos.org/SIGs/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    }
+  ]
+}

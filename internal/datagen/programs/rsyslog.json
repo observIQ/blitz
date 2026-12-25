@@ -1,0 +1,15 @@
+{
+  "name": "rsyslog",
+  "rows": [
+    {
+      "for": ["debian_family", "redhat_family"],
+      "package": "rsyslog",
+      "unit": "rsyslog",
+      "description": "System Logging Service",
+      "path": "/usr/sbin/rsyslogd",
+      "account": "root",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/", "https://dl.rockylinux.org/pub/rocky/10.3/BaseOS/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    },
+    {"for": ["ubuntu"], "account": "syslog", "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/"]}
+  ]
+}

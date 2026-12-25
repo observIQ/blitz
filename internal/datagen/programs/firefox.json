@@ -1,0 +1,147 @@
+{
+  "name": "Mozilla Firefox",
+  "vendor": "Mozilla Foundation",
+  "rows": [
+    {
+      "for": ["ubuntu"],
+      "path": "/snap/firefox/current/usr/lib/firefox/firefox",
+      "install": "/snap/firefox/current",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/focal/", "https://snapcraft.io/firefox"]
+    },
+    {
+      "for": ["ubuntu 20.04"],
+      "package": "firefox",
+      "versions": ["75.0", "136.0"],
+      "path": "/usr/lib/firefox/firefox",
+      "install": "/usr/lib/firefox",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/focal/", "http://archive.ubuntu.com/ubuntu/dists/focal-updates/"]
+    },
+    {
+      "for": ["ubuntu 22.04-26.10"],
+      "package": "firefox snap, channel latest/stable. The firefox package of Ubuntu only installs it",
+      "versions": ["160.0.1", "161.0", "161.0.1", "162.0", "162.0.1", "162.0.2"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "https://api.snapcraft.io/v2/snaps/info/firefox", "https://product-details.mozilla.org/1.0/firefox.json"],
+      "note": "Snaps update themselves, so every release has the newest one."
+    },
+    {
+      "for": ["debian"],
+      "path": "/usr/lib/firefox-esr/firefox-esr",
+      "install": "/usr/lib/firefox-esr",
+      "sources": ["http://deb.debian.org/debian/dists/trixie/"]
+    },
+    {
+      "for": ["debian 11"],
+      "package": "firefox-esr",
+      "versions": ["115.14.0", "140.14.0"],
+      "sources": ["http://deb.debian.org/debian/dists/bullseye/", "http://security.debian.org/debian-security/dists/bullseye-security/"]
+    },
+    {
+      "for": ["debian 12"],
+      "package": "firefox-esr",
+      "versions": ["140.12.0", "153.9.0"],
+      "sources": ["http://deb.debian.org/debian/dists/bookworm/", "http://security.debian.org/debian-security/dists/bookworm-security/"]
+    },
+    {
+      "for": ["debian 13"],
+      "package": "firefox-esr",
+      "versions": ["153.5.1", "153.9.0"],
+      "sources": ["http://deb.debian.org/debian/dists/trixie/", "http://security.debian.org/debian-security/dists/trixie-security/"]
+    },
+    {
+      "for": ["redhat_family"],
+      "path": "/usr/lib64/firefox/firefox",
+      "install": "/usr/lib64/firefox",
+      "sources": ["https://dl.rockylinux.org/pub/rocky/10.3/AppStream/x86_64/os/", "https://dl.rockylinux.org/pub/rocky/9.9/AppStream/x86_64/os/", "https://dl.rockylinux.org/pub/rocky/8.10/AppStream/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 8"],
+      "package": "firefox",
+      "versions": ["115.10.0", "115.11.0", "115.12.0", "115.13.0", "115.14.0", "128.2.0", "128.3.0", "128.3.1", "128.4.0", "128.5.1", "128.6.0", "128.7.0", "128.8.0", "128.9.0", "128.10.0", "128.10.1", "128.11.0", "128.12.0", "128.13.0", "128.14.0", "140.3.0", "140.4.0", "140.5.0", "140.6.0", "140.7.0", "140.8.0", "140.9.0", "140.9.1", "140.10.0", "140.10.1", "140.10.2", "140.11.0", "140.12.0", "140.13.0", "140.14.0", "140.15.0", "140.16.0", "140.17.0", "153.5.0", "153.6.0", "153.7.0", "153.8.0", "153.9.0"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/8.10/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/8.10/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.4"],
+      "package": "firefox",
+      "versions": ["115.10.0", "115.11.0", "115.12.0", "115.13.0", "115.14.0", "128.2.0", "128.3.0", "128.3.1", "128.4.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.4/AppStream/x86_64/os/", "https://vault.almalinux.org/9.4/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.5"],
+      "package": "firefox",
+      "versions": ["128.4.0", "128.5.1", "128.6.0", "128.7.0", "128.8.0", "128.9.0", "128.10.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.5/AppStream/x86_64/os/", "https://vault.almalinux.org/9.5/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.6"],
+      "package": "firefox",
+      "versions": ["128.10.0", "128.10.1", "128.11.0", "128.12.0", "128.13.0", "128.14.0", "140.3.0", "140.4.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.6/AppStream/x86_64/os/", "https://vault.almalinux.org/9.6/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.7"],
+      "package": "firefox",
+      "versions": ["140.4.0", "140.5.0", "140.6.0", "140.7.0", "140.8.0", "140.9.0", "140.9.1", "140.10.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.7/AppStream/x86_64/os/", "https://vault.almalinux.org/9.7/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.8"],
+      "package": "firefox",
+      "versions": ["140.10.1", "140.10.2", "140.11.0", "140.12.0", "140.13.0", "140.14.0", "140.15.0", "140.16.0", "140.17.0", "153.5.0", "153.6.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.8/AppStream/x86_64/os/", "https://vault.almalinux.org/9.8/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9"],
+      "package": "firefox",
+      "versions": ["153.6.0", "153.7.0", "153.8.0", "153.9.0"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/9.9/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/9.9/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10.0"],
+      "package": "firefox",
+      "versions": ["128.10.0", "128.10.1", "128.11.0", "128.12.0", "128.13.0", "128.14.0", "140.3.0", "140.4.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/10.0/AppStream/x86_64/os/", "https://vault.almalinux.org/10.0/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10.1"],
+      "package": "firefox",
+      "versions": ["140.4.0", "140.5.0", "140.6.0", "140.7.0", "140.8.0", "140.9.0", "140.9.1", "140.10.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/10.1/AppStream/x86_64/os/", "https://vault.almalinux.org/10.1/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10.2"],
+      "package": "firefox",
+      "versions": ["140.10.1", "140.10.2", "140.11.0", "140.12.0", "140.13.0", "140.14.0", "140.15.0", "140.16.0", "140.17.0", "153.5.0", "153.6.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/10.2/AppStream/x86_64/os/", "https://vault.almalinux.org/10.2/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10"],
+      "package": "firefox",
+      "versions": ["153.6.0", "153.7.0", "153.8.0", "153.9.0"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/10.3/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["fedora 42"],
+      "package": "firefox",
+      "versions": ["136.0.3", "151.0"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/42/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 43"],
+      "package": "firefox",
+      "versions": ["143.0.3", "161.0"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/43/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/43/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 44"],
+      "package": "firefox",
+      "versions": ["150.0", "162.0.2"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 45"],
+      "package": "firefox",
+      "versions": ["158.0.1", "162.0.2"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/x86_64/"]
+    }
+  ]
+}

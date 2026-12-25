@@ -1,0 +1,159 @@
+{
+  "name": "Thunderbird",
+  "vendor": "Mozilla Foundation",
+  "rows": [
+    {
+      "for": ["debian_family"],
+      "path": "/usr/lib/thunderbird/thunderbird",
+      "install": "/usr/lib/thunderbird",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/jammy/", "http://deb.debian.org/debian/dists/trixie/"]
+    },
+    {
+      "for": ["ubuntu 20.04"],
+      "package": "thunderbird",
+      "versions": ["68.7.0", "115.18.0"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/focal/", "http://archive.ubuntu.com/ubuntu/dists/focal-updates/"]
+    },
+    {
+      "for": ["ubuntu 22.04"],
+      "package": "thunderbird",
+      "versions": ["91.8.0", "140.7.1"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/jammy/", "http://archive.ubuntu.com/ubuntu/dists/jammy-updates/"]
+    },
+    {
+      "for": ["ubuntu 24.04+"],
+      "path": "/snap/thunderbird/current/usr/lib/thunderbird/thunderbird",
+      "install": "/snap/thunderbird/current",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/noble/", "https://snapcraft.io/thunderbird"]
+    },
+    {
+      "for": ["ubuntu 24.04-26.10"],
+      "package": "thunderbird snap, channel latest/stable. The thunderbird package of Ubuntu only installs it",
+      "versions": ["160.0", "161.0", "162.0"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "https://api.snapcraft.io/v2/snaps/info/thunderbird", "https://product-details.mozilla.org/1.0/thunderbird.json"],
+      "note": "Snaps update themselves, so every release has the newest one."
+    },
+    {
+      "for": ["debian 11"],
+      "package": "thunderbird",
+      "versions": ["115.12.0", "140.14.0"],
+      "sources": ["http://deb.debian.org/debian/dists/bullseye/", "http://security.debian.org/debian-security/dists/bullseye-security/"]
+    },
+    {
+      "for": ["debian 12"],
+      "package": "thunderbird",
+      "versions": ["140.12.0", "153.9.0"],
+      "sources": ["http://deb.debian.org/debian/dists/bookworm/", "http://security.debian.org/debian-security/dists/bookworm-security/"]
+    },
+    {
+      "for": ["debian 13"],
+      "package": "thunderbird",
+      "versions": ["140.12.0", "153.9.0"],
+      "sources": ["http://deb.debian.org/debian/dists/trixie/", "http://security.debian.org/debian-security/dists/trixie-security/"]
+    },
+    {
+      "for": ["redhat_family"],
+      "path": "/usr/lib64/thunderbird/thunderbird",
+      "install": "/usr/lib64/thunderbird",
+      "sources": ["https://dl.rockylinux.org/pub/rocky/10.3/AppStream/x86_64/os/", "https://dl.rockylinux.org/pub/rocky/9.9/AppStream/x86_64/os/", "https://dl.rockylinux.org/pub/rocky/8.10/AppStream/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 8"],
+      "package": "thunderbird",
+      "versions": ["115.10.0", "115.11.0", "115.12.1", "115.13.0", "115.14.0", "128.2.0", "128.3.0", "128.3.1", "128.4.0", "128.5.0", "128.6.0", "128.7.0", "128.8.0", "128.9.0", "128.9.2", "128.10.0", "128.10.1", "128.11.0", "128.12.0", "128.13.0", "128.14.0", "140.3.0", "140.4.0", "140.5.0", "140.6.0", "140.7.0", "140.8.0", "140.9.0", "140.9.1", "140.10.0", "140.10.1", "140.11.0", "140.12.0", "140.13.0", "140.14.0", "140.16.0", "140.17.0", "153.5.0", "153.6.0", "153.7.0", "153.8.0", "153.9.0"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/8.10/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/8.10/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.4"],
+      "package": "thunderbird",
+      "versions": ["115.10.0", "115.11.0", "115.12.1", "115.13.0", "115.14.0", "128.2.0", "128.3.0", "128.3.1", "128.4.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.4/AppStream/x86_64/os/", "https://vault.almalinux.org/9.4/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.5"],
+      "package": "thunderbird",
+      "versions": ["128.4.0", "128.5.0", "128.6.0", "128.7.0", "128.8.0", "128.9.0", "128.9.2", "128.10.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.5/AppStream/x86_64/os/", "https://vault.almalinux.org/9.5/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.6"],
+      "package": "thunderbird",
+      "versions": ["128.10.0", "128.10.1", "128.11.0", "128.12.0", "128.13.0", "128.14.0", "140.3.0", "140.4.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.6/AppStream/x86_64/os/", "https://vault.almalinux.org/9.6/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.7"],
+      "package": "thunderbird",
+      "versions": ["140.4.0", "140.5.0", "140.6.0", "140.7.0", "140.8.0", "140.9.0", "140.9.1", "140.10.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.7/AppStream/x86_64/os/", "https://vault.almalinux.org/9.7/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.8"],
+      "package": "thunderbird",
+      "versions": ["140.10.1", "140.11.0", "140.12.0", "140.13.0", "140.14.0", "140.16.0", "140.17.0", "153.5.0", "153.6.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.8/AppStream/x86_64/os/", "https://vault.almalinux.org/9.8/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9"],
+      "package": "thunderbird",
+      "versions": ["153.6.0", "153.7.0", "153.8.0", "153.9.0"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/9.9/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/9.9/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10.0"],
+      "package": "thunderbird",
+      "versions": ["128.10.0", "128.10.1", "128.11.0", "128.12.0", "128.13.0", "128.14.0", "140.3.0", "140.4.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/10.0/AppStream/x86_64/os/", "https://vault.almalinux.org/10.0/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10.1"],
+      "package": "thunderbird",
+      "versions": ["140.4.0", "140.5.0", "140.6.0", "140.7.0", "140.8.0", "140.9.0", "140.9.1", "140.10.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/10.1/AppStream/x86_64/os/", "https://vault.almalinux.org/10.1/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10.2"],
+      "package": "thunderbird",
+      "versions": ["140.10.1", "140.11.0", "140.12.0", "140.13.0", "140.14.0", "140.16.0", "140.17.0", "153.5.0", "153.6.0"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/10.2/AppStream/x86_64/os/", "https://vault.almalinux.org/10.2/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10"],
+      "package": "thunderbird",
+      "versions": ["153.6.0", "153.7.0", "153.8.0", "153.9.0"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/10.3/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/10.3/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["fedora 42"],
+      "package": "thunderbird",
+      "versions": ["128.8.0", "149.0.1"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/42/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 43"],
+      "package": "thunderbird",
+      "versions": ["140.3.0", "158.0"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/43/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/43/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 44"],
+      "package": "thunderbird",
+      "versions": ["148.0", "162.0"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 45"],
+      "package": "thunderbird",
+      "versions": ["156.0", "162.0"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/x86_64/"]
+    },
+    {
+      "for": ["ubuntu 24.04-26.10"],
+      "arch": "arm64",
+      "package": "thunderbird snap, channel latest/stable. The thunderbird package of Ubuntu only installs it",
+      "versions": ["160.0", "161.0"],
+      "sources": ["https://snapcraft.io/thunderbird", "https://api.snapcraft.io/v2/snaps/info/thunderbird"],
+      "note": "162.0 has not left the candidate channel for arm64."
+    }
+  ]
+}

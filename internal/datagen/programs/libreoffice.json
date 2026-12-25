@@ -1,0 +1,117 @@
+{
+  "name": "LibreOffice",
+  "vendor": "The Document Foundation",
+  "rows": [
+    {
+      "for": ["debian_family"],
+      "path": "/usr/lib/libreoffice/program/soffice",
+      "install": "/usr/lib/libreoffice",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/"]
+    },
+    {
+      "for": ["ubuntu 20.04"],
+      "package": "libreoffice",
+      "versions": ["6.4.2", "6.4.7"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/focal/", "http://archive.ubuntu.com/ubuntu/dists/focal-updates/"]
+    },
+    {
+      "for": ["ubuntu 22.04"],
+      "package": "libreoffice",
+      "versions": ["7.3.2", "7.3.7"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/jammy/", "http://archive.ubuntu.com/ubuntu/dists/jammy-updates/"]
+    },
+    {
+      "for": ["ubuntu 24.04"],
+      "package": "libreoffice",
+      "versions": ["24.2.2", "24.2.7"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/noble/", "http://archive.ubuntu.com/ubuntu/dists/noble-updates/"]
+    },
+    {
+      "for": ["ubuntu 25.10"],
+      "package": "libreoffice",
+      "versions": ["25.8.1", "25.8.7"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/questing/", "http://archive.ubuntu.com/ubuntu/dists/questing-updates/"]
+    },
+    {
+      "for": ["ubuntu 26.04"],
+      "package": "libreoffice",
+      "versions": ["26.2.2.2", "26.2.6.3", "26.2.7.3"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://archive.ubuntu.com/ubuntu/dists/resolute-updates/"]
+    },
+    {
+      "for": ["ubuntu 26.10"],
+      "package": "libreoffice",
+      "versions": ["26.8.1.1", "26.8.2.2"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/stonking/", "http://archive.ubuntu.com/ubuntu/dists/stonking-updates/"]
+    },
+    {
+      "for": ["debian 11"],
+      "package": "libreoffice",
+      "versions": ["7.0.4"],
+      "sources": ["http://deb.debian.org/debian/dists/bullseye/", "http://security.debian.org/debian-security/dists/bullseye-security/"]
+    },
+    {
+      "for": ["debian 12"],
+      "package": "libreoffice",
+      "versions": ["7.4.7"],
+      "sources": ["http://deb.debian.org/debian/dists/bookworm/", "http://security.debian.org/debian-security/dists/bookworm-security/"]
+    },
+    {
+      "for": ["debian 13"],
+      "package": "libreoffice",
+      "versions": ["25.2.3", "26.8.3.1"],
+      "sources": ["http://deb.debian.org/debian/dists/trixie/", "http://security.debian.org/debian-security/dists/trixie-security/"]
+    },
+    {
+      "for": ["redhat_family"],
+      "path": "/usr/lib64/libreoffice/program/soffice",
+      "install": "/usr/lib64/libreoffice",
+      "sources": ["https://dl.rockylinux.org/pub/rocky/9.9/AppStream/x86_64/os/", "https://dl.rockylinux.org/pub/rocky/8.10/AppStream/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 8"],
+      "package": "libreoffice",
+      "versions": ["6.4.7.2", "7.1.8.1"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/8.10/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/8.10/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9"],
+      "package": "libreoffice",
+      "versions": ["7.1.8.1"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/9.9/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/9.9/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10"],
+      "package": "flatpak org.libreoffice.LibreOffice of Flathub",
+      "versions": ["26.8.3.1", "26.8.4.1"],
+      "path": "/var/lib/flatpak/app/org.libreoffice.LibreOffice/current/active/files/libreoffice/program/soffice",
+      "install": "/var/lib/flatpak/app/org.libreoffice.LibreOffice",
+      "sources": ["https://flathub.org/apps/org.libreoffice.LibreOffice", "https://github.com/flathub/org.libreoffice.LibreOffice", "https://dl.rockylinux.org/pub/rocky/10.3/AppStream/x86_64/os/"],
+      "note": "The distributions have no package since release 10."
+    },
+    {
+      "for": ["fedora 42"],
+      "package": "libreoffice",
+      "versions": ["25.2.2.2", "25.2.7.2"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/42/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 43"],
+      "package": "libreoffice",
+      "versions": ["25.8.1.1", "25.8.7.3"],
+      "sources": ["https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/43/Everything/x86_64/os/", "https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/43/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 44"],
+      "package": "libreoffice",
+      "versions": ["26.2.1.2", "26.2.7.3"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/"]
+    },
+    {
+      "for": ["fedora 45"],
+      "package": "libreoffice",
+      "versions": ["26.8.1.1", "26.8.4.1"],
+      "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/x86_64/"]
+    }
+  ]
+}

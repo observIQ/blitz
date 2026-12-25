@@ -1,6 +1,9 @@
 package datagen
 
-import "math/rand"
+import (
+	"math/rand"
+	"slices"
+)
 
 // ServiceStartType represents the startup type of a Windows/Linux service.
 type ServiceStartType string
@@ -37,7 +40,7 @@ var dcServices = []serviceTemplate{
 	{"DNS", "DNS Server", `C:\Windows\System32\dns.exe`, StartAutomatic, "LocalSystem"},
 	{"KDC", "Kerberos Key Distribution Center", `C:\Windows\System32\lsass.exe`, StartAutomatic, "LocalSystem"},
 	{"Netlogon", "Net Logon", `C:\Windows\System32\netlogon.dll`, StartAutomatic, "LocalSystem"},
-	{"DFS", "DFS Replication", `C:\Windows\System32\dfsr.exe`, StartAutomatic, `NT AUTHORITY\NETWORK SERVICE`},
+	{"DFS", "DFS Replication", `C:\Windows\System32\dfsrs.exe`, StartAutomatic, `NT AUTHORITY\NETWORK SERVICE`},
 	{"W32Time", "Windows Time", `C:\Windows\System32\w32time.dll`, StartAutomatic, `NT AUTHORITY\LOCAL SERVICE`},
 	{"EventLog", "Windows Event Log", `C:\Windows\System32\wevtsvc.dll`, StartAutomatic, `NT AUTHORITY\LOCAL SERVICE`},
 	{"CertSvc", "Active Directory Certificate Services", `C:\Windows\System32\certsrv.exe`, StartAutomatic, "LocalSystem"},
@@ -45,9 +48,9 @@ var dcServices = []serviceTemplate{
 
 var windowsServerServices = []serviceTemplate{
 	{"W3SVC", "World Wide Web Publishing Service", `C:\Windows\System32\inetsrv\iisw3adm.dll`, StartAutomatic, "LocalSystem"},
-	{"MSSQLSERVER", "SQL Server (MSSQLSERVER)", `C:\Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\Binn\sqlservr.exe`, StartAutomatic, `NT SERVICE\MSSQLSERVER`},
+	{"MSSQLSERVER", "SQL Server (MSSQLSERVER)", `C:\Program Files\Microsoft SQL Server\MSSQL15.MSSQLSERVER\MSSQL\Binn\sqlservr.exe`, StartAutomatic, `NT SERVICE\MSSQLSERVER`},
 	{"Spooler", "Print Spooler", `C:\Windows\System32\spoolsv.exe`, StartAutomatic, "LocalSystem"},
-	{"WinRM", "Windows Remote Management (WS-Management)", `C:\Windows\System32\winrm.cmd`, StartAutomatic, `NT AUTHORITY\NETWORK SERVICE`},
+	{"WinRM", "Windows Remote Management (WS-Management)", `C:\Windows\System32\WsmSvc.dll`, StartAutomatic, `NT AUTHORITY\NETWORK SERVICE`},
 	{"WinDefend", "Windows Defender Antivirus Service", `C:\Program Files\Windows Defender\MsMpEng.exe`, StartAutomatic, "LocalSystem"},
 	{"EventLog", "Windows Event Log", `C:\Windows\System32\wevtsvc.dll`, StartAutomatic, `NT AUTHORITY\LOCAL SERVICE`},
 	{"W32Time", "Windows Time", `C:\Windows\System32\w32time.dll`, StartAutomatic, `NT AUTHORITY\LOCAL SERVICE`},
@@ -64,22 +67,14 @@ var windowsWorkstationServices = []serviceTemplate{
 	{"Schedule", "Task Scheduler", `C:\Windows\System32\schedsvc.dll`, StartAutomatic, "LocalSystem"},
 }
 
-var linuxServerServices = []serviceTemplate{
-	{"sshd", "OpenSSH server daemon", "/usr/sbin/sshd", StartAutomatic, "root"},
-	{"nginx", "A high performance web server", "/usr/sbin/nginx", StartAutomatic, "www-data"},
-	{"postgresql", "PostgreSQL RDBMS", "/usr/lib/postgresql/16/bin/postgres", StartAutomatic, "postgres"},
-	{"docker", "Docker Application Container Engine", "/usr/bin/dockerd", StartAutomatic, "root"},
-	{"cron", "Regular background program processing daemon", "/usr/sbin/cron", StartAutomatic, "root"},
-	{"rsyslog", "System Logging Service", "/usr/sbin/rsyslogd", StartAutomatic, "syslog"},
-	{"systemd-journald", "Journal Service", "/lib/systemd/systemd-journald", StartAutomatic, "root"},
-	{"prometheus-node-exporter", "Prometheus Node Exporter", "/usr/bin/prometheus-node-exporter", StartAutomatic, "prometheus"},
-}
-
-var linuxWorkstationServices = []serviceTemplate{
-	{"sshd", "OpenSSH server daemon", "/usr/sbin/sshd", StartAutomatic, "root"},
-	{"cron", "Regular background program processing daemon", "/usr/sbin/cron", StartAutomatic, "root"},
-	{"NetworkManager", "Network Manager", "/usr/sbin/NetworkManager", StartAutomatic, "root"},
-}
+// The names of the services of Linux machines, as in programs.go.
+var (
+	linuxServerServices = []string{
+		ProgramSSH, AppNginx, AppPostgreSQL, AppDocker, ProgramCron, ProgramSyslog, ProgramJournal, ProgramNodeExporter,
+	}
+	linuxWorkstationServices = []string{ProgramSSH, ProgramCron, ProgramNetworkManager}
+	openStackServices        = []string{ProgramLibvirt, ProgramNova, ProgramNeutron, ProgramSSH, ProgramTime}
+)
 
 // extendedServerServices holds the bespoke server-role daemon sets for the
 // added OSes. Each is the authentic daemon roster for that platform, so a
@@ -118,7 +113,6 @@ var extendedServerServices = map[OSType][]serviceTemplate{
 		{"cron", "Clock Daemon", "/usr/sbin/cron", StartAutomatic, "root"},
 		{"ntpd", "Network Time Protocol Daemon", "/usr/sbin/ntpd", StartAutomatic, "root"},
 		{"pf", "Packet Filter Firewall", "/sbin/pfctl", StartAutomatic, "root"},
-		{"nginx", "nginx web server", "/usr/local/sbin/nginx", StartAutomatic, "www"},
 	},
 	OSOpenBSD: {
 		{"sshd", "OpenSSH Daemon", "/usr/sbin/sshd", StartAutomatic, "root"},
@@ -141,16 +135,10 @@ var extendedServerServices = map[OSType][]serviceTemplate{
 		{"sshd", "OpenSSH Daemon", "/usr/sbin/sshd", StartAutomatic, "root"},
 		{"chronyd", "NTP Client (chrony)", "/usr/sbin/chronyd", StartAutomatic, "chrony"},
 	},
-	OSOpenStackKVM: {
-		{"libvirtd", "libvirt Virtualization Daemon", "/usr/sbin/libvirtd", StartAutomatic, "root"},
-		{"openstack-nova-compute", "OpenStack Nova Compute", "/usr/bin/nova-compute", StartAutomatic, "nova"},
-		{"neutron-openvswitch-agent", "OpenStack Neutron Open vSwitch Agent", "/usr/bin/neutron-openvswitch-agent", StartAutomatic, "neutron"},
-		{"sshd", "OpenSSH Daemon", "/usr/sbin/sshd", StartAutomatic, "root"},
-		{"chronyd", "NTP Client (chrony)", "/usr/sbin/chronyd", StartAutomatic, "chrony"},
-	},
 }
 
 // GenerateServicesForSystem returns services appropriate for the given OS and role.
+// Those of Linux have the names, paths and accounts of the distribution of o.
 //
 // A Windows domain controller always receives every entry in dcServices: NTDS,
 // DNS, KDC, Netlogon and the rest are AD-critical and a DC with any of them
@@ -158,7 +146,8 @@ var extendedServerServices = map[OSType][]serviceTemplate{
 // Linux gets its services from the Samba release instead (see samba.go). For
 // other roles, services are emitted as a random subset of the template list
 // so different hosts of the same role have variation.
-func GenerateServicesForSystem(r *rand.Rand, os OSType, role SystemRole, hostname string) []*ServiceIdentity {
+func GenerateServicesForSystem(r *rand.Rand, o OSInfo, role SystemRole, hostname string) []*ServiceIdentity {
+	os := o.Type
 	var templates []serviceTemplate
 	subsetEligible := true
 
@@ -171,13 +160,20 @@ func GenerateServicesForSystem(r *rand.Rand, os OSType, role SystemRole, hostnam
 	case os == OSWindows && role == RoleWorkstation:
 		templates = windowsWorkstationServices
 	case os == OSLinux && role == RoleServer:
-		templates = linuxServerServices
+		templates = programServices(o, linuxServerServices...)
 	case os == OSLinux && role == RoleWorkstation:
-		templates = linuxWorkstationServices
+		templates = programServices(o, linuxWorkstationServices...)
+	case os == OSLinux:
+		templates = programServices(o, ProgramSSH) // routers
+	case os == OSOpenStackKVM && role == RoleServer:
+		templates = programServices(o, openStackServices...)
 	case role == RoleServer && extendedServerServices[os] != nil:
 		templates = extendedServerServices[os]
+		if os == OSFreeBSD {
+			templates = slices.Concat(templates, programServices(o, AppNginx))
+		}
 	default:
-		// Router, macOS, or a non-server role on an expanded OS — minimal services
+		// macOS, or a non-server role on an expanded OS: minimal services
 		templates = []serviceTemplate{
 			{"sshd", "OpenSSH server daemon", "/usr/sbin/sshd", StartAutomatic, "root"},
 		}

@@ -40,7 +40,7 @@ func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.L
 	ctx, span := node.StartSpan(ctx, "blitz.environment.share")
 	defer func() { coordination.EndSpan(span, err) }()
 	coord, gens := cfg.Coordination, cfg.EffectiveGenerators()
-	if coord.Instance != coord.EnvironmentProvider && cfg.Environment != (config.EnvironmentConfig{}) {
+	if coord.Instance != coord.EnvironmentProvider && !reflect.ValueOf(cfg.Environment).IsZero() {
 		logger.Warn("this instance's environment settings are not used, those of the provider are",
 			zap.String("provider", coord.EnvironmentProvider))
 	}

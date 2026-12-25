@@ -1,0 +1,138 @@
+{
+  "name": "Redis",
+  "vendor": "Redis Ltd.",
+  "rows": [
+    {
+      "for": ["debian_family"],
+      "unit": "redis-server",
+      "description": "Advanced key-value store",
+      "path": "/usr/bin/redis-server",
+      "account": "redis",
+      "data": "/var/lib/redis",
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://deb.debian.org/debian/dists/trixie/"]
+    },
+    {
+      "for": ["ubuntu 20.04"],
+      "package": "redis-server",
+      "versions": ["5.0.7"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/focal/", "http://archive.ubuntu.com/ubuntu/dists/focal-updates/"]
+    },
+    {
+      "for": ["ubuntu 22.04"],
+      "package": "redis-server",
+      "versions": ["6.0.16"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/jammy/", "http://archive.ubuntu.com/ubuntu/dists/jammy-updates/"]
+    },
+    {
+      "for": ["ubuntu 24.04"],
+      "package": "redis-server",
+      "versions": ["7.0.15"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/noble/", "http://archive.ubuntu.com/ubuntu/dists/noble-updates/"]
+    },
+    {
+      "for": ["ubuntu 25.10"],
+      "package": "redis-server",
+      "versions": ["8.0.2"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/questing/", "http://archive.ubuntu.com/ubuntu/dists/questing-updates/"]
+    },
+    {
+      "for": ["ubuntu 26.04"],
+      "package": "redis-server",
+      "versions": ["8.0.5"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/resolute/", "http://archive.ubuntu.com/ubuntu/dists/resolute-updates/"]
+    },
+    {
+      "for": ["ubuntu 26.10"],
+      "package": "redis-server",
+      "versions": ["8.0.6"],
+      "sources": ["http://archive.ubuntu.com/ubuntu/dists/stonking/", "http://archive.ubuntu.com/ubuntu/dists/stonking-updates/"]
+    },
+    {
+      "for": ["debian 11"],
+      "package": "redis-server",
+      "versions": ["6.0.16"],
+      "sources": ["http://deb.debian.org/debian/dists/bullseye/", "http://security.debian.org/debian-security/dists/bullseye-security/"]
+    },
+    {
+      "for": ["debian 12"],
+      "package": "redis-server",
+      "versions": ["7.0.15"],
+      "sources": ["http://deb.debian.org/debian/dists/bookworm/", "http://security.debian.org/debian-security/dists/bookworm-security/"]
+    },
+    {
+      "for": ["debian 13"],
+      "package": "redis-server",
+      "versions": ["8.0.2"],
+      "sources": ["http://deb.debian.org/debian/dists/trixie/", "http://security.debian.org/debian-security/dists/trixie-security/"]
+    },
+    {
+      "for": ["redhat_family"],
+      "unit": "redis",
+      "description": "Advanced key-value store",
+      "path": "/usr/bin/redis-server",
+      "account": "redis",
+      "data": "/var/lib/redis",
+      "sources": ["https://packages.redis.io/rpm/rockylinux10/"]
+    },
+    {
+      "for": ["redhat_family 8-9"],
+      "description": "Redis persistent key-value database",
+      "sources": ["https://dl.rockylinux.org/pub/rocky/8.10/AppStream/x86_64/os/", "https://dl.rockylinux.org/pub/rocky/9.9/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 8"],
+      "package": "redis, module stream 5, which is the default",
+      "versions": ["5.0.3"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/8.10/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/8.10/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.4"],
+      "package": "redis",
+      "versions": ["6.2.7"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.4/AppStream/x86_64/os/", "https://vault.almalinux.org/9.4/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.5"],
+      "package": "redis",
+      "versions": ["6.2.7", "6.2.17"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.5/AppStream/x86_64/os/", "https://vault.almalinux.org/9.5/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.6"],
+      "package": "redis",
+      "versions": ["6.2.18", "6.2.19", "6.2.20"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.6/AppStream/x86_64/os/", "https://vault.almalinux.org/9.6/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.7"],
+      "package": "redis",
+      "versions": ["6.2.20"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.7/AppStream/x86_64/os/", "https://vault.almalinux.org/9.7/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9.8"],
+      "package": "redis",
+      "versions": ["6.2.20", "6.2.22", "6.2.24"],
+      "sources": ["https://dl.rockylinux.org/vault/rocky/9.8/AppStream/x86_64/os/", "https://vault.almalinux.org/9.8/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 9"],
+      "package": "redis",
+      "versions": ["6.2.24"],
+      "sources": ["https://dl.rockylinux.org/pub/rocky/9.9/AppStream/x86_64/os/", "https://repo.almalinux.org/almalinux/9.9/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["redhat_family 10"],
+      "package": "redis of packages.redis.io for Rocky Linux 10",
+      "versions": ["8.8.0", "8.8.1", "8.8.2", "8.8.3", "8.8.4", "8.8.5", "8.8.6"],
+      "sources": ["https://packages.redis.io/rpm/rockylinux10/"],
+      "note": "The distributions have valkey and no redis."
+    },
+    {
+      "for": ["fedora 42-45"],
+      "compiled": "Fedora has valkey and no redis, and packages.redis.io has no packages for Fedora. These are the ones for Rocky Linux 10.",
+      "versions": ["8.8.0", "8.8.1", "8.8.2", "8.8.3", "8.8.4", "8.8.5", "8.8.6"],
+      "sources": ["https://packages.redis.io/rpm/rockylinux10/", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/"]
+    }
+  ]
+}
