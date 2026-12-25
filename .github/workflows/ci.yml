@@ -63,6 +63,13 @@ jobs:
               - 'package/**'
               - 'config/**'
               - 'weaver/**'
+              # The generated metric code and its pages come from these.
+              - 'weaver-*.yaml'
+              - '**/monitoring/*.yaml'
+              - '**/monitoring.md'
+              - '.revive.toml'
+              - 'scripts/**' # Two of the checks are scripts.
+              - '**/testdata/**'
               - 'proto/**'
               - 'buf*.yaml'
               - 'generator/**/data_library/**'
@@ -71,6 +78,7 @@ jobs:
               - 'sdk/go/**'
               - 'sdk/lua/**'
               # Tests compare the code with these.
+              - 'docs/capacity.md'
               - 'docs/os-releases.md'
               - 'docs/plugin-interface.md'
               - 'docs/PLUGIN_AUTHORING.md' # Has commands and code that a test runs.

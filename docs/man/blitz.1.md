@@ -22,8 +22,8 @@ Configuration can be supplied via a YAML file, flags, or environment variables.
 **blitz control** reads and changes the load of a running blitz that has
 **control.enabled** set. See *Controlling a Running Blitz* below.
 
-**blitz capacity** measures how much a Splunk HEC endpoint takes. See *Measuring a
-Splunk HEC Endpoint* below.
+**blitz capacity** measures how much the target of an output takes. See *Measuring
+What a Target Takes* below.
 
 # EXIT STATUS
 

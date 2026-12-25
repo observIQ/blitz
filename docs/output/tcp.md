@@ -28,6 +28,10 @@ TLS is disabled by default. To enable it, set `enableTLS: true`. The server's ce
 | `output.tcp.tls.skipVerify` | `--output-tcp-tls-skip-verify` | `BLITZ_OUTPUT_TCP_TLS_SKIP_VERIFY` | `false` | Whether to skip TLS certificate verification (not recommended for production) |
 | `output.tcp.tls.minVersion` | `--output-tcp-tls-min-version` | `BLITZ_OUTPUT_TCP_TLS_MIN_VERSION` | `1.2` | Minimum TLS version. Valid values: `1.2`, `1.3` |
 
+## How Much a Receiver Takes
+
+`blitz capacity` measures at which rate the receiver takes lines. It has no answer that confirms them. See [Measuring What a Target Takes](../capacity.md).
+
 ## Example Configuration
 
 ### Basic TCP Output

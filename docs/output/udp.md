@@ -15,6 +15,10 @@ The UDP output does not mutate data; it sends log records as-is over UDP connect
 | `output.udp.port` | `--output-udp-port` | `BLITZ_OUTPUT_UDP_PORT` | `0` | UDP target port (1-65535) |
 | `output.udp.workers` | `--output-udp-workers` | `BLITZ_OUTPUT_UDP_WORKERS` | `1` | Number of UDP output workers (must be ≥ 0) |
 
+## How Fast Blitz Sends
+
+`blitz capacity` measures how many datagrams this machine can send in a second. It cannot see which of them are lost. See [Measuring What a Target Takes](../capacity.md).
+
 ## Example Configuration
 
 ```yaml

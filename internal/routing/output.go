@@ -14,6 +14,7 @@ import (
 	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/capacity"
 	"github.com/observiq/blitz/internal/pluginhost"
 	"github.com/observiq/blitz/output"
 	pluginv1 "github.com/observiq/blitz/proto/blitz/plugin/v1"
@@ -140,6 +141,16 @@ func (m *Outputs) Signals() []telemetry.Type {
 	return signals
 }
 
+// Measurable returns the output for a measurement of its capacity, and the name of its
+// plugin. It is nil unless there is only one plugin, and that has no other capability. A
+// nil m stands for no plugin that is an output.
+func (m *Outputs) Measurable() (capacity.Output, string) {
+	if m == nil || len(m.outputs) != 1 || len(m.translators) > 0 || !m.outputs[0].only || !m.outputs[0].alone {
+		return nil, ""
+	}
+	return m.outputs[0], m.outputs[0].plugin.Name()
+}
+
 // CheckUse returns an error for each plugin that would get no record, as there is
 // for a built-in output. signals are what the generators make. If the plugin has
 // other capabilities the user may want those, so it is only logged.
@@ -218,6 +229,7 @@ type pluginOutput struct {
 	tel     embed.TelemetrySettings
 	logger  *zap.Logger // samples each message
 	metrics *output.Metrics
+	probe   capacity.Probe
 	waiting atomic.Int64 // records in the queue
 
 	pair   *pluginv1.Translation // nil for an output
@@ -470,6 +482,8 @@ func (o *pluginOutput) deliver(batch []*parcelRecord, size int) {
 	case o.ctx.Err() != nil:
 		o.lost += len(lost) // Stop reports them all at once.
 		return
+	case errors.Is(err, capacity.ErrEnded):
+		return
 	case err != nil:
 		o.logger.Warn("the plugin did not take a batch", zap.Int("records", len(batch)), zap.Error(err))
 	}
@@ -482,6 +496,9 @@ func (o *pluginOutput) deliver(batch []*parcelRecord, size int) {
 // only after UNAVAILABLE, which is also what a crash in the middle of it gives. It
 // returns the reasons of rejected records by their position.
 func (o *pluginOutput) send(ctx context.Context, req *pluginv1.ConsumeRequest, kind string, size int, results *results) (map[int]string, error) {
+	if m := o.probe.Meter(); m != nil {
+		return o.sendMeasured(ctx, m, req, size, results)
+	}
 	wait := firstRetry
 	for try := 1; ; {
 		if err := o.awaitPlugin(ctx); err != nil {

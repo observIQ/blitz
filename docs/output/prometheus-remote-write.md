@@ -33,6 +33,10 @@ Generation never waits on the endpoint. While the sender retries, new series kee
 | `output.prometheus-remote-write.timeout`           | `--output-prometheus-remote-write-timeout`           | `BLITZ_OUTPUT_PROMETHEUS_REMOTE_WRITE_TIMEOUT`           | `30s`   | Per-request HTTP timeout.                            |
 | `output.prometheus-remote-write.headers`           | n/a                                                  | n/a                                                      | `{}`    | Extra HTTP headers sent on every request. YAML only. |
 
+## How Much an Endpoint Takes
+
+`blitz capacity` measures how many samples the endpoint takes from one sender in a second. See [Measuring What a Target Takes](../capacity.md).
+
 ## Example Configuration
 
 ### Remote-Write 1.0

@@ -23,6 +23,10 @@ The stdout output does not mutate data; it writes log records as-is to standard 
 | `output.type` | `--output-type` | `BLITZ_OUTPUT_TYPE` | `nop` | Output type. Set to `stdout` to use this output. |
 | `output.stdout.flushInterval` | `--output-stdout-flushinterval` | `BLITZ_OUTPUT_STDOUT_FLUSHINTERVAL` | `100ms` | How often to flush buffered records to stdout. |
 
+## How Much a Reader Takes
+
+`blitz capacity` measures at which rate the reader of a pipe takes lines. The report then goes to a file. See [Measuring What a Target Takes](../capacity.md).
+
 ## Example Configuration
 
 ```yaml

@@ -220,6 +220,7 @@ func ServerTLS(t *testing.T) *tls.Config {
 // Output is one that can be measured and stopped.
 type Output interface {
 	capacity.Output
+	// Stop ends the output, as that of any other does.
 	Stop(context.Context) error
 }
 

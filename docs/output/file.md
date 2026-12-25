@@ -19,6 +19,10 @@ The File output does not mutate data; it writes log records as-is to the specifi
 | `output.file.rotation.compress` | `--output-file-rotation-compress` | `BLITZ_OUTPUT_FILE_ROTATION_COMPRESS` | `true` | Compress rotated files |
 | `output.file.rotation.localTime` | `--output-file-rotation-localtime` | `BLITZ_OUTPUT_FILE_ROTATION_LOCALTIME` | `false` | Use local time for backup timestamps |
 
+## How Fast a File Can Be Written
+
+`blitz capacity` measures at which rate lines can be written to the file. See [Measuring What a Target Takes](../capacity.md).
+
 ## Example Configuration
 
 ```yaml

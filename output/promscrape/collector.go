@@ -6,7 +6,10 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jonboulle/clockwork"
@@ -28,6 +31,9 @@ type collector struct {
 	logger         *zap.Logger
 	clock          clockwork.Clock
 	expiry         time.Duration
+	// load is how many points a measurement exposes, which repeats them if there are
+	// fewer. 0 exposes each once, as without a measurement.
+	load atomic.Int64
 
 	mu       sync.Mutex
 	families map[string]family // first-seen HELP and type per metric name
@@ -51,6 +57,9 @@ func newCollector(st *store, emitTimestamps bool, clk clockwork.Clock, expiry ti
 // Describe sends nothing: the metric set is dynamic (an unchecked collector).
 func (*collector) Describe(chan<- *prometheus.Desc) {}
 
+// copyLabel tells the copies of a series in a measurement apart. The first has none.
+const copyLabel = "blitz_copy"
+
 // Collect emits one target_info per target, then every stored series.
 func (c *collector) Collect(ch chan<- prometheus.Metric) {
 	points := c.st.snapshot()
@@ -58,7 +67,21 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 		ch <- m
 	}
 	var exposed int64
-	for _, mp := range points {
+	n := len(points)
+	if load := int(c.load.Load()); load > 0 && n > 0 {
+		n = load
+		// So that the same load has about the same series every time.
+		slices.SortFunc(points, func(a, b embed.MetricPoint) int { return strings.Compare(a.Name, b.Name) })
+	}
+	for i := range n {
+		mp := points[i%len(points)]
+		if number := i / len(points); number > 0 {
+			mp.Metadata.Attributes = maps.Clone(mp.Metadata.Attributes)
+			if mp.Metadata.Attributes == nil {
+				mp.Metadata.Attributes = map[string]string{}
+			}
+			mp.Metadata.Attributes[copyLabel] = strconv.Itoa(number)
+		}
 		m, err := c.convert(mp)
 		if err != nil {
 			c.logger.Error("failed to convert metric", zap.String("metric", mp.Name), zap.Error(err))

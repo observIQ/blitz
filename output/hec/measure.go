@@ -12,16 +12,52 @@ import (
 	"github.com/goccy/go-json"
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/internal/capacity"
+	"github.com/observiq/blitz/internal/config"
 )
 
-var (
-	errMeterStopped = errors.New("the measurement has ended")
-	errNoACK        = errors.New("HEC accepted a request without an ID for its acknowledgment")
-)
+var errNoACK = errors.New("HEC accepted a request without an ID for its acknowledgment")
+
+var _ capacity.Raiser = (*HEC)(nil)
 
 // Measure makes the output ask m before each request from now on, and tell it the
 // result.
 func (h *HEC) Measure(m *capacity.Meter) { h.load.meter.Store(m) }
+
+// RaiseLoad implements capacity.Raiser.
+func (h *HEC) RaiseLoad(workers int) error {
+	_, batchSize := h.Load()
+	return h.SetLoad(workers, batchSize)
+}
+
+// CapacityTraits implements capacity.Output.
+func (h *HEC) CapacityTraits() capacity.Traits {
+	meaning := "events that were accepted, not indexed, because the token has no indexer acknowledgment"
+	if h.cfg.enableACK {
+		meaning = "events that Splunk acknowledged as indexed"
+	}
+	return capacity.Traits{
+		Title: "Splunk HEC", Load: capacity.ByWorkers, Proof: capacity.ProofConfirmed, Records: "events", Meaning: meaning,
+		Compressed:   h.cfg.compression == config.HECCompressionGzip,
+		BatchSetting: "output.hec.batchSize", SizeSetting: "output.hec.maxContentLength",
+		Advice: h.advice,
+	}
+}
+
+// advice returns the settings of the collector's exporter, whose content length counts
+// what is sent.
+func (h *HEC) advice(rec capacity.Recommendation) []string {
+	gzip := h.cfg.compression == config.HECCompressionGzip
+	size := rec.RequestBytes
+	if gzip {
+		size = rec.RequestWireBytes
+	}
+	return append([]string{
+		"In the splunk_hec exporter of the OpenTelemetry Collector, for all collectors together:",
+		fmt.Sprintf("  disable_compression: %t", !gzip),
+		// The size is a mean. With a limit at the mean, half of the requests would split.
+		fmt.Sprintf("  max_content_length_logs: %d", size*5/4),
+	}, capacity.CollectorQueue(rec)...)
+}
 
 // measured tells the meter the result of a request, and returns the function that tells
 // it about the acknowledgment.

@@ -14,6 +14,10 @@ The NOP output does not mutate data; it simply discards all received log records
 
 **No additional configuration options are required for the NOP output.**
 
+## How Fast Blitz Generates
+
+`blitz capacity` measures how many logs this machine can generate in a second. See [Measuring What a Target Takes](../capacity.md).
+
 ## Example Configuration
 
 ```yaml

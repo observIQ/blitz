@@ -20,6 +20,9 @@ Under it are 1 to 4 child spans, each of a different kind picked at random from:
 - **Downstream HTTP call** (Client): an HTTP request to another service with method, URL, and peer attributes.
 - **Input validation** (Internal): a `validate_input` step with a `validation.scheme` attribute.
 
+Each span is sent when it ends, so the spans of a trace arrive one after the other. When
+the output is too slow, at most 20,000 traces wait for it, and no new ones start.
+
 All spans within a trace share the same trace ID and have proper parent-child relationships.
 
 With [traffic](../traffic.md) on, the root span has the address and port of its client

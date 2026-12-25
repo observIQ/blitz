@@ -4,6 +4,7 @@
 package flow
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net"
@@ -14,6 +15,8 @@ import (
 	"github.com/observiq/blitz/flow/ipfix"
 	"github.com/observiq/blitz/flow/netflow"
 	"github.com/observiq/blitz/flow/sflow"
+	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/capacity"
 	"github.com/observiq/blitz/output"
 	"github.com/observiq/blitz/telemetry"
 	"go.uber.org/zap"
@@ -54,6 +57,7 @@ type Output struct {
 	logger  *zap.Logger
 	conn    net.Conn
 	metrics *output.Metrics
+	probe   capacity.Probe
 
 	// mu spans encode and send, so packets leave in the order they were
 	// encoded: a template packet always precedes the data that needs it, even
@@ -127,12 +131,20 @@ func (o *Output) SetLaunched(t time.Time) {
 }
 
 // ConsumeFlows encodes the batch and sends each packet over UDP.
-func (o *Output) ConsumeFlows(ctx context.Context, records []embed.FlowRecord) error {
+func (o *Output) ConsumeFlows(ctx context.Context, records []embed.FlowRecord) (err error) {
 	o.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, int64(len(records)), outputType, "flows")
+	// The records count only if all of their packets were sent.
+	var result error
+	sent := count.Hold(ctx)
+	defer func() { sent(cmp.Or(err, result)) }()
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	send := func(pkt []byte) error {
-		if _, err := o.conn.Write(pkt); err != nil {
+		size := int64(len(pkt))
+		if err := o.probe.Write(capacity.Volume{Events: 1, Bytes: size, WireBytes: size}, func(err error) { result = cmp.Or(result, err) }, func() error {
+			_, err := o.conn.Write(pkt)
+			return err
+		}); err != nil {
 			o.metrics.BlitzOutputSendErrorsCounter.Add(ctx, 1, outputType, "flows")
 			return fmt.Errorf("flow output: send: %w", err)
 		}
@@ -171,6 +183,20 @@ func (o *Output) Stop(_ context.Context) error {
 }
 
 const outputType = "flow"
+
+var _ capacity.Output = (*Output)(nil)
+
+// Measure implements capacity.Output.
+func (o *Output) Measure(m *capacity.Meter) { o.probe.Measure(m) }
+
+// CapacityTraits implements capacity.Output. It counts packets, since a flow can need
+// several and a packet can hold several flows.
+func (o *Output) CapacityTraits() capacity.Traits {
+	return capacity.Traits{
+		Title: "Flow", Load: capacity.ByRate, Proof: capacity.ProofSent, Records: "packets",
+		Meaning: "packets with flow records that were sent. The network and the collector can lose any of them",
+	}
+}
 
 // encoder adapters: the wire encoders share a shape but not an interface.
 type v5enc struct{ e *netflow.V5Encoder }

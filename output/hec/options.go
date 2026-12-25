@@ -1,7 +1,9 @@
 package hec
 
 import (
+	"context"
 	"crypto/tls"
+	"net"
 	"time"
 
 	"github.com/observiq/blitz/embed"
@@ -30,6 +32,7 @@ type Config struct {
 	maxContentLen   int
 	enableTLS       bool
 	tlsConfig       *tls.Config
+	dial            func(ctx context.Context, network, address string) (net.Conn, error) // for tests, nil for the usual one
 	tel             embed.TelemetrySettings
 }
 

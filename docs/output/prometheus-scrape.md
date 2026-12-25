@@ -33,6 +33,10 @@ interface, since Prometheus usually scrapes from another host. Set
 `listenAddress` to a loopback address such as `127.0.0.1:9464` to keep it
 local.
 
+## How Much a Scrape Can Carry
+
+`blitz capacity` measures how many series the scraper can read in one scrape within its timeout. See [Measuring What a Target Takes](../capacity.md).
+
 ## Example Configuration
 
 ```yaml

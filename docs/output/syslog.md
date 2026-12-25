@@ -85,6 +85,10 @@ So after a restart, up to a minute of messages per worker can be lost. Blitz cou
 - UDP transport without TLS sends each formatted message as a single datagram, with no framing. If `maxDatagramBytes` is set and the message would exceed it, the message is truncated to fit.
 - To avoid breaking framing, embedded CR/LF in messages are replaced with spaces during formatting.
 
+## How Much a Receiver Takes
+
+`blitz capacity` measures at which rate a receiver takes lines over TCP or TLS, and how fast this machine can send over UDP. Syslog has no answer that confirms them. See [Measuring What a Target Takes](../capacity.md).
+
 ## Example Configuration
 
 ### Syslog over UDP (RFC 5424)

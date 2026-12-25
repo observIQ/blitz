@@ -24,6 +24,10 @@ that needs it.
 | `output.flow.vendor` | `--output-flow-vendor` | `BLITZ_OUTPUT_FLOW_VENDOR` | `""` | Optional vendor flavor: `jflow`, `netstream`, `cflowd`, `appflow`, or `rflow`; must suit the protocol |
 | `output.flow.agentIP` | `--output-flow-agentip` | `BLITZ_OUTPUT_FLOW_AGENTIP` | `""` | sFlow agent address; empty reports each record's exporter (`127.0.0.1` when it names none) |
 
+## How Fast Blitz Sends
+
+`blitz capacity` measures how many packets this machine can send in a second. It cannot see which of them are lost. See [Measuring What a Target Takes](../capacity.md).
+
 ## Example Configuration
 
 ```yaml

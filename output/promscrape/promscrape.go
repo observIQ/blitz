@@ -11,6 +11,7 @@ import (
 
 	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/embed"
+	"github.com/observiq/blitz/internal/capacity"
 	"github.com/observiq/blitz/internal/prommap"
 	"github.com/observiq/blitz/output"
 	"github.com/observiq/blitz/telemetry"
@@ -33,6 +34,14 @@ type Output struct {
 	logger  *zap.Logger
 	metrics *promscrapeMetrics
 	stopped atomic.Bool
+
+	probe capacity.Probe
+	// raw makes the response of a measurement, which is compressed afterwards, so that
+	// both sizes are known. turn has a place for the one that makes and sends it.
+	raw  http.Handler
+	turn chan struct{}
+	// exposed is the number of series in the last response. The holder of turn uses it.
+	exposed int64
 }
 
 // New builds a prometheus-scrape output and starts serving. It binds the
@@ -66,6 +75,8 @@ func newWithClock(listenAddr, metricsPath string, emitTimestamps bool, metricExp
 		col: col,
 		// The exporter's handler options: serve what converted, log the rest.
 		handler: promhttp.HandlerFor(reg, promhttp.HandlerOpts{ErrorHandling: promhttp.ContinueOnError, ErrorLog: promLogger{logger}}),
+		raw:     promhttp.HandlerFor(reg, promhttp.HandlerOpts{ErrorHandling: promhttp.ContinueOnError, ErrorLog: promLogger{logger}, DisableCompression: true}),
+		turn:    make(chan struct{}, 1),
 		clock:   clk,
 		ln:      ln,
 		logger:  logger,
@@ -77,7 +88,14 @@ func newWithClock(listenAddr, metricsPath string, emitTimestamps bool, metricExp
 		logger.Warn("prometheus-scrape metrics disabled", zap.Error(err))
 	} else {
 		o.metrics = m
-		col.onCollect = func(exposed int64) { m.recordExposed(context.Background(), exposed) }
+	}
+	col.onCollect = func(exposed int64) {
+		if o.metrics != nil {
+			o.metrics.recordExposed(context.Background(), exposed)
+		}
+		if o.probe.Meter() != nil {
+			o.exposed = exposed
+		}
 	}
 
 	// Match the path exactly: a ServeMux pattern would read "{" or a trailing
@@ -85,6 +103,10 @@ func newWithClock(listenAddr, metricsPath string, emitTimestamps bool, metricExp
 	o.srv = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != metricsPath {
 			http.NotFound(w, r)
+			return
+		}
+		if m := o.probe.Meter(); m != nil {
+			o.measureScrape(m, w, r)
 			return
 		}
 		o.handleScrape(w, r)
@@ -162,7 +184,16 @@ func (o *Output) SupportedTelemetry() []telemetry.Type {
 // Stop shuts down the HTTP server; later writes are refused.
 func (o *Output) Stop(ctx context.Context) error {
 	o.stopped.Store(true)
-	return o.srv.Shutdown(ctx)
+	err := o.srv.Shutdown(ctx)
+	if o.probe.Meter() != nil {
+		// Shutdown does not know the connection of a measured scrape.
+		select {
+		case o.turn <- struct{}{}:
+			<-o.turn
+		case <-ctx.Done():
+		}
+	}
+	return err
 }
 
 // Addr returns the actual listen address (useful when the port was ephemeral).

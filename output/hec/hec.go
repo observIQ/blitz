@@ -312,6 +312,7 @@ func newWorker(id int, h *HEC) (*worker, error) {
 	baseURL := fmt.Sprintf("%s://%s", scheme, net.JoinHostPort(cfg.host, cfg.port))
 
 	transport := &http.Transport{
+		DialContext:         cfg.dial,
 		MaxIdleConns:        10,
 		IdleConnTimeout:     90 * time.Second,
 		DisableCompression:  false,
@@ -532,7 +533,7 @@ func (w *worker) sendRequest(payload []byte, rawSize, events int, sends count.Se
 	ctx := context.Background()
 	meter, volume := w.load.meter.Load(), capacity.Volume{Events: int64(events), Bytes: int64(rawSize), WireBytes: int64(len(payload))}
 	if meter != nil && !meter.Begin(volume) {
-		sends.Settle(errMeterStopped)
+		sends.Settle(capacity.ErrEnded)
 		return
 	}
 	w.metrics.recordBatchSize(ctx, int64(events))

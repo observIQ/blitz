@@ -58,6 +58,14 @@ By default, the output sends plain text. Set `enableTLS: true` to use TLS. The o
 | `output.otlp-grpc.tls.skipVerify` | `--otlp-grpc-tls-skip-verify` | `BLITZ_OUTPUT_OTLP_GRPC_TLS_SKIP_VERIFY` | `false` | Whether to skip TLS certificate verification (not recommended for production) |
 | `output.otlp-grpc.tls.minVersion` | `--otlp-grpc-tls-min-version` | `BLITZ_OUTPUT_OTLP_GRPC_TLS_MIN_VERSION` | `1.2` | Minimum TLS version. Valid values: `1.2`, `1.3` |
 
+## When Blitz Stops
+
+The output sends what is still queued, until 30 seconds after Blitz began to stop. Then it cancels the requests that still run, and the records that the endpoint has not confirmed count as not delivered.
+
+## How Much an Endpoint Takes
+
+`blitz capacity` measures how much an OTLP endpoint takes, and recommends a number of workers and a request size for the collector. See [Measuring What a Target Takes](../capacity.md).
+
 ## Example Configuration
 
 ### Basic OTLP gRPC Output

@@ -9,6 +9,7 @@ import (
 	mathrand "math/rand"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/observiq/blitz/embed"
@@ -35,6 +36,12 @@ const (
 	// within 510ms, and within about 4s in an incident, which stretches them
 	// up to 8 times. Incidents that overlap multiply, and can take longer.
 	stopDrainTimeout = 20 * time.Second
+
+	// maxOpenTraces limits the traces that have started and are not sent yet. They live
+	// for half a second at most, or for several seconds in an incident that stretches
+	// them. So only a consumer that is too slow reaches it, or an incident at thousands
+	// of traces a second. The workers then wait, as those of the other generators do.
+	maxOpenTraces = 20000
 )
 
 // Traffic is what a program has to do with others in the environment. Each part is
@@ -134,6 +141,8 @@ type Generator struct {
 	wg      sync.WaitGroup
 	stopCh  chan struct{}
 	tracker *count.Tracker
+	// slots has a place for each trace with spans that are not sent yet.
+	slots chan struct{}
 }
 
 // Compile-time assertion that *Generator implements embed.ProducerModule.
@@ -190,6 +199,7 @@ func New(cfg Config) (*Generator, error) {
 		hooked:   cfg.Hook != nil,
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
+		slots:    make(chan struct{}, maxOpenTraces),
 	}, nil
 }
 
@@ -327,6 +337,9 @@ func (g *Generator) worker(id int) {
 			if ticker.Hold() {
 				continue
 			}
+			if !g.open() {
+				return
+			}
 			g.startTrace(r)
 		}
 	}
@@ -352,14 +365,26 @@ var allChildKinds = []childKind{
 	childInputValidation,
 }
 
+// open waits for a place for one more trace. It is false once the generator stops.
+func (g *Generator) open() bool {
+	select {
+	case g.slots <- struct{}{}:
+		return true
+	case <-g.stopCh:
+		return false
+	}
+}
+
 // startTrace generates the spans for one trace and schedules each span
 // to be emitted individually at its EndTime via time.AfterFunc. The
 // trace's spans land in the consumer at different wall-clock moments,
-// matching how spans arrive from a real distributed system.
+// matching how spans arrive from a real distributed system. The caller
+// has a place from open, which is free again after the last span.
 func (g *Generator) startTrace(r *mathrand.Rand) {
 	// Count tracker semantics: 1 trace = 1 permit (see SetCountTracker).
 	permit, _, ok := g.tracker.Acquire()
 	if !ok {
+		<-g.slots
 		return
 	}
 	// Each span holds the permit until it is sent, and the generator's own
@@ -443,9 +468,16 @@ func (g *Generator) startTrace(r *mathrand.Rand) {
 		cursorStart = cursorStart.Add(time.Duration(r.Intn(40)) * time.Millisecond) // #nosec G404
 	}
 
-	g.scheduleEmission(ctx, rootSpan, state.StartedAt)
+	var left atomic.Int64
+	left.Store(int64(1 + len(children)))
+	done := func() {
+		if left.Add(-1) == 0 {
+			<-g.slots
+		}
+	}
+	g.scheduleEmission(ctx, rootSpan, state.StartedAt, done)
 	for _, child := range children {
-		g.scheduleEmission(ctx, child, state.StartedAt)
+		g.scheduleEmission(ctx, child, state.StartedAt, done)
 	}
 }
 
@@ -571,20 +603,23 @@ func (g *Generator) buildChildSpan(r *mathrand.Rand, kind childKind, traceID, pa
 // silently at shutdown produces incoherent traces downstream.
 //
 // started is when the program behind the span started. A span that ends while
-// the program is down, or after it has started again, was lost with it.
-func (g *Generator) scheduleEmission(ctx context.Context, sp embed.Span, started time.Time) {
+// the program is down, or after it has started again, was lost with it. done is called
+// once the span is sent or lost.
+func (g *Generator) scheduleEmission(ctx context.Context, sp embed.Span, started time.Time, done func()) {
 	g.wg.Add(1)
 	sent := count.Hold(ctx)
 	delay := sp.EndTime.Sub(g.static.Hook().Time())
 	if delay <= 0 {
 		go func() {
 			defer g.wg.Done()
+			defer done()
 			sent(g.emitSpan(ctx, sp, started))
 		}()
 		return
 	}
 	time.AfterFunc(delay, func() {
 		defer g.wg.Done()
+		defer done()
 		sent(g.emitSpan(ctx, sp, started))
 	})
 }

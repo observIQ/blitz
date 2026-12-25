@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/observiq/blitz/embed"
+	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/capacity"
 	"github.com/observiq/blitz/output"
 	"github.com/observiq/blitz/telemetry"
 	"go.uber.org/zap"
@@ -19,6 +21,7 @@ const outputType = "nop"
 type NopOutput struct {
 	logger  *zap.Logger
 	metrics *output.Metrics
+	probe   capacity.Probe
 }
 
 // New creates a new no-operation output. tel carries blitz's self-telemetry
@@ -44,8 +47,11 @@ func New(logger *zap.Logger, tel embed.TelemetrySettings) (*NopOutput, error) {
 // no-op, already bracketed by the consumer adapter's emit span, so it gets no
 // span of its own.
 func (o *NopOutput) WriteLog(ctx context.Context, data output.LogRecord) error {
-	o.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, "logs")
-	return nil
+	size := int64(len(data.Message))
+	return o.probe.Write(capacity.Volume{Events: 1, Bytes: size, WireBytes: size}, count.Hold(ctx), func() error {
+		o.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, "logs")
+		return nil
+	})
 }
 
 // Stop performs no work
@@ -57,4 +63,17 @@ func (o *NopOutput) Stop(_ context.Context) error {
 // SupportedTelemetry returns the telemetry types this output can consume.
 func (o *NopOutput) SupportedTelemetry() []telemetry.Type {
 	return []telemetry.Type{telemetry.Logs}
+}
+
+var _ capacity.Output = (*NopOutput)(nil)
+
+// Measure implements capacity.Output.
+func (o *NopOutput) Measure(m *capacity.Meter) { o.probe.Measure(m) }
+
+// CapacityTraits implements capacity.Output.
+func (o *NopOutput) CapacityTraits() capacity.Traits {
+	return capacity.Traits{
+		Title: "Generator", Load: capacity.ByRate, Proof: capacity.ProofGenerated, Records: "logs",
+		Meaning: "logs that this machine generated and discarded",
+	}
 }

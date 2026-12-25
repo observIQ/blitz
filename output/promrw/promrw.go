@@ -2,6 +2,7 @@ package promrw
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/capacity"
 	"github.com/observiq/blitz/internal/prommap"
 	"github.com/observiq/blitz/output"
 	"github.com/observiq/blitz/telemetry"
@@ -74,9 +76,12 @@ type Output struct {
 	mu      sync.Mutex
 	buf     []entry
 	series  int
-	stopped bool // set by Stop; later writes are refused
+	stopped bool          // set by Stop; later writes are refused
+	room    chan struct{} // from a writer that waits for take, which closes it
 
-	full     chan struct{} // capacity 1: batch-full signal to the sender
+	probe capacity.Probe
+
+	full     chan struct{} // capacity 1: tells the sender that there is something to take
 	stop     chan struct{}
 	stopOnce sync.Once
 	done     chan struct{}
@@ -88,13 +93,14 @@ type Output struct {
 // "1.0" or "2.0" (empty defaults to 1.0). batchN is the series count that
 // triggers a send and maxBuffered caps the series waiting to be sent (0 takes
 // each default); batchTimeout bounds how long a partial batch waits (0
-// disables the deadline, so partial batches go out only on Stop). As config
+// disables the deadline, so partial batches go out only on Stop, or in a
+// measurement when a writer waits for room). As config
 // validation also requires, endpoint must be an http or https URL with a
 // host, and maxBuffered must be at least batchN, since a larger batch never
 // fills.
 func New(endpoint, ver string, batchN, maxBuffered int, batchTimeout, timeout time.Duration, headers map[string]string, tel embed.TelemetrySettings, logger *zap.Logger) (*Output, error) {
 	if u, err := url.Parse(endpoint); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, fmt.Errorf("promrw: endpoint %q is not an http or https URL with a host", endpoint)
+		return nil, errors.New("promrw: the endpoint is not an http or https URL with a host") // It can have credentials.
 	}
 	batch, buffered := batchN, maxBuffered
 	if batch <= 0 {
@@ -166,7 +172,9 @@ func newWithClock(endpoint, ver string, batchN, maxBuffered int, batchTimeout, t
 // WriteMetric maps a metric record and buffers its series. It never POSTs or
 // blocks: when the batch fills it signals the sender and returns. When the
 // buffer is over its cap, the oldest series are dropped, as Prometheus loses
-// its oldest unsent samples when the WAL is truncated.
+// its oldest unsent samples when the WAL is truncated. Only in a measurement of the
+// capacity it waits for room instead, since a dropped series is not sent. The
+// sender then sends what is buffered, also when that is less than a batch.
 func (o *Output) WriteMetric(ctx context.Context, data output.MetricRecord) error {
 	if o.metrics != nil {
 		o.metrics.recordEntryReceived(ctx)
@@ -181,6 +189,26 @@ func (o *Output) WriteMetric(ctx context.Context, data output.MetricRecord) erro
 	}
 
 	o.mu.Lock()
+	if m := o.probe.Meter(); m != nil {
+		for !o.stopped && len(o.buf) > 0 && o.series+len(fam.Samples) > o.maxBuffered {
+			if o.room == nil {
+				o.room = make(chan struct{})
+			}
+			room := o.room
+			o.mu.Unlock()
+			o.wakeSender()
+			select {
+			case <-room:
+			case <-m.Done():
+				count.Hold(ctx)(capacity.ErrEnded)
+				return nil
+			case <-o.stop:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			o.mu.Lock()
+		}
+	}
 	if o.stopped {
 		o.mu.Unlock()
 		return errStopped
@@ -211,12 +239,17 @@ func (o *Output) WriteMetric(ctx context.Context, data output.MetricRecord) erro
 	}
 
 	if full {
-		select {
-		case o.full <- struct{}{}:
-		default: // a signal is already pending
-		}
+		o.wakeSender()
 	}
 	return nil
+}
+
+// wakeSender makes the sender look at the buffer.
+func (o *Output) wakeSender() {
+	select {
+	case o.full <- struct{}{}:
+	default: // a signal is already pending
+	}
 }
 
 // SupportedTelemetry reports that only metrics are consumed.
@@ -293,11 +326,12 @@ func (o *Output) sendBatches(partial bool) error {
 // take removes whole families from the buffer until it has batchN series, so
 // a histogram's family can carry a batch past batchN; each target's
 // target_info series is added when the batch is sent, uncounted. Without
-// partial it takes nothing unless a full batch is buffered.
+// partial it takes nothing unless a full batch is buffered or a writer waits
+// for room.
 func (o *Output) take(partial bool) ([]entry, int64) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.series == 0 || (!partial && o.series < o.batchN) {
+	if o.series == 0 || (!partial && o.series < o.batchN && o.room == nil) {
 		return nil, 0
 	}
 	n, i := 0, 0
@@ -309,15 +343,20 @@ func (o *Output) take(partial bool) ([]entry, int64) {
 	copy(batch, o.buf[:i])
 	o.buf = append([]entry(nil), o.buf[i:]...)
 	o.series -= n
+	if o.room != nil {
+		close(o.room)
+		o.room = nil
+	}
 	return batch, int64(n)
 }
 
 // send encodes one batch, adding each distinct target_info once (a repeat
 // would be a duplicate sample), and POSTs it with retry.
 func (o *Output) send(batch []entry, series int64) (err error) {
+	var ended error
 	defer func() {
 		for _, e := range batch {
-			e.sent(err)
+			e.sent(cmp.Or(err, ended))
 		}
 	}()
 	families := make([]prommap.MetricFamily, 0, len(batch)+1)
@@ -348,7 +387,16 @@ func (o *Output) send(batch []entry, series int64) (err error) {
 		}
 		return err
 	}
-	if err := o.postWithRetry(body); err != nil {
+	if m := o.probe.Meter(); m != nil {
+		err = o.postMeasured(m, series, body)
+	} else {
+		err = o.postWithRetry(body)
+	}
+	if errors.Is(err, capacity.ErrEnded) {
+		ended = err
+		return nil // Nothing has failed.
+	}
+	if err != nil {
 		if o.metrics != nil {
 			o.metrics.recordSeriesFailed(context.Background(), series)
 		}
@@ -450,7 +498,12 @@ func (o *Output) post(body []byte) error {
 
 	resp, err := o.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("promrw: post to %s: %w", o.endpoint, err)
+		var withURL *url.Error
+		if errors.As(err, &withURL) {
+			err = withURL.Err // The URL can have credentials.
+		}
+		// What does not speak HTTP is quoted in the error.
+		return fmt.Errorf("promrw: post to %s: %w", o.safeEndpoint(), cleanError{err, o.withoutSecrets(err.Error())})
 	}
 	defer func() {
 		// Drain what is left (bounded) so the connection goes back to the
@@ -461,10 +514,10 @@ func (o *Output) post(body []byte) error {
 	if resp.StatusCode/100 == 2 {
 		return nil
 	}
-	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxDrain))
 	return &statusError{
 		code:       resp.StatusCode,
-		body:       string(bytes.TrimSpace(snippet)),
+		body:       o.snippet(answer, err != nil || len(answer) == maxDrain),
 		retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), o.clock.Now()),
 	}
 }

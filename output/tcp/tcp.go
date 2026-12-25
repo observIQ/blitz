@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/capacity"
 	"github.com/observiq/blitz/internal/workermanager"
 	"github.com/observiq/blitz/output"
 	"github.com/observiq/blitz/telemetry"
@@ -24,7 +26,8 @@ const (
 	// DefaultTCPWorkers is the default number of worker goroutines
 	DefaultTCPWorkers = 1
 
-	// DefaultTCPConnectTimeout is the default timeout for establishing TCP connections
+	// DefaultTCPConnectTimeout is the default timeout for establishing TCP connections,
+	// and again for the TLS handshake on them
 	DefaultTCPConnectTimeout = 2 * time.Second
 
 	// DefaultTCPWriteTimeout is the default timeout for writing data to TCP connections
@@ -63,12 +66,24 @@ type TCP struct {
 	cancel        context.CancelFunc
 	workerManager *workermanager.WorkerManager
 	metrics       *output.Metrics
+	probe         capacity.Probe
+
+	// connectTimeout is for the dial, and again for the TLS handshake.
+	connectTimeout time.Duration
+
+	// sending is held for reading by each send on dataChan, and for writing to close
+	// it. A send gives up as soon as Stop cancels ctx, so it does not hold up Stop.
+	sending sync.RWMutex
 }
 
 // New creates a new TCP output instance. A nil tlsConfig sends plain text. When
 // tlsConfig has no ServerName, the server's certificate has to name host.
 // New does not write to tlsConfig.
 func New(logger *zap.Logger, host, port string, workers int, tlsConfig *tls.Config, tel embed.TelemetrySettings) (*TCP, error) {
+	return newTCP(logger, host, port, workers, tlsConfig, tel, DefaultTCPConnectTimeout)
+}
+
+func newTCP(logger *zap.Logger, host, port string, workers int, tlsConfig *tls.Config, tel embed.TelemetrySettings, connectTimeout time.Duration) (*TCP, error) {
 	if logger == nil {
 		return nil, fmt.Errorf("logger cannot be nil")
 	}
@@ -106,6 +121,8 @@ func New(logger *zap.Logger, host, port string, workers int, tlsConfig *tls.Conf
 		ctx:       ctx,
 		cancel:    cancel,
 		metrics:   m,
+
+		connectTimeout: connectTimeout,
 	}
 
 	tcp.logger.Info("Starting TCP output",
@@ -140,30 +157,45 @@ func (t *TCP) ObserveBlitzOutputQueueSize(_ context.Context, observer metric.Int
 }
 
 // WriteLog sends data to the TCP output channel for processing by workers.
-// WriteLog shall not be called after Stop is called.
+// Once Stop has begun, it returns an error.
 // If the provided context is done, WriteLog will return immediately
 // even if the data is not written to the channel.
 func (t *TCP) WriteLog(ctx context.Context, data output.LogRecord) error {
 	item := newTCPItem(ctx, data.Message)
-	select {
-	case t.dataChan <- item:
-		t.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, "logs")
-		return nil
-	case <-ctx.Done():
-		err := fmt.Errorf("context cancelled while waiting to write data: %w", ctx.Err())
-		item.sent(err)
-		return err
-	case <-t.ctx.Done():
-		err := fmt.Errorf("TCP output is shutting down")
+	if err := t.enqueue(ctx, item); err != nil {
 		item.sent(err)
 		return err
 	}
+	t.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, "logs")
+	return nil
 }
 
-// Stop gracefully shuts down all workers and closes TCP connections
-// Stop shall not be called more than once.
-// If the provided context is done, Stop will return immediately
-// even if workers are still shutting down.
+// enqueue waits for room in dataChan, until ctx ends or Stop begins. The caller settles an
+// item that is refused, without the lock, since that runs code of others.
+func (t *TCP) enqueue(ctx context.Context, item tcpItem) error {
+	t.sending.RLock()
+	defer t.sending.RUnlock()
+	if t.ctx.Err() != nil {
+		return errStopping
+	}
+	select {
+	case t.dataChan <- item:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("context cancelled while waiting to write data: %w", ctx.Err())
+	case <-t.ctx.Done():
+		return errStopping
+	}
+}
+
+// errStopping refuses a record once Stop has begun.
+var errStopping = errors.New("TCP output is shutting down")
+
+// Stop refuses further records, ends the workers, and sends what is still queued over a
+// connection of its own. Stop shall not be called more than once.
+// A worker that is still connecting gives up at once. When ctx ends, so does Stop, and the
+// records that are left are lost. Only a write that has begun goes on, for at most
+// DefaultTCPWriteTimeout, and so does the end of a TLS connection, for at most 5 seconds.
 func (t *TCP) Stop(ctx context.Context) error {
 	t.logger.Info("Stopping TCP output")
 
@@ -174,12 +206,15 @@ func (t *TCP) Stop(ctx context.Context) error {
 	t.cancel()
 	t.workerManager.Stop()
 
-	// The workers have now exited, so this goroutine is the sole owner of
-	// dataChan. Close it and drain any records that were still buffered when
-	// shutdown began, delivering them instead of dropping them.
-	// Draining here, after the workers are joined, keeps delivery deterministic
-	// rather than racing a worker's channel-drain against context cancellation.
+	// The workers have now exited, and no write sends any more once the lock is
+	// taken, so this goroutine is the sole owner of dataChan. Close it and drain any
+	// records that were still buffered when shutdown began, delivering them instead of
+	// dropping them. Draining here, after the workers are joined, keeps delivery
+	// deterministic rather than racing a worker's channel-drain against context
+	// cancellation.
+	t.sending.Lock()
 	close(t.dataChan)
+	t.sending.Unlock()
 	t.drainBuffered(ctx)
 
 	t.logger.Info("TCP output stopped successfully")
@@ -194,8 +229,13 @@ func (t *TCP) Stop(ctx context.Context) error {
 func (t *TCP) tcpWorker(id int) {
 	t.logger.Info("Starting TCP worker", zap.Int("worker_id", id))
 
-	conn, err := t.connect()
+	conn, err := t.connect(t.ctx)
+	if err != nil && t.ctx.Err() != nil {
+		t.logger.Info("TCP worker exiting - context cancelled", zap.Int("worker_id", id))
+		return
+	}
 	if err != nil {
+		t.probe.Unreachable(err)
 		t.logger.Error("Failed to establish initial TCP connection",
 			zap.Int("worker_id", id),
 			zap.Error(err))
@@ -208,6 +248,7 @@ func (t *TCP) tcpWorker(id int) {
 // serve sends queued records on conn until a send fails, which returns so
 // the worker manager reconnects, or until shutdown.
 func (t *TCP) serve(id int, conn net.Conn) {
+	limited := false
 	for {
 		select {
 		case item, ok := <-t.dataChan:
@@ -217,6 +258,10 @@ func (t *TCP) serve(id int, conn net.Conn) {
 				return
 			}
 
+			if !limited && t.probe.Meter() != nil {
+				limitBuffer(conn)
+				limited = true
+			}
 			if err := t.deliver(conn, item); err != nil {
 				t.logger.Error("Failed to send TCP data",
 					zap.Int("worker_id", id),
@@ -233,15 +278,16 @@ func (t *TCP) serve(id int, conn net.Conn) {
 
 // drainBuffered sends any records still buffered in dataChan at shutdown. It runs
 // after the workers have stopped, so it is the sole consumer of the (now closed)
-// channel and delivery is deterministic. It is bounded by the connect/write
-// timeouts, DefaultTCPStopTimeout, and the caller's context so an unreachable
-// destination cannot hang shutdown.
+// channel and delivery is deterministic. The end of ctx cuts the dial and the TLS
+// handshake short, and each has a limit of its own. After that, no write begins once ctx
+// or DefaultTCPStopTimeout is over, and each has DefaultTCPWriteTimeout. So a destination
+// that cannot be reached, or does not answer, cannot hang shutdown.
 func (t *TCP) drainBuffered(ctx context.Context) {
 	if len(t.dataChan) == 0 {
 		return
 	}
 
-	conn, err := t.connect()
+	conn, err := t.connect(ctx)
 	if err != nil {
 		t.logger.Error("Failed to connect while draining buffered records on shutdown",
 			zap.Int("dropped", len(t.dataChan)),
@@ -287,25 +333,28 @@ func (t *TCP) failRemaining(err error) {
 
 // deliver sends one record and settles its permit with the result.
 func (t *TCP) deliver(conn net.Conn, item tcpItem) error {
-	_, span := output.StartSendSpan(item.ctx, t.tel, "blitz.output.tcp.send")
-	err := t.sendData(conn, item.msg)
-	if err != nil {
-		span.RecordError(err)
-	}
-	span.End()
-	item.sent(err)
-	return err
+	size := int64(len(item.msg) + 1)
+	return t.probe.Write(capacity.Volume{Events: 1, Bytes: size, WireBytes: size}, item.sent, func() error {
+		_, span := output.StartSendSpan(item.ctx, t.tel, "blitz.output.tcp.send")
+		defer span.End()
+		err := t.sendData(conn, item.msg)
+		if err != nil {
+			span.RecordError(err)
+		}
+		return err
+	})
 }
 
-// connect establishes a TCP connection to the configured host and port
-func (t *TCP) connect() (net.Conn, error) {
+// connect establishes a TCP connection to the configured host and port. It gives up when
+// ctx ends, or when the dial or the TLS handshake takes longer than connectTimeout.
+func (t *TCP) connect(ctx context.Context) (net.Conn, error) {
 	address := net.JoinHostPort(t.host, t.port)
 
 	dialer := &net.Dialer{
-		Timeout: DefaultTCPConnectTimeout,
+		Timeout: t.connectTimeout,
 	}
 
-	conn, err := dialer.Dial("tcp", address)
+	conn, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to %s: %w", address, err)
 	}
@@ -313,12 +362,11 @@ func (t *TCP) connect() (net.Conn, error) {
 	// If TLS is configured, upgrade the connection to TLS
 	if t.tlsConfig != nil {
 		tlsConn := tls.Client(conn, t.tlsConfig)
-		// A server that does not speak TLS may never answer. The context is not
-		// t.ctx because Stop connects again to drain after it has cancelled that.
-		ctx, cancel := context.WithTimeout(context.Background(), DefaultTCPWriteTimeout)
+		ctx, cancel := context.WithTimeout(ctx, t.connectTimeout)
 		defer cancel()
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
-			if closeErr := conn.Close(); closeErr != nil {
+			// A handshake that ctx ends has closed the connection already.
+			if closeErr := conn.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
 				t.logger.Error("Failed to close connection after TLS handshake error",
 					zap.Error(closeErr))
 			}
@@ -372,4 +420,40 @@ func (t *TCP) recordSendError(_ string, _ error) {
 // SupportedTelemetry returns the telemetry types this output can consume.
 func (t *TCP) SupportedTelemetry() []telemetry.Type {
 	return []telemetry.Type{telemetry.Logs}
+}
+
+var _ capacity.Raiser = (*TCP)(nil)
+
+// measuredBuffer is the send buffer of a connection in a measurement. The system would
+// let it grow to megabytes, and so take data for seconds that the target does not, and
+// then block a write for seconds although the target still reads.
+const measuredBuffer = 128 << 10
+
+func limitBuffer(conn net.Conn) {
+	if secure, ok := conn.(*tls.Conn); ok {
+		conn = secure.NetConn()
+	}
+	if plain, ok := conn.(*net.TCPConn); ok {
+		_ = plain.SetWriteBuffer(measuredBuffer) // Without it a result only takes longer.
+	}
+}
+
+// Measure implements capacity.Output.
+func (t *TCP) Measure(m *capacity.Meter) { t.probe.Measure(m) }
+
+// RaiseLoad implements capacity.Raiser. Each worker has a connection of its own.
+func (t *TCP) RaiseLoad(workers int) error {
+	if err := t.workerManager.Raise(workers); err != nil {
+		return err
+	}
+	t.metrics.BlitzOutputActiveWorkersGauge.Record(t.ctx, int64(workers), outputType)
+	return nil
+}
+
+// CapacityTraits implements capacity.Output.
+func (t *TCP) CapacityTraits() capacity.Traits {
+	return capacity.Traits{
+		Title: "TCP", Load: capacity.ByWorkers, Proof: capacity.ProofWritten, Records: "lines",
+		Meaning: "lines that were written to the connections. Once the receiver is full it holds Blitz back, and then this is its rate",
+	}
 }

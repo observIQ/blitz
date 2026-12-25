@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/observiq/blitz/embed"
+	"github.com/observiq/blitz/internal/capacity"
 	"github.com/observiq/blitz/output"
 	"github.com/observiq/blitz/output/syslog/ident"
 	"github.com/observiq/blitz/output/tcp"
@@ -349,3 +350,21 @@ func (s *Syslog) SupportedTelemetry() []telemetry.Type {
 
 // Ensure Syslog implements output.LogWriter
 var _ output.LogWriter = (*Syslog)(nil)
+
+var _ capacity.Raiser = (*Syslog)(nil)
+
+// raiser returns the transport, which is the tcp or the udp output.
+func (s *Syslog) raiser() capacity.Raiser { return s.transport.(capacity.Raiser) }
+
+// Measure implements capacity.Output.
+func (s *Syslog) Measure(m *capacity.Meter) { s.raiser().Measure(m) }
+
+// RaiseLoad implements capacity.Raiser.
+func (s *Syslog) RaiseLoad(workers int) error { return s.raiser().RaiseLoad(workers) }
+
+// CapacityTraits implements capacity.Output. The transport decides what a result proves.
+func (s *Syslog) CapacityTraits() capacity.Traits {
+	traits := s.raiser().CapacityTraits()
+	traits.Title = "Syslog over " + traits.Title
+	return traits
+}

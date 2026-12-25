@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/capacity"
 	"github.com/observiq/blitz/internal/workermanager"
 	"github.com/observiq/blitz/output"
 	"github.com/observiq/blitz/telemetry"
@@ -59,6 +61,11 @@ type UDP struct {
 	workerManager *workermanager.WorkerManager
 	metrics       *output.Metrics
 	dtls          *dtlsClient // nil for plain UDP
+	probe         capacity.Probe
+
+	// sending is held for reading by each send on dataChan, and for writing to close
+	// it. A send gives up as soon as Stop cancels ctx, so it does not hold up Stop.
+	sending sync.RWMutex
 }
 
 // New creates a new UDP output instance
@@ -132,7 +139,7 @@ func (u *UDP) ObserveBlitzOutputQueueSize(_ context.Context, observer metric.Int
 }
 
 // WriteLog sends data to the UDP output channel for processing by workers.
-// WriteLog shall not be called after Stop is called.
+// Once Stop has begun, it returns an error.
 // If the provided context is done, WriteLog will return immediately
 // even if the data is not written to the channel.
 // Over DTLS, a message longer than MaxDTLSMessage is refused.
@@ -141,25 +148,40 @@ func (u *UDP) WriteLog(ctx context.Context, data output.LogRecord) error {
 		return fmt.Errorf("message of %d bytes does not fit in a DTLS record, which holds %d", len(data.Message), MaxDTLSMessage)
 	}
 	item := newUDPItem(ctx, data.Message)
-	select {
-	case u.dataChan <- item:
-		u.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, "logs")
-		return nil
-	case <-ctx.Done():
-		err := fmt.Errorf("context cancelled while waiting to write data: %w", ctx.Err())
-		item.sent(err)
-		return err
-	case <-u.ctx.Done():
-		err := fmt.Errorf("UDP output is shutting down")
+	if err := u.enqueue(ctx, item); err != nil {
 		item.sent(err)
 		return err
 	}
+	u.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, "logs")
+	return nil
 }
 
-// Stop gracefully shuts down all workers and closes UDP connections
-// Stop shall not be called more than once.
-// If the provided context is done, Stop will return immediately
-// even if workers are still shutting down.
+// enqueue waits for room in dataChan, until ctx ends or Stop begins. The caller settles an
+// item that is refused, without the lock, since that runs code of others.
+func (u *UDP) enqueue(ctx context.Context, item udpItem) error {
+	u.sending.RLock()
+	defer u.sending.RUnlock()
+	if u.ctx.Err() != nil {
+		return errStopping
+	}
+	select {
+	case u.dataChan <- item:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("context cancelled while waiting to write data: %w", ctx.Err())
+	case <-u.ctx.Done():
+		return errStopping
+	}
+}
+
+// errStopping refuses a record once Stop has begun.
+var errStopping = errors.New("UDP output is shutting down")
+
+// Stop refuses further records, ends the workers, and sends what is still queued over a
+// connection of its own. Stop shall not be called more than once.
+// A worker that is still connecting gives up at once. When ctx ends, so does Stop, and the
+// records that are left are lost. Only a write that has begun goes on, for at most
+// DefaultUDPWriteTimeout.
 func (u *UDP) Stop(ctx context.Context) error {
 	u.logger.Info("Stopping UDP output")
 
@@ -170,12 +192,15 @@ func (u *UDP) Stop(ctx context.Context) error {
 	u.cancel()
 	u.workerManager.Stop()
 
-	// The workers have now exited, so this goroutine is the sole owner of
-	// dataChan. Close it and drain any records that were still buffered when
-	// shutdown began, delivering them instead of dropping them.
-	// Draining here, after the workers are joined, keeps delivery deterministic
-	// rather than racing a worker's channel-drain against context cancellation.
+	// The workers have now exited, and no write sends any more once the lock is
+	// taken, so this goroutine is the sole owner of dataChan. Close it and drain any
+	// records that were still buffered when shutdown began, delivering them instead of
+	// dropping them. Draining here, after the workers are joined, keeps delivery
+	// deterministic rather than racing a worker's channel-drain against context
+	// cancellation.
+	u.sending.Lock()
 	close(u.dataChan)
+	u.sending.Unlock()
 	u.drainBuffered(ctx)
 
 	u.logger.Info("UDP output stopped successfully")
@@ -184,9 +209,9 @@ func (u *UDP) Stop(ctx context.Context) error {
 
 // drainBuffered sends any records still buffered in dataChan at shutdown. It runs
 // after the workers have stopped, so it is the sole consumer of the (now closed)
-// channel and delivery is deterministic. It is bounded by the connect/write
-// timeouts, DefaultUDPStopTimeout, and the caller's context so an unreachable
-// destination cannot hang shutdown.
+// channel and delivery is deterministic. The end of ctx cuts the lookup of the host name
+// short. After that, no write begins once ctx or DefaultUDPStopTimeout is over, and each
+// has DefaultUDPWriteTimeout. So a name server that does not answer cannot hang shutdown.
 func (u *UDP) drainBuffered(ctx context.Context) {
 	if len(u.dataChan) == 0 {
 		return
@@ -238,14 +263,16 @@ func (u *UDP) failRemaining(err error) {
 
 // deliver sends one record and settles its permit with the result.
 func (u *UDP) deliver(conn net.Conn, item udpItem) error {
-	_, span := output.StartSendSpan(item.ctx, u.tel, "blitz.output.udp.send")
-	err := u.sendData(conn, item.msg)
-	if err != nil {
-		span.RecordError(err)
-	}
-	span.End()
-	item.sent(err)
-	return err
+	size := int64(len(item.msg))
+	return u.probe.Write(capacity.Volume{Events: 1, Bytes: size, WireBytes: size}, item.sent, func() error {
+		_, span := output.StartSendSpan(item.ctx, u.tel, "blitz.output.udp.send")
+		defer span.End()
+		err := u.sendData(conn, item.msg)
+		if err != nil {
+			span.RecordError(err)
+		}
+		return err
+	})
 }
 
 // udpWorker processes UDP data from the channel and sends it to the configured host and port.
@@ -263,6 +290,7 @@ func (u *UDP) udpWorker(id int) {
 			return
 		}
 		if err != nil {
+			u.probe.Unreachable(err)
 			u.logger.Error("Failed to establish initial UDP connection",
 				zap.Int("worker_id", id),
 				zap.Error(err))
@@ -368,4 +396,26 @@ func (u *UDP) recordSendError(_ string, _ error) {
 // SupportedTelemetry returns the telemetry types this output can consume.
 func (u *UDP) SupportedTelemetry() []telemetry.Type {
 	return []telemetry.Type{telemetry.Logs}
+}
+
+var _ capacity.Raiser = (*UDP)(nil)
+
+// Measure implements capacity.Output.
+func (u *UDP) Measure(m *capacity.Meter) { u.probe.Measure(m) }
+
+// RaiseLoad implements capacity.Raiser. Each worker has a connection of its own.
+func (u *UDP) RaiseLoad(workers int) error {
+	if err := u.workerManager.Raise(workers); err != nil {
+		return err
+	}
+	u.metrics.BlitzOutputActiveWorkersGauge.Record(u.ctx, int64(workers), outputType)
+	return nil
+}
+
+// CapacityTraits implements capacity.Output.
+func (u *UDP) CapacityTraits() capacity.Traits {
+	return capacity.Traits{
+		Title: "UDP", Load: capacity.ByWorkers, Proof: capacity.ProofSent, Records: "datagrams",
+		Meaning: "datagrams that were sent. The network and the receiver can lose any of them",
+	}
 }

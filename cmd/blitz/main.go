@@ -111,7 +111,7 @@ func init() {
 	// Add the command group for a running blitz
 	rootCmd.AddCommand(newControlCommand())
 
-	// Add the command that measures a HEC endpoint
+	// Add the command that measures how much a target takes
 	rootCmd.AddCommand(newCapacityCommand())
 }
 
@@ -152,6 +152,12 @@ func runBlitz(measured *capacityMode) (failure error) {
 
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("failed to validate config: %w", err)
+	}
+	if measured != nil {
+		defer measured.closeReport()
+		if err := measured.openReport(); err != nil {
+			return err
+		}
 	}
 
 	logger, err := newLogger(cfg.Logging)
@@ -290,7 +296,7 @@ func runBlitz(measured *capacityMode) (failure error) {
 	}()
 
 	if measured != nil {
-		if err := measured.attach(outputs); err != nil {
+		if err := measured.attach(outputs, len(cfg.Plugins) > 0); err != nil {
 			return err
 		}
 	}

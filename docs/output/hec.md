@@ -45,7 +45,7 @@ Splunk may index part of a request that it refuses with status 503, so sending t
 
 ### How Much an Endpoint Takes
 
-`blitz capacity` measures how much a HEC endpoint takes, and recommends a number of workers and a request size for the collector. See [Measuring a Splunk HEC Endpoint](../capacity.md).
+`blitz capacity` measures how much a HEC endpoint takes, and recommends a number of workers and a request size for the collector. See [Measuring What a Target Takes](../capacity.md).
 
 ### Event Metadata
 

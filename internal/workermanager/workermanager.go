@@ -4,6 +4,8 @@ package workermanager
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -18,12 +20,14 @@ type WorkerManager struct {
 	cancel        context.CancelFunc
 	wg            sync.WaitGroup
 	workerFunc    func(id int)
-	workerCount   int
+	workerCount   int // guarded by mu, as is stopped
+	stopped       bool
 	activeWorkers int
 	mu            sync.RWMutex
 }
 
-// NewWorkerManager creates a new worker manager
+// NewWorkerManager creates a new worker manager. It runs workerFunc again, after a delay,
+// each time that it returns before Stop.
 func NewWorkerManager(logger *zap.Logger, workerCount int, workerFunc func(id int)) *WorkerManager {
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -38,6 +42,8 @@ func NewWorkerManager(logger *zap.Logger, workerCount int, workerFunc func(id in
 
 // Start starts the worker manager and spawns initial workers
 func (wm *WorkerManager) Start() {
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
 	wm.logger.Info("Starting worker manager", zap.Int("target_workers", wm.workerCount))
 
 	for i := 0; i < wm.workerCount; i++ {
@@ -45,25 +51,48 @@ func (wm *WorkerManager) Start() {
 	}
 }
 
-// Stop stops the worker manager and waits for all workers to finish
+// ErrStopped says that there can be no more workers.
+var ErrStopped = errors.New("the output has stopped")
+
+// Raise starts workers until there are n. It never stops one, because that could still
+// have records of its own.
+func (wm *WorkerManager) Raise(n int) error {
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+	switch {
+	case wm.stopped:
+		return ErrStopped
+	case n < wm.workerCount:
+		return fmt.Errorf("there are %d workers, and they cannot become fewer", wm.workerCount)
+	}
+	for ; wm.workerCount < n; wm.workerCount++ {
+		wm.startWorker(wm.workerCount)
+	}
+	return nil
+}
+
+// Stop stops the worker manager and waits for all workers to finish. It does not interrupt
+// workerFunc, and a worker that has not run yet still runs once, since it may have to send
+// what is queued. So workerFunc has to end by itself when the output stops, also when it
+// only begins then.
 func (wm *WorkerManager) Stop() {
 	wm.logger.Info("Stopping worker manager")
+	wm.mu.Lock()
+	wm.stopped = true // Before Wait, so that no worker starts during it.
+	wm.mu.Unlock()
 	wm.cancel()
 	wm.wg.Wait()
 	wm.logger.Info("Worker manager stopped")
 }
 
-// startWorker starts a single worker with graceful reconnection
+// startWorker starts a single worker with graceful reconnection. The caller holds mu.
 func (wm *WorkerManager) startWorker(id int) {
-	wm.mu.Lock()
 	wm.activeWorkers++
-	wm.mu.Unlock()
-
 	wm.wg.Add(1)
 	go wm.runWorker(id)
 }
 
-// runWorker runs a worker with exponential backoff for reconnection
+// runWorker runs a worker at least once, and again with exponential backoff until Stop
 func (wm *WorkerManager) runWorker(id int) {
 	defer wm.wg.Done()
 	defer func() {
@@ -81,33 +110,24 @@ func (wm *WorkerManager) runWorker(id int) {
 	)
 
 	for {
-		// Check if context is cancelled before running worker
+		wm.workerFunc(id)
+
+		// A worker that returns after Stop has not failed. Before that, it has.
+		if wm.ctx.Err() == nil {
+			delay := backoffPolicy.NextBackOff()
+			wm.logger.Warn("Worker failed, retrying with backoff",
+				zap.Int("worker_id", id),
+				zap.Duration("delay", delay))
+			select {
+			case <-wm.ctx.Done():
+			case <-time.After(delay):
+			}
+		}
+
+		// Only a repeat depends on this, not the first run.
 		if wm.ctx.Err() != nil {
 			wm.logger.Info("Worker exiting - context cancelled", zap.Int("worker_id", id))
 			return
-		}
-
-		// Run the worker function
-		wm.workerFunc(id)
-
-		// A worker that returns because Stop cancelled the context has not
-		// failed, so loop back to the exit check above
-		if wm.ctx.Err() != nil {
-			continue
-		}
-
-		// Otherwise the worker function failed - retry with backoff
-		delay := backoffPolicy.NextBackOff()
-		wm.logger.Warn("Worker failed, retrying with backoff",
-			zap.Int("worker_id", id),
-			zap.Duration("delay", delay))
-
-		// Wait for backoff delay or context cancellation
-		select {
-		case <-wm.ctx.Done():
-			return
-		case <-time.After(delay):
-			// Continue to retry
 		}
 	}
 }

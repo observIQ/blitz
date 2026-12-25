@@ -22,17 +22,20 @@ type Meter struct {
 	at      time.Time // when totals.Busy was brought up to date
 	reason  StopReason
 	detail  string
+	fetched chan Fetch
 }
 
 // Totals are the counts since the start.
 type Totals struct {
 	Sent      Volume // requests that went out, answered or not
-	Accepted  Volume // requests that HEC took
+	Accepted  Volume // requests that the target took
 	Confirmed Volume // those that it acknowledged, or took without acknowledgment
 	Requests  int64  // answered requests
 	Open      int    // requests on their way
 	// Busy is the time of all requests together, those on their way included.
-	Busy    time.Duration
+	Busy time.Duration
+	// Held is the time of the writes that had to wait for the target.
+	Held    time.Duration
 	Skipped int64
 }
 
@@ -46,10 +49,14 @@ func (v Volume) minus(o Volume) Volume {
 	return Volume{Events: v.Events - o.Events, Bytes: v.Bytes - o.Bytes, WireBytes: v.WireBytes - o.WireBytes}
 }
 
+// heldAfter is how long a write takes at least if it had to wait. One that only fills a
+// buffer takes some microseconds.
+const heldAfter = 50 * time.Microsecond
+
 // NewMeter returns a meter that lets at most limit bytes out. They are those of the
 // request bodies, before or after compression, whichever is more.
 func NewMeter(limit int64, clock clockwork.Clock) *Meter {
-	return &Meter{limit: limit, clock: clock, done: make(chan struct{}), at: clock.Now()}
+	return &Meter{limit: limit, clock: clock, done: make(chan struct{}), at: clock.Now(), fetched: make(chan Fetch, 16)}
 }
 
 // Begin asks for permission to send a request. After true, Accept or Fail has to follow.
@@ -71,8 +78,8 @@ func (m *Meter) Begin(v Volume) bool {
 	return true
 }
 
-// Accept ends a request that HEC took. The function that it returns says once whether
-// HEC acknowledged it. Without acknowledgment, call it with nil right away.
+// Accept ends a request that the target took. The function that it returns says once
+// whether the target acknowledged it. Without acknowledgment, call it with nil right away.
 func (m *Meter) Accept(v Volume) func(error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -89,7 +96,8 @@ func (m *Meter) Accept(v Volume) func(error) {
 	}
 }
 
-// Fail ends a request that failed, because HEC had too much to do or for another reason.
+// Fail ends a request that failed, because the target had too much to do or for another
+// reason.
 func (m *Meter) Fail(overload bool, detail string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -99,6 +107,24 @@ func (m *Meter) Fail(overload bool, detail string) {
 		reason = StopOverload
 	}
 	m.stop(reason, detail)
+}
+
+// held adds the time of a write to Totals.Held if the target made it wait.
+func (m *Meter) held(took time.Duration) {
+	if took < heldAfter {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.totals.Held += took
+}
+
+// Fetched tells the measurement about a response. If nobody waits for it, it is dropped.
+func (m *Meter) Fetched(f Fetch) {
+	select {
+	case m.fetched <- f:
+	default:
+	}
 }
 
 // Skip counts an event that is too large for any request.

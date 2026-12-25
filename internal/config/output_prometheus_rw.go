@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"time"
@@ -53,14 +54,15 @@ func (c *PrometheusRemoteWriteOutputConfig) Validate() error {
 	}
 	u, err := url.Parse(c.Endpoint)
 	if err != nil {
-		return fmt.Errorf("prometheus-remote-write output endpoint is not a valid URL: %w", err)
+		// The cause quotes a part of the URL, which can have credentials.
+		return errors.New("prometheus-remote-write output endpoint is not a valid URL")
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return fmt.Errorf("prometheus-remote-write output endpoint scheme must be http or https, got %q", u.Scheme)
 	}
 	if u.Host == "" {
 		// "http:/host/path" parses with the host in the path; every POST would fail.
-		return fmt.Errorf("prometheus-remote-write output endpoint has no host: %q", c.Endpoint)
+		return errors.New("prometheus-remote-write output endpoint has no host")
 	}
 
 	// "1" and "2" are an unquoted YAML 1.0 or 2.0, which viper reads as numbers.

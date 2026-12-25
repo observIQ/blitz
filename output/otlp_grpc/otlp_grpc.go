@@ -12,6 +12,7 @@ import (
 
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
+	"github.com/observiq/blitz/internal/capacity"
 	"github.com/observiq/blitz/internal/otlptext"
 	"github.com/observiq/blitz/internal/workermanager"
 	"github.com/observiq/blitz/output"
@@ -76,6 +77,7 @@ type OTLPGrpcConfig struct {
 	maxExportBatchSize int
 	insecure           bool
 	tlsConfig          *tls.Config
+	dialer             grpc.DialOption // for tests, nil for the usual one
 	tel                embed.TelemetrySettings
 }
 
@@ -173,6 +175,7 @@ type OTLPGrpc struct {
 	workers       int
 	insecure      bool
 	tlsConfig     *tls.Config
+	dialer        grpc.DialOption
 	dataChan      chan queued[*logspb.LogRecord]
 	metricChan    chan queued[*metricspb.Metric]
 	traceChan     chan queued[*tracepb.Span]
@@ -181,6 +184,12 @@ type OTLPGrpc struct {
 	workerManager *workermanager.WorkerManager
 	metrics       *output.Metrics
 	resources     resources
+	probe         capacity.Probe
+
+	// exports is the parent context of every export. It outlives ctx, so that the workers
+	// can send the rest after Stop has begun, and endExports ends it with the context of Stop.
+	exports    context.Context
+	endExports context.CancelFunc
 
 	// Configuration
 	batchTimeout       time.Duration
@@ -195,6 +204,16 @@ type OTLPGrpc struct {
 
 // New creates a new OTLP gRPC output instance using functional options
 func New(logger *zap.Logger, opts ...OTLPGrpcOption) (*OTLPGrpc, error) {
+	otlp, err := newIdle(logger, opts...)
+	if err != nil {
+		return nil, err
+	}
+	otlp.workerManager.Start()
+	return otlp, nil
+}
+
+// newIdle returns an output whose workers have not started.
+func newIdle(logger *zap.Logger, opts ...OTLPGrpcOption) (*OTLPGrpc, error) {
 	if logger == nil {
 		return nil, fmt.Errorf("logger cannot be nil")
 	}
@@ -248,6 +267,7 @@ func New(logger *zap.Logger, opts ...OTLPGrpcOption) (*OTLPGrpc, error) {
 		return nil, fmt.Errorf("build output metrics: %w", err)
 	}
 
+	exports, endExports := context.WithCancel(context.Background())
 	otlp := &OTLPGrpc{
 		logger:             logger.Named("output-otlp-grpc"),
 		host:               cfg.host,
@@ -256,11 +276,14 @@ func New(logger *zap.Logger, opts ...OTLPGrpcOption) (*OTLPGrpc, error) {
 		workers:            cfg.workers,
 		insecure:           cfg.insecure,
 		tlsConfig:          cfg.tlsConfig,
+		dialer:             cfg.dialer,
 		dataChan:           make(chan queued[*logspb.LogRecord], DefaultOTLPGrpcChannelSize),
 		metricChan:         make(chan queued[*metricspb.Metric], DefaultOTLPGrpcChannelSize),
 		traceChan:          make(chan queued[*tracepb.Span], DefaultOTLPGrpcChannelSize),
 		ctx:                ctx,
 		cancel:             cancel,
+		exports:            exports,
+		endExports:         endExports,
 		batchTimeout:       cfg.batchTimeout,
 		requestTimeout:     cfg.requestTimeout,
 		maxQueueSize:       cfg.maxQueueSize,
@@ -283,6 +306,7 @@ func New(logger *zap.Logger, opts ...OTLPGrpcOption) (*OTLPGrpc, error) {
 	// Register observable metrics (queue_size)
 	if err := otlp.metrics.InitObservable(otlp); err != nil {
 		cancel()
+		endExports()
 		return nil, fmt.Errorf("init observable metrics: %w", err)
 	}
 
@@ -291,9 +315,6 @@ func New(logger *zap.Logger, opts ...OTLPGrpcOption) (*OTLPGrpc, error) {
 
 	// Record initial active workers count
 	otlp.metrics.BlitzOutputActiveWorkersGauge.Record(context.Background(), int64(cfg.workers), outputType)
-
-	// Start the workers
-	otlp.workerManager.Start()
 
 	return otlp, nil
 }
@@ -429,12 +450,17 @@ func (o *OTLPGrpc) failQueued() {
 	}
 }
 
-// Stop gracefully shuts down all workers and closes OTLP gRPC connections
-// Stop shall not be called more than once.
-// If the provided context is done, Stop will return immediately
-// even if workers are still shutting down.
+// Stop refuses further records, lets the workers send what is still queued, and closes the
+// connections. Stop shall not be called more than once.
+// Until ctx ends, each worker finishes its running export and then drains the queues, also
+// one that has not run before. One whose export fails, or that waits to start again, sends
+// nothing more. When ctx ends, running exports are cancelled and no further one begins.
+// Every record that is left then settles as not delivered, although the server may still
+// have got those of a cancelled export. After that, only closing a connection can take
+// time, at most about 5 seconds if the server no longer reads from it.
 func (o *OTLPGrpc) Stop(ctx context.Context) error {
 	o.logger.Info("Stopping OTLP gRPC output")
+	defer context.AfterFunc(ctx, o.endExports)()
 
 	// Record zero active workers
 	o.metrics.BlitzOutputActiveWorkersGauge.Record(ctx, 0, outputType)
@@ -666,7 +692,14 @@ func (o *OTLPGrpc) sendMetricBatch(client collectormetrics.MetricsServiceClient,
 		ResourceMetrics: buildMetricRequest(metrics, from),
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), o.requestTimeout)
+	answered, ok := o.begin(len(metrics), request)
+	if !ok {
+		rejected = capacity.ErrEnded
+		return nil
+	}
+	defer func() { answered(err, rejected) }()
+
+	ctx, cancel := context.WithTimeout(o.exports, o.requestTimeout)
 	defer cancel()
 	ctx = metadata.NewOutgoingContext(ctx, metadata.New(map[string]string{}))
 
@@ -708,7 +741,14 @@ func (o *OTLPGrpc) sendTraceBatch(client collectortrace.TraceServiceClient, batc
 		ResourceSpans: buildTraceRequest(spans, from),
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), o.requestTimeout)
+	answered, ok := o.begin(len(spans), request)
+	if !ok {
+		rejected = capacity.ErrEnded
+		return nil
+	}
+	defer func() { answered(err, rejected) }()
+
+	ctx, cancel := context.WithTimeout(o.exports, o.requestTimeout)
 	defer cancel()
 	ctx = metadata.NewOutgoingContext(ctx, metadata.New(map[string]string{}))
 
@@ -757,6 +797,10 @@ func (o *OTLPGrpc) connect() (*grpc.ClientConn, error) {
 	} else {
 		tlsCreds := credentials.NewTLS(o.tlsConfig)
 		opts = append(opts, grpc.WithTransportCredentials(tlsCreds))
+	}
+
+	if o.dialer != nil {
+		opts = append(opts, o.dialer)
 	}
 
 	conn, err := grpc.NewClient(endpoint, opts...)
@@ -851,8 +895,15 @@ func (o *OTLPGrpc) sendBatch(client collectorlogs.LogsServiceClient, batch *logB
 	// Build OTLP request
 	request := buildOTLPRequest(logs, from)
 
+	answered, ok := o.begin(len(logs), request)
+	if !ok {
+		rejected = capacity.ErrEnded
+		return nil
+	}
+	defer func() { answered(err, rejected) }()
+
 	// Send request
-	ctx, cancel := context.WithTimeout(context.Background(), o.requestTimeout)
+	ctx, cancel := context.WithTimeout(o.exports, o.requestTimeout)
 	defer cancel()
 
 	ctx = metadata.NewOutgoingContext(ctx, metadata.New(map[string]string{}))
