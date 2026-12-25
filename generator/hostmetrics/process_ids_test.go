@@ -4,6 +4,7 @@ import (
 	"maps"
 	"math/rand"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,7 +59,8 @@ func idsOf(s *datagen.SystemIdentity) (lowest, highest, multiple int64) {
 	switch {
 	case s.Arch == datagen.ArchARM32 || s.Arch == datagen.ArchPPC32 || s.Arch == datagen.ArchX86:
 		return 300, 32767, 1
-	case s.OSInfo.Type == datagen.OSXenDom0 || s.OSInfo.Type == datagen.OSNutanixAHV:
+	case s.OSInfo.Type == datagen.OSXenDom0 || s.OSInfo.Type == datagen.OSNutanixAHV,
+		isRedHat(s.OSInfo.Name) && strings.HasPrefix(s.OSInfo.Version, "8."):
 		return 300, min(perCore, 1<<22) - 1, 1
 	}
 	return 300, 1<<22 - 1, 1
@@ -138,6 +140,9 @@ func TestProcessIDs(t *testing.T) {
 			for name := range catalogFor(os).programs {
 				if name == datagen.AppSamba && os != datagen.OSLinux {
 					continue // the hypervisors have no release that it runs on
+				}
+				if name == "sshd" && os == datagen.OSOpenStackKVM {
+					continue // these hosts run Ubuntu, which starts it for a connection
 				}
 				require.True(t, ran[name], "%s had no process on any release", name)
 			}

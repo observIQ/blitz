@@ -148,7 +148,7 @@ func TestAPlanWithRoomLeft(t *testing.T) {
 
 // One failure can undo what another does. Then the plan stays as it was.
 func TestAPlanKeepsItsGoals(t *testing.T) {
-	env := failingEnvironment(t, 1, described(20, 4, false, webAndProgram))
+	env := failingEnvironment(t, 2, described(20, 4, false, webAndProgram))
 	p, err := newFailurePlanner(env, changeStart, tenMinutes)
 	require.NoError(t, err)
 	p.draw(seededRNG(1, "drawn"))
@@ -196,8 +196,8 @@ func TestFailuresOnGenerators(t *testing.T) {
 		"only the machine":    {"web", GeneratorBinding{ShowsErrors: true}, broken("f1", FailureDown, 10, 60, onApp1, onApp2), nil},
 		"cut off":             {"web", GeneratorBinding{}, broken("f1", FailureDown, 10, 60, device("sw1")), []string{"f1"}},
 		"direct":              {"web", GeneratorBinding{Program: AppNginx}, broken("f1", FailureDown, 10, 60, onWeb), []string{"f1"}},
-		"only slow":           {"app1", GeneratorBinding{Program: appNodeJS, ShowsErrors: true}, broken("f1", FailureDown, 10, 60, onCache), nil},
-		"only a failover":     {"app1", GeneratorBinding{Program: appNodeJS, ShowsErrors: true}, broken("f1", FailureDown, 10, 60, onDB1), nil},
+		"only slow":           {"app1", GeneratorBinding{Program: AppNodeJS, ShowsErrors: true}, broken("f1", FailureDown, 10, 60, onCache), nil},
+		"only a failover":     {"app1", GeneratorBinding{Program: AppNodeJS, ShowsErrors: true}, broken("f1", FailureDown, 10, 60, onDB1), nil},
 		"fails without share": {"db1", GeneratorBinding{Program: AppPostgreSQL, ShowsErrors: true}, broken("f1", FailureFailing, 10, 60, onDB1), []string{"f1"}},
 		"no generator":        {"", GeneratorBinding{}, broken("f1", FailureDown, 10, 60, onWeb), nil},
 	} {

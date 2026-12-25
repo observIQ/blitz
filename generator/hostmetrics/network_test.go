@@ -40,7 +40,11 @@ func TestNetworkCountersHoldTheConnections(t *testing.T) {
 	_, scrape := networkOf(t, id, model, nil, env)
 	host := model.Host(id)
 	last := scrape()
-	require.Len(t, last, 8+len(otherStates))
+	states := otherStates
+	if id.OSInfo.Type.SemconvOSType() == "linux" {
+		states = linuxStates
+	}
+	require.Len(t, last, 8+len(states))
 	for range 200 {
 		before := host.At(clock.Now())
 		clock.Advance(13 * time.Second)

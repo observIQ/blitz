@@ -84,7 +84,7 @@ func (r *recorder) size() int {
 // trafficEnvironment has traffic, and suits gens.
 func trafficEnvironment(t *testing.T, gens []config.Generator) *datagen.Environment {
 	t.Helper()
-	seed := int64(39) // whose postgres, traces and nginx have clients elsewhere
+	seed := int64(114) // whose postgres, traces and nginx have clients elsewhere
 	env, err := buildSharedEnvironment(zap.NewNop(), config.EnvironmentConfig{
 		DomainName: "corp.example.com",
 		SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Traffic: config.EnvironmentTraffic{Enabled: true},

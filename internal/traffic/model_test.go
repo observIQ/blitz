@@ -23,7 +23,7 @@ var start = time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 func environment(t testing.TB, systems int) *datagen.Environment {
 	t.Helper()
 	seeds := datagen.NewSeedConfig()
-	seeds.Shared = 1
+	seeds.Shared = 27
 	env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{DomainType: datagen.DomainWindows, SystemCount: systems, Now: start, Traffic: true})
 	require.NoError(t, err)
 	return env

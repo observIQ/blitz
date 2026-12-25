@@ -160,7 +160,7 @@ func TestNoDomainKeepsTheOtherMachines(t *testing.T) {
 	standalone := 0
 	for seed := range int64(100) {
 		opts := EnvironmentOpts{SystemCount: 20}
-		drawn := drawnSystems(t, seed, 20)
+		drawn := drawnSystems(t, seed, 20, DomainWindows)
 		plain := withoutDomain(t, seed, opts)
 		joined := clockEnvironment(t, sharedSeed(seed), opts)
 		require.Len(t, plain.Systems, len(drawn))
@@ -192,20 +192,34 @@ func TestNoDomainKeepsTheOtherMachines(t *testing.T) {
 	require.Positive(t, standalone)
 }
 
-// A production server has the operating system release that all of them have.
-func TestStandaloneServersFollowTheProductionRelease(t *testing.T) {
+// The servers in place of domain controllers differ in their patch level too, and so do the
+// controllers themselves.
+func TestStandaloneServersDifferInTheirPatchLevel(t *testing.T) {
+	t.Parallel()
+	mixed, mixedControllers := 0, 0
 	for seed := range int64(100) {
-		var release *OSInfo
-		for _, s := range withoutDomain(t, seed, EnvironmentOpts{SystemCount: 40}).Systems {
-			if s.Tier != TierProd || s.OSInfo.Type != OSWindows {
-				continue
+		standalone, controllers := map[string]bool{}, map[string]bool{}
+		drawn := drawnSystems(t, seed, 40, DomainWindows)
+		for i, s := range withoutDomain(t, seed, EnvironmentOpts{SystemCount: 40}).Systems {
+			if s.Tier == TierProd && drawn[i].Role == RoleDC {
+				require.Equal(t, drawn[i].OSInfo, s.OSInfo)
+				standalone[s.OSInfo.Version] = true
 			}
-			if release == nil {
-				release = &s.OSInfo
+		}
+		for _, s := range clockEnvironment(t, sharedSeed(seed), EnvironmentOpts{SystemCount: 40}).Systems {
+			if s.Tier == TierProd && s.Role == RoleDC {
+				controllers[s.OSInfo.Version] = true
 			}
-			require.Equal(t, *release, s.OSInfo, "seed %d", seed)
+		}
+		if len(standalone) > 1 {
+			mixed++
+		}
+		if len(controllers) > 1 {
+			mixedControllers++
 		}
 	}
+	require.Greater(t, mixed, 20)
+	require.Greater(t, mixedControllers, 20)
 }
 
 // A domain has a controller, whatever the fleet was drawn with. A fleet without a server
@@ -219,7 +233,7 @@ func TestADomainAlwaysHasAController(t *testing.T) {
 			env := clockEnvironment(t, sharedSeed(seed), opts)
 			require.NotEmpty(t, env.Directory.DomainControllers, "seed %d, %d systems", seed, count)
 			require.NoError(t, ValidateSecurity(env))
-			drawn := drawnSystems(t, seed, count)
+			drawn := drawnSystems(t, seed, count, DomainWindows)
 			if slices.ContainsFunc(drawn, func(s *SystemIdentity) bool {
 				return s.OSInfo.Type == OSWindows && (s.Role == RoleServer || s.Role == RoleDC)
 			}) {
@@ -269,7 +283,7 @@ func TestWithHostnameKeepsTheDNSSuffix(t *testing.T) {
 
 // The stage that builds a domain controller of its own reports a failure too.
 func TestAddingAControllerPropagatesTheError(t *testing.T) {
-	b := newSystemBuilder(1, 1, 1, DomainWindows, &DomainIdentity{Name: "blitz.local"}, nil, clockNow, nil)
+	b := newSystemBuilder(1, 1, 1, DomainWindows, &DomainIdentity{Name: "blitz.local"}, nil, osPolicy{"debian"}, clockNow, nil)
 	_, err := b.ensureController(nil)
 	require.ErrorContains(t, err, "domain.CA must not be nil")
 }

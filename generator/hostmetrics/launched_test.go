@@ -78,7 +78,7 @@ func TestARestartIsNotBeforeItsTime(t *testing.T) {
 	clock.Advance(time.Second)
 	r.next()
 	clock.Advance(time.Second)
-	require.Equal(t, after(2800*time.Millisecond), only(t, r.processes(), "/usr/pgsql-16").start)
+	require.Equal(t, after(2800*time.Millisecond), only(t, r.processes(), "/usr/bin/postgres").start)
 }
 
 func TestARebootResetsTheUptimeSinceTheLaunch(t *testing.T) {

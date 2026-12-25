@@ -3,12 +3,14 @@ package datagen
 import (
 	"math/rand"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestGenerateServicesForSystem(t *testing.T) {
 	t.Run("windows server gets windows services", func(t *testing.T) {
 		r := rand.New(rand.NewSource(42))
-		services := GenerateServicesForSystem(r, OSWindows, RoleServer, "MARS-WEB01")
+		services := GenerateServicesForSystem(r, OSInfo{Type: OSWindows}, RoleServer, "MARS-WEB01")
 		if len(services) < 3 {
 			t.Errorf("expected at least 3 services, got %d", len(services))
 		}
@@ -27,7 +29,7 @@ func TestGenerateServicesForSystem(t *testing.T) {
 
 	t.Run("linux server gets linux services", func(t *testing.T) {
 		r := rand.New(rand.NewSource(42))
-		services := GenerateServicesForSystem(r, OSLinux, RoleServer, "thor-web-01")
+		services := GenerateServicesForSystem(r, OSInfo{Type: OSLinux}, RoleServer, "thor-web-01")
 		if len(services) < 3 {
 			t.Errorf("expected at least 3 services, got %d", len(services))
 		}
@@ -35,7 +37,7 @@ func TestGenerateServicesForSystem(t *testing.T) {
 
 	t.Run("DC always emits the full dcServices set", func(t *testing.T) {
 		r := rand.New(rand.NewSource(42))
-		services := GenerateServicesForSystem(r, OSWindows, RoleDC, "ZEUS-DC01")
+		services := GenerateServicesForSystem(r, OSInfo{Type: OSWindows}, RoleDC, "ZEUS-DC01")
 		if len(services) != len(dcServices) {
 			t.Errorf("DC should emit all %d dcServices, got %d", len(dcServices), len(services))
 		}
@@ -54,7 +56,7 @@ func TestGenerateServicesForSystem(t *testing.T) {
 
 	t.Run("workstation services come from workstation template pool", func(t *testing.T) {
 		r := rand.New(rand.NewSource(42))
-		services := GenerateServicesForSystem(r, OSWindows, RoleWorkstation, "WS01")
+		services := GenerateServicesForSystem(r, OSInfo{Type: OSWindows}, RoleWorkstation, "WS01")
 		valid := make(map[string]bool, len(windowsWorkstationServices))
 		for _, tmpl := range windowsWorkstationServices {
 			valid[tmpl.name] = true
@@ -74,7 +76,7 @@ func TestGenerateServicesForSystem(t *testing.T) {
 		sawSubset := false
 		for seed := int64(1); seed <= 50 && !sawSubset; seed++ {
 			r := rand.New(rand.NewSource(seed))
-			services := GenerateServicesForSystem(r, OSWindows, RoleServer, "SRV01")
+			services := GenerateServicesForSystem(r, OSInfo{Type: OSWindows}, RoleServer, "SRV01")
 			if len(services) < fullSize {
 				sawSubset = true
 			}
@@ -87,8 +89,8 @@ func TestGenerateServicesForSystem(t *testing.T) {
 	t.Run("deterministic", func(t *testing.T) {
 		r1 := rand.New(rand.NewSource(99))
 		r2 := rand.New(rand.NewSource(99))
-		s1 := GenerateServicesForSystem(r1, OSWindows, RoleServer, "TEST")
-		s2 := GenerateServicesForSystem(r2, OSWindows, RoleServer, "TEST")
+		s1 := GenerateServicesForSystem(r1, OSInfo{Type: OSWindows}, RoleServer, "TEST")
+		s2 := GenerateServicesForSystem(r2, OSInfo{Type: OSWindows}, RoleServer, "TEST")
 		if len(s1) != len(s2) {
 			t.Fatalf("different lengths: %d vs %d", len(s1), len(s2))
 		}
@@ -98,4 +100,24 @@ func TestGenerateServicesForSystem(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The file of a service is the one that runs it, not a tool with a similar name.
+// DFS Replication: learn.microsoft.com/defender-endpoint/microsoft-defender-antivirus-exclusions-windows-server
+// for the folder, and the file lists of the updates on support.microsoft.com, such as
+// "Large backlogs on Windows-based DFSR servers", for the name.
+// WinRM: learn.microsoft.com/windows/win32/winrm/windows-remote-management-architecture.
+func TestWindowsServicesNameTheirProgram(t *testing.T) {
+	path := func(role SystemRole, name string) string {
+		for seed := range int64(100) { // a server has only some of the services
+			for _, s := range GenerateServicesForSystem(rand.New(rand.NewSource(seed)), OSInfo{Type: OSWindows}, role, "h") {
+				if s.Name == name {
+					return s.BinaryPath
+				}
+			}
+		}
+		return ""
+	}
+	require.Equal(t, `C:\Windows\System32\dfsrs.exe`, path(RoleDC, "DFS"))
+	require.Equal(t, `C:\Windows\System32\WsmSvc.dll`, path(RoleServer, "WinRM"))
 }

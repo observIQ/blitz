@@ -33,9 +33,9 @@ func device(t testing.TB, env *datagen.Environment, id string) *datagen.NetworkS
 }
 
 const (
-	access = "network_system/arista-sw-01"
-	core   = "network_system/cisco-sw-01"
-	router = "network_system/jnpr-rtr-01"
+	access  = "network_system/arista-sw-01"
+	core    = "network_system/cisco-sw-01"
+	offPath = "network_system/jnpr-fw-01"
 )
 
 // drain takes all records that x has now.
@@ -56,7 +56,7 @@ func TestEveryDeviceOnTheWayReportsTheSame(t *testing.T) {
 	m, other := newModel(t, env, opts), newModel(t, env, opts)
 	a, b := m.Exporter(device(t, env, access), 1000), other.Exporter(device(t, env, core), 1000)
 	require.True(t, a.OnPath())
-	require.False(t, m.Exporter(device(t, env, router), 1).OnPath(), "nothing goes through it")
+	require.False(t, m.Exporter(device(t, env, offPath), 1).OnPath(), "nothing goes through it")
 
 	what := func(r embed.FlowRecord) string {
 		return fmt.Sprint(tuple(r), r.Bytes, r.Packets, r.StartTime.UnixNano(), r.EndTime.UnixNano(), r.TCPFlags, r.SrcMask, r.DstMask)
@@ -311,7 +311,10 @@ func TestAFirstLookLongAfterTheBoot(t *testing.T) {
 
 func TestStatesOfConnections(t *testing.T) {
 	env := environment(t, 60)
-	r := newModel(t, env, Options{}).find(t, func(r *route) bool { return r.shape.lasting > 1 && len(r.targets) == 1 })
+	m := newModel(t, env, Options{})
+	r := m.find(t, func(r *route) bool {
+		return r.shape.lasting > 1 && len(r.targets) == 1 && m.Host(r.client.machine.Identity).At(start.Add(59*time.Second)).TimeWait > 0
+	})
 	opts, _ := under(condition.Effect{Target: datagen.Endpoint{MachineID: r.targets[0].MachineID}, From: start.Add(time.Minute), Until: start.Add(time.Hour), Absent: true})
 	h := newModel(t, env, opts).Host(r.client.machine.Identity)
 	before := h.At(start.Add(59 * time.Second))

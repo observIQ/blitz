@@ -44,6 +44,10 @@ func unboundConfigs() map[string][]config.Generator {
 	}
 }
 
+// ofSomeSystems are the products that only some Linux distributions or releases of Windows
+// can have, so whether a machine has them follows from its OS.
+var ofSomeSystems = []string{"Microsoft Exchange Server Subscription Edition", "Microsoft SharePoint Server Subscription Edition", "MySQL", "Redis"}
+
 // besideApplications is a config mixing generators that name an application
 // with ones that do not. Only the latter's hosts are pinned.
 const besideApplications = "beside applications"
@@ -57,16 +61,17 @@ func namesApplication(t config.GeneratorType) bool {
 // machine or device, as before generators were bound to applications, and that
 // such entries keep their machines beside application generators too. The
 // digests are those of that earlier code, for the fleets that had a domain controller
-// or a Windows server that could become one. They leave out the addresses, which datagen's
-// TestFleetsWithoutConflictsKeepTheirAddresses covers.
+// or a Windows server that could become one, and with the draws that hostnames take since
+// the OS releases come from a file. They leave out ofSomeSystems, and the addresses, which
+// datagen's TestFleetsWithoutConflictsKeepTheirAddresses covers.
 func TestUnboundConfigsKeepTheirHosts(t *testing.T) {
 	want := map[string]string{
-		besideApplications: "3781d562489a33d2d3ba710d0e9361b3817d37ee7f71b09b9236659799c5cbb5",
-		"servers":          "97132b62521ab603985b6537c9beaa28dbb4e674f126feca62ceabe64eabffd0",
-		"any host":         "c902bee36e3d679bf419460dec3ec7bb6146d4f9bc2f9f332c61e0f5fa780a3e",
-		"os":               "5da9ec2a649e529f301d1ba186d5ad23d6bc761e9d264d40309b81b9fe1c510d",
-		"wel":              "85af2e19781f320a35ba86caead12820abce42e5ba54c10ba0f8f235092775aa",
-		"appliances":       "04bdd57a18f52a0719a56c023b7fc27c71579627eeae266a25d1cdb3d0e16e45",
+		besideApplications: "29f91d97c5c9b4e8077468a5e22ace9dec9939c088c4d4d1f9c31eb6792e304b",
+		"servers":          "c0cc11e932efe00e2941917e507d398ce5e014863d22697b23bb17c92b69e77d",
+		"any host":         "e123805a5efbdf9048d9fd5c5d17fecd50f18628e824063b309d49d08be338af",
+		"os":               "8b60c0252945d7951357abc935cbb32039d621336a1d6dfa7c63f0999b3c4591",
+		"wel":              "8c1a831c33f7c2cb046a8d913caa8690e59c51b6335e5d45ad6f6445eb887940",
+		"appliances":       "c0b69ea89d9c1b43e2533efd68c24fcfcc15053209be4b47ab3141b34cec740f",
 	}
 	for name, gens := range unboundConfigs() {
 		t.Run(name, func(t *testing.T) {
@@ -87,7 +92,13 @@ func TestUnboundConfigsKeepTheirHosts(t *testing.T) {
 						if name == besideApplications {
 							break // application hosts may follow
 						}
-						_, _ = fmt.Fprintln(h, s.Hostname, s.HostID, s.OSInfo.Name, len(s.Applications), len(s.Services))
+						programs := 0
+						for _, a := range s.Applications {
+							if !slices.Contains(ofSomeSystems, a.Name) {
+								programs++
+							}
+						}
+						_, _ = fmt.Fprintln(h, s.Hostname, s.HostID, s.OSInfo.Type, programs, len(s.Services))
 					}
 					ordinals := map[config.GeneratorType]int{}
 					for _, g := range gens {

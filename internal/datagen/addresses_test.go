@@ -24,7 +24,8 @@ func drawnFleet(t *testing.T, seed int64, opts EnvironmentOpts) *Environment {
 	o := defaultOpts(&opts)
 	domain := GenerateDomainIdentity(seed, o.DomainName, o.Now)
 	networks := generateNetworksList(seed, o.NetworkCount)
-	systems, err := generateSystems(seed, seed, seed, o.SystemCount, o.RequiredHosts, DomainWindows, domain, networks, o.Now, nil)
+	releases := newOSPolicy(seed)
+	systems, err := generateSystems(seed, seed, seed, o.SystemCount, o.RequiredHosts, DomainWindows, domain, networks, releases, o.Now, nil)
 	require.NoError(t, err)
 	env := &Environment{
 		DNSSuffix: o.DomainName, Domain: domain, Networks: networks, Systems: systems,
@@ -260,8 +261,8 @@ func TestFleetsWithoutConflictsKeepTheirAddresses(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, 17, fleets)
-	assert.Equal(t, "57fc75fecd17eebc2e02882d515f619e0103d97f0a3067df309801c57b02cfe0", hex.EncodeToString(h.Sum(nil)))
+	assert.Equal(t, 8, fleets)
+	assert.Equal(t, "15dc4f26d57818cdf02b8f0389adda1ded7b593cb50c92665e09ad16e50bbb57", hex.EncodeToString(h.Sum(nil)))
 }
 
 // The addresses that machines get instead of a taken one are seeded output too.
@@ -273,7 +274,7 @@ func TestReplacedAddressesStayTheSame(t *testing.T) {
 			_, _ = fmt.Fprintln(h, m.ID, i.IPv4, interfaceID(t, i.IPv6), i.MACAddress, i.SubnetID, i.VLAN)
 		}
 	}
-	assert.Equal(t, "125b4520d22f749109b8344530ca0f9b8514aff7830cada0c3af0da505e77a2c", hex.EncodeToString(h.Sum(nil)))
+	assert.Equal(t, "0e8a0f3e3c62f3cc6f323e9efc5cd5f21e22a21db826ad70632cce32d3692c8e", hex.EncodeToString(h.Sum(nil)))
 }
 
 func TestFullSubnetsGetMoreOfTheirKind(t *testing.T) {
@@ -475,7 +476,7 @@ func TestGenerateEnvironmentReportsMissingAddresses(t *testing.T) {
 	orig := genSystems
 	defer func() { genSystems = orig }()
 	for _, systems := range [][]*SystemIdentity{{nowhere}, {{Hostname: "drawn"}, nowhere}} {
-		genSystems = func(_, _, _ int64, _ int, _ []HostRequirement, _ DomainType, _ *DomainIdentity, _ []*NetworkIdentity, _ time.Time, _ *zap.Logger) ([]*SystemIdentity, error) {
+		genSystems = func(_, _, _ int64, _ int, _ []HostRequirement, _ DomainType, _ *DomainIdentity, _ []*NetworkIdentity, _ osPolicy, _ time.Time, _ *zap.Logger) ([]*SystemIdentity, error) {
 			return systems, nil
 		}
 		_, err := GenerateEnvironment(sharedSeed(1), &EnvironmentOpts{SystemCount: 1})

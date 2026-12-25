@@ -36,7 +36,7 @@ func TestAFailureCrossesPartitions(t *testing.T) {
 		hosts, count, instances int
 		changes                 bool
 		seeds                   int64
-	}{{0, 4, 2, false, 20}, {0, 4, 3, true, 20}, {0, 1, 5, false, 20}, {60, 4, 4, true, 20}, {60, 4, 2, false, 20}, {1000, 4, 5, true, 2}} {
+	}{{0, 4, 2, false, 20}, {0, 4, 3, true, 40}, {0, 1, 5, false, 20}, {60, 4, 4, true, 20}, {60, 4, 2, false, 20}, {1000, 4, 5, true, 2}} {
 		for seed := range tc.seeds {
 			opts := partitionNeeds(EnvironmentOpts{SystemCount: tc.hosts, Failures: tenMinutes}, tc.instances)
 			opts.Failures.Count = tc.count
@@ -80,7 +80,7 @@ func TestAFailureShowsOnEveryInstance(t *testing.T) {
 		hosts, count, instances int
 		changes                 bool
 		seeds                   int64
-	}{{0, 4, 2, false, 20}, {0, 4, 3, false, 40}, {0, 4, 3, true, 20}, {0, 4, 4, false, 20}, {60, 6, 5, true, 10}, {1000, 4, 3, false, 2}, {0, 1, 3, false, 20}, {0, 2, 6, false, 20}} {
+	}{{0, 4, 2, false, 20}, {0, 4, 3, false, 40}, {0, 4, 3, true, 40}, {0, 4, 4, false, 20}, {60, 6, 5, true, 10}, {1000, 4, 3, false, 2}, {0, 1, 3, false, 20}, {0, 2, 6, false, 20}} {
 		shown, all, mixed := 0, 0, 0
 		for seed := range tc.seeds {
 			opts := partitionNeeds(EnvironmentOpts{SystemCount: tc.hosts, Failures: tenMinutes, Bind: webAndProgram}, tc.instances)

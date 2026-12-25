@@ -36,18 +36,6 @@ func TestSystemRoles(t *testing.T) {
 	}
 }
 
-func TestReleasePools(t *testing.T) {
-	if len(linuxReleases) < 3 {
-		t.Errorf("linuxReleases has %d items, want at least 3", len(linuxReleases))
-	}
-	if len(windowsReleases) < 3 {
-		t.Errorf("windowsReleases has %d items, want at least 3", len(windowsReleases))
-	}
-	if len(macReleases) < 3 {
-		t.Errorf("macReleases has %d items, want at least 3", len(macReleases))
-	}
-}
-
 func TestGenerateSystemIdentity(t *testing.T) {
 	r := rand.New(rand.NewSource(42))
 	domain := GenerateDomainIdentity(42, "contoso.com", time.Now())

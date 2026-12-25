@@ -29,7 +29,7 @@ var releases = map[string]datagen.OSInfo{
 	"ubuntu":  {Type: datagen.OSLinux, Name: "Ubuntu", Version: "22.04.5"},
 	"debian":  {Type: datagen.OSLinux, Name: "Debian GNU/Linux", Version: "12"},
 	"rhel":    {Type: datagen.OSLinux, Name: "Red Hat Enterprise Linux", Version: "9.3"},
-	"fedora":  {Type: datagen.OSLinux, Name: "Fedora Linux", Version: "39"},
+	"fedora":  {Type: datagen.OSLinux, Name: "Fedora Linux", Version: "42"},
 	"kvm":     {Type: datagen.OSOpenStackKVM, Name: "Red Hat Enterprise Linux", Version: "9.4"},
 	"xen":     {Type: datagen.OSXenDom0, Name: "XCP-ng", Version: "8.3"},
 	"ahv":     {Type: datagen.OSNutanixAHV, Name: "Nutanix AHV", Version: "20230302.103003"},
@@ -341,8 +341,8 @@ func TestProgramsPerRelease(t *testing.T) {
 			{"/usr/sbin/rsyslogd -n -iNONE", "syslog", "0::/system.slice/rsyslog.service"},
 			{"sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups", "root", "0::/system.slice/ssh.service"},
 			{"nginx: master process /usr/sbin/nginx -g daemon on; master_process on;", "root", "0::/system.slice/nginx.service"},
-			{"/usr/lib/postgresql/16/bin/postgres -D /var/lib/postgresql/16/main -c config_file=/etc/postgresql/16/main/postgresql.conf", "postgres", "0::/system.slice/system-postgresql.slice/postgresql@16-main.service"},
-			{"postgres: 16/main: checkpointer", "postgres", "0::/system.slice/system-postgresql.slice/postgresql@16-main.service"},
+			{"/usr/lib/postgresql/14/bin/postgres -D /var/lib/postgresql/14/main -c config_file=/etc/postgresql/14/main/postgresql.conf", "postgres", "0::/system.slice/system-postgresql.slice/postgresql@14-main.service"},
+			{"postgres: 14/main: checkpointer", "postgres", "0::/system.slice/system-postgresql.slice/postgresql@14-main.service"},
 			{"/usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock", "root", "0::/system.slice/docker.service"},
 			{"/usr/bin/redis-server 127.0.0.1:6379", "redis", "0::/system.slice/redis-server.service"},
 			{"/usr/bin/otelcol-contrib --config=/etc/otelcol-contrib/config.yaml", "otelcol-contrib", "0::/system.slice/otelcol-contrib.service"},
@@ -360,9 +360,9 @@ func TestProgramsPerRelease(t *testing.T) {
 			{"/usr/bin/dbus-broker-launch --scope system --audit", "dbus", "0::/system.slice/dbus-broker.service"},
 			{"/usr/sbin/crond -n", "root", "0::/system.slice/crond.service"},
 			{"nginx: master process /usr/sbin/nginx", "root", "0::/system.slice/nginx.service"},
-			{"/usr/pgsql-16/bin/postgres -D /var/lib/pgsql/16/data/", "postgres", "0::/system.slice/postgresql-16.service"},
-			{"postgres: logger", "postgres", "0::/system.slice/postgresql-16.service"},
-			{"/usr/sbin/mysqld", "mysql", "0::/system.slice/mysqld.service"},
+			{"/usr/bin/postgres -D /var/lib/pgsql/data", "postgres", "0::/system.slice/postgresql.service"},
+			{"postgres: logger", "postgres", "0::/system.slice/postgresql.service"},
+			{"/usr/libexec/mysqld --basedir=/usr", "mysql", "0::/system.slice/mysqld.service"},
 			{"/usr/bin/redis-server 127.0.0.1:6379", "redis", "0::/system.slice/redis.service"},
 		}},
 		"kvm": {[]string{"libvirtd", "openstack-nova-compute", "neutron-openvswitch-agent"}, nil, []program{
@@ -376,7 +376,7 @@ func TestProgramsPerRelease(t *testing.T) {
 		"ahv": {[]string{"libvirtd", "frodo", "chronyd"}, nil, []program{{"libvirtd", "root", ""}, {"chronyd", "chrony", ""}}},
 		"server": {
 			[]string{"W3SVC", "MSSQLSERVER", "EventLog", "WinRM", "CryptSvc", "wuauserv", "Schedule", "BITS", "Spooler", "WinDefend"},
-			[]string{"Microsoft SQL Server 2019", ".NET Runtime 8.0", "Microsoft Exchange Server 2019", "Microsoft SharePoint Server 2019", "Windows Server Backup"},
+			[]string{"Microsoft SQL Server 2019", ".NET Runtime 8.0", "Microsoft Exchange Server Subscription Edition", "Microsoft SharePoint Server Subscription Edition", "Windows Server Backup"},
 			[]program{
 				{"smss.exe", `NT AUTHORITY\SYSTEM`, ""},
 				{`C:\Windows\system32\lsass.exe`, `NT AUTHORITY\SYSTEM`, ""},
@@ -502,18 +502,18 @@ func TestSoftwareAppearsOnce(t *testing.T) {
 	bind(env, s, "nginx", datagen.AppNginx, 1)
 	bind(env, s, "f5", datagen.AppNginx, 1)
 	ps := newRig(t, env, s).processes()
-	for _, start := range []string{"/usr/pgsql-16", "nginx: master", "/usr/bin/dockerd", "systemd-journald"} {
+	for _, start := range []string{"/usr/bin/postgres", "nginx: master", "/usr/bin/dockerd", "systemd-journald"} {
 		only(t, ps, start)
 	}
 	s = machineWith("rhel", "h", []string{"sshd"}, []string{datagen.AppPostgreSQL})
-	only(t, newRig(t, environmentOf(s), s).processes(), "/usr/pgsql-16")
+	only(t, newRig(t, environmentOf(s), s).processes(), "/usr/bin/postgres")
 }
 
 // TestEveryGeneratorHasAProcess pins that each generator on a machine puts its
 // load on the program that would emit the telemetry.
 func TestEveryGeneratorHasAProcess(t *testing.T) {
 	for _, tc := range []struct{ release, typ, application, process string }{
-		{"ubuntu", "postgres", datagen.AppPostgreSQL, "postgres: 16/main: postgres"},
+		{"ubuntu", "postgres", datagen.AppPostgreSQL, "postgres: 14/main: postgres"},
 		{"ubuntu", "nginx", datagen.AppNginx, "nginx: worker"},
 		{"ubuntu", "f5", datagen.AppNginx, "nginx: worker"},
 		{"ubuntu", "apache-common", datagen.AppApacheHTTPServer, "apache2"},
@@ -616,13 +616,13 @@ func TestRelationshipsShowInTheProcesses(t *testing.T) {
 			talk(at("client", ""), at("db", ""))
 		}
 		first := newRig(t, env, one).processes()
-		return named(first, "postgres: 16/main: postgres postgres"), named(first, "/usr/bin/node"), newRig(t, env, two).processes()
+		return named(first, "postgres: 14/main: postgres postgres"), named(first, "/usr/bin/node"), newRig(t, env, two).processes()
 	}
 	db, node, client := app(false)
 	dbRelated, nodeRelated, clientRelated := app(true)
 	assert.Len(t, dbRelated, len(db)+2*connectionsPerPeer)
-	assert.Len(t, named(dbRelated, "postgres: 16/main: postgres postgres [local] idle"), len(db)+connectionsPerPeer)
-	assert.Len(t, named(dbRelated, "postgres: 16/main: postgres postgres 10.0.0.6("), connectionsPerPeer)
+	assert.Len(t, named(dbRelated, "postgres: 14/main: postgres postgres [local] idle"), len(db)+connectionsPerPeer)
+	assert.Len(t, named(dbRelated, "postgres: 14/main: postgres postgres 10.0.0.6("), connectionsPerPeer)
 	assert.Greater(t, nodeRelated[0].values[files], node[0].values[files])
 	java := func(ps []reading) float64 { return only(t, ps, "/usr/lib/jvm").values[files] }
 	assert.Greater(t, java(clientRelated), java(client))
@@ -688,7 +688,7 @@ func TestClientThatIsNoSystem(t *testing.T) {
 		Type: datagen.TalksTo, From: datagen.Endpoint{MachineID: "network_system/f5-lb-01"},
 		To: datagen.Endpoint{MachineID: "system/db", Software: datagen.AppPostgreSQL},
 	}}
-	require.Len(t, named(newRig(t, env, s).processes(), "postgres: 16/main: postgres postgres f5-lb-01("), connectionsPerPeer)
+	require.Len(t, named(newRig(t, env, s).processes(), "postgres: 14/main: postgres postgres f5-lb-01("), connectionsPerPeer)
 }
 
 // TestDomainController pins that the directory runs in lsass.exe, which takes
@@ -736,7 +736,7 @@ func sumOf(points []embed.MetricPoint, name, attribute string) float64 {
 // TestProcessesAgreeWithTheMachine pins that the system metrics of a scrape and
 // its processes tell one story, from an idle machine to one that cannot keep up.
 func TestProcessesAgreeWithTheMachine(t *testing.T) {
-	apps := []string{datagen.AppNginx, datagen.AppPostgreSQL, "MySQL", "OpenJDK Runtime Environment", "Microsoft SQL Server 2019", "Microsoft Exchange Server 2019", "IBM Db2"}
+	apps := []string{datagen.AppNginx, datagen.AppPostgreSQL, "MySQL", "OpenJDK Runtime Environment", "Microsoft SQL Server 2019", "Microsoft Exchange Server Subscription Edition", "IBM Db2"}
 	for release := range releases {
 		for _, size := range []struct{ cores, memoryMB, rate int }{{2, 2048, 1}, {64, 131072, 1}, {2, 2048, 1_000_000}, {64, 256, 1}} {
 			t.Run(fmt.Sprintf("%s %d MB %d/s", release, size.memoryMB, size.rate), func(t *testing.T) {
@@ -811,8 +811,8 @@ func TestGeneratedFleet(t *testing.T) {
 		for range 20 {
 			s := machineWith(release.Name, "h", nil, nil)
 			s.OSInfo = release
-			s.Services = datagen.GenerateServicesForSystem(r, release.Type, datagen.RoleServer, "h")
-			s.Applications = datagen.GenerateApplicationsForSystem(r, release.Type, datagen.RoleServer, "h", nil)
+			s.Services = datagen.GenerateServicesForSystem(r, release, datagen.RoleServer, "h")
+			s.Applications = datagen.GenerateApplicationsForSystem(r, release, datagen.ArchAMD64, datagen.RoleServer, "h", nil)
 			env.Systems = append(env.Systems, s)
 		}
 	}
@@ -892,7 +892,7 @@ func TestSoftwareState(t *testing.T) {
 	env := environmentOf(s)
 	bind(env, s, "nginx", datagen.AppNginx, 2000)
 	r := newRig(t, env, s, func(c *Config) { c.Rate = time.Minute })
-	server := "/usr/pgsql-16"
+	server := "/usr/bin/postgres"
 	first := r.processes()
 	old := only(t, first, server)
 
@@ -960,7 +960,7 @@ func TestProcessesAreReproducible(t *testing.T) {
 // environment describes.
 func TestProcessesWithoutEnvironment(t *testing.T) {
 	for _, tc := range []struct{ os, process string }{
-		{"linux", "sshd"}, {"windows", "spoolsv.exe"}, {"macos", "launchd"}, {"freebsd", "sshd"}, {"aix", "syslogd"},
+		{"linux", "rsyslogd"}, {"windows", "spoolsv.exe"}, {"macos", "launchd"}, {"freebsd", "sshd"}, {"aix", "syslogd"},
 		{"xen-dom0", "xapi"}, {"nutanix-ahv", "libvirtd"}, {"openstack-kvm", "nova-compute"},
 	} {
 		run := func() []reading {
@@ -1051,4 +1051,21 @@ func TestSQLServerFromItsService(t *testing.T) {
 		}
 		require.Equal(t, 1, found)
 	}
+}
+
+// A service that is a program of its own has the same path in the environment and here.
+func TestWindowsServicesAgreeOnTheirProgram(t *testing.T) {
+	compared := map[string]bool{}
+	for _, role := range []datagen.SystemRole{datagen.RoleDC, datagen.RoleServer, datagen.RoleWorkstation} {
+		for seed := range int64(100) {
+			for _, s := range datagen.GenerateServicesForSystem(rand.New(rand.NewSource(seed)), datagen.OSInfo{Type: datagen.OSWindows}, role, "h") {
+				switch s.Name {
+				case "DNS", "DFS", "CertSvc", "Spooler", "WinDefend":
+					require.Equal(t, windowsCatalog.programs[s.Name](nil, load{})[0].path, s.BinaryPath, s.Name)
+					compared[s.Name] = true
+				}
+			}
+		}
+	}
+	require.Len(t, compared, 5)
 }

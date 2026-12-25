@@ -291,7 +291,7 @@ func TestRunWithFailures(t *testing.T) {
 	configFile = writeConfig(t, fmt.Sprintf(`environment:
   counts: {systems: 6}
   domain_name: corp.example.com
-  seed_config: {shared: 407} # its machine is down for two seconds
+  seed_config: {shared: 11} # its machine is down for two seconds
   change_events: {duration: 8s}
   failures: {enabled: true, count: 2}
 generators:
@@ -326,10 +326,10 @@ func TestRunWithFailingHardware(t *testing.T) {
 		// offline and silent tell whether hostmetrics and hardware pause.
 		offline, silent bool
 	}{
-		"a component":           {113, map[string]string{"power_supply": "failed"}, false, false},
+		"a component":           {31, map[string]string{"power_supply": "failed"}, false, false},
 		"a feed":                {55, map[string]string{"power_feed": "degraded"}, false, false},
-		"a memory module":       {126, map[string]string{"memory": "failed"}, true, false},
-		"a supply and the feed": {57441, map[string]string{"power_supply": "failed", "power_feed": "degraded"}, true, true},
+		"a memory module":       {24, map[string]string{"memory": "failed"}, true, false},
+		"a supply and the feed": {7812, map[string]string{"power_supply": "failed", "power_feed": "degraded"}, true, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			lines := runToStdout(t, fmt.Sprintf(`environment:

@@ -29,10 +29,10 @@ import (
 // seed gives another plan than it did: find one that shows as much, and change the
 // document.
 func TestTheDocumentedScenario(t *testing.T) {
-	seed := int64(1741)
+	seed := int64(1122475)
 	cfg := config.EnvironmentConfig{
 		DomainName: "corp.example.com",
-		SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Failures: config.EnvironmentFailures{Enabled: true},
+		SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Failures: config.EnvironmentFailures{Enabled: true, Count: 8},
 		ChangeEvents: config.EnvironmentChangeEvents{Duration: 5 * time.Minute},
 	}
 	gens := []config.Generator{{Type: config.GeneratorTypePostgres}, {Type: config.GeneratorTypeJSON}, {Type: config.GeneratorTypeNginx}}
@@ -45,34 +45,39 @@ func TestTheDocumentedScenario(t *testing.T) {
 		require.NoError(t, envs[name].SpeakFor(name))
 		require.NoError(t, BindGenerators(envs[name], gens))
 	}
-	database := datagen.Endpoint{MachineID: "system/mimir-log-08", Software: datagen.AppPostgreSQL}
-	web := datagen.Endpoint{MachineID: "system/vali-cache-11", Software: datagen.AppNginx}
-	require.Equal(t, database, programFor(t, envs["c"], gens[0]))
-	require.Equal(t, web, programFor(t, envs["b"], gens[2]))
+	database := datagen.Endpoint{MachineID: "system/minerva-api-06", Software: datagen.AppPostgreSQL}
+	web := datagen.Endpoint{MachineID: "system/fenrir-api-06", Software: datagen.AppNginx}
+	require.Equal(t, database, programFor(t, envs["a"], gens[0]))
+	require.Equal(t, web, programFor(t, envs["c"], gens[2]))
 	first := sent.Failures[0]
 	require.Equal(t, datagen.FailureCrash, first.Kind)
 	require.Equal(t, []datagen.Endpoint{database}, first.Targets)
-	require.WithinDuration(t, began.Add(25*time.Second), first.Time, 5*time.Second)
+	require.WithinDuration(t, began.Add(16*time.Second), first.Time, 5*time.Second)
 	require.Equal(t, 30*time.Second, first.End().Sub(first.Time))
-	for name, want := range map[string]int{"a": 0, "b": 1, "c": 0} {
+	for name, want := range map[string]int{"a": 1, "b": 1, "c": 1} {
 		failures, _, err := reaching(envs[name])
 		require.NoError(t, err)
 		require.Len(t, failures, want, name)
 	}
-	rack := sent.Failures[6]
+	rack := sent.Failures[4]
 	require.Equal(t, datagen.FailureRackPower, rack.Kind)
-	require.WithinDuration(t, began.Add(229*time.Second), rack.Time, 5*time.Second)
+	require.WithinDuration(t, began.Add(142*time.Second), rack.Time, 5*time.Second)
 	require.Equal(t, 30*time.Second, rack.End().Sub(rack.Time))
 	for name, env := range envs {
 		require.True(t, slices.ContainsFunc(gens, func(g config.Generator) bool {
 			return slices.ContainsFunc(spells(t, env, programFor(t, env, g)), func(s spell) bool { return s.silent && s.from.Equal(rack.Time) })
 		}), name)
 	}
-	failures, _, err := reaching(envs["b"])
+	for _, g := range gens {
+		for _, s := range spells(t, envs["b"], programFor(t, envs["b"], g)) {
+			require.True(t, s.from.After(first.End()), "nothing changes there yet")
+		}
+	}
+	failures, _, err := reaching(envs["c"])
 	require.NoError(t, err)
 	require.Equal(t, first.ID, failures[0].ID)
 	require.Equal(t, []datagen.Endpoint{web}, failures[0].Described)
-	require.True(t, slices.ContainsFunc(spells(t, envs["b"], web), func(s spell) bool { return !s.silent && s.from.Equal(first.Time) }))
+	require.True(t, slices.ContainsFunc(spells(t, envs["c"], web), func(s spell) bool { return !s.silent && s.from.Equal(first.Time) }))
 }
 
 // tracedNode is a node that runs, and the spans that it records.

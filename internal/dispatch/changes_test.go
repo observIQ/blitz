@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ var changeTime = time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 
 // changed is an environment with two servers and the given events.
 func changed(events ...*datagen.ChangeEvent) *datagen.Environment {
-	apps := []*datagen.ApplicationIdentity{{Name: "nginx", Version: "1.24.0"}, {Name: "Node.js", Version: "20.10.0"}}
+	apps := []*datagen.ApplicationIdentity{{Name: "nginx", Version: "1.30.5"}, {Name: "Node.js", Version: "20.10.0"}}
 	return &datagen.Environment{
 		Systems:        []*datagen.SystemIdentity{{Hostname: "a", Applications: apps}, {Hostname: "b"}},
 		NetworkSystems: []*datagen.NetworkSystemIdentity{{Hostname: "fw"}},
@@ -50,8 +51,8 @@ func TestEffectsOfEachChange(t *testing.T) {
 			},
 		},
 		"upgrade": {
-			datagen.ChangeEvent{Kind: datagen.ChangeUpgrade, Target: nginx, Subject: "nginx", From: "1.24.0", To: "1.26.0", Outage: time.Minute},
-			[]condition.Effect{down(nginx), {Target: nginx, From: back, Attributes: map[string]string{"service.name": "nginx", "service.version": "1.26.0"}}},
+			datagen.ChangeEvent{Kind: datagen.ChangeUpgrade, Target: nginx, Subject: "nginx", From: "1.30.5", To: "1.30.6", Outage: time.Minute},
+			[]condition.Effect{down(nginx), {Target: nginx, From: back, Attributes: map[string]string{"service.name": "nginx", "service.version": "1.30.6"}}},
 		},
 		"upgrade of a runtime": {
 			datagen.ChangeEvent{Kind: datagen.ChangeUpgrade, Target: node, Subject: "Node.js", From: "20.10.0", To: "20.11.1", Outage: time.Minute},
@@ -126,7 +127,7 @@ func TestVersionsBeforeTheFirstEvent(t *testing.T) {
 		}
 	}
 	require.Equal(t, []condition.Effect{
-		{Target: datagen.Endpoint{MachineID: "system/a", Software: "nginx"}, Attributes: map[string]string{"service.name": "nginx", "service.version": "1.24.0"}},
+		{Target: datagen.Endpoint{MachineID: "system/a", Software: "nginx"}, Attributes: map[string]string{"service.name": "nginx", "service.version": "1.30.5"}},
 		{Target: datagen.Endpoint{MachineID: "system/a", Software: "Node.js"}, Attributes: map[string]string{"service.name": "order-service", "service.version": "1.0.0", "process.runtime.version": "20.10.0"}},
 	}, got)
 }
@@ -164,10 +165,12 @@ func TestProcessesFollowTheTimeline(t *testing.T) {
 	}
 	env := hookEnv(t, gens...)
 	clock := clockwork.NewFakeClock()
-	machine := datagen.Endpoint{MachineID: "system/" + hostIdentity(env, gens[0], 0).Hostname}
+	host := hostIdentity(env, gens[0], 0)
+	machine := datagen.Endpoint{MachineID: "system/" + host.Hostname}
+	installed := host.Applications[slices.IndexFunc(host.Applications, func(a *datagen.ApplicationIdentity) bool { return a.Name == datagen.AppNginx })].Version
 	upgraded, patched := clock.Now().Add(time.Hour), clock.Now().Add(2*time.Hour)
 	env.ChangeEvents = []*datagen.ChangeEvent{
-		{Time: upgraded, Kind: datagen.ChangeUpgrade, Target: datagen.Endpoint{MachineID: machine.MachineID, Software: "nginx"}, Subject: "nginx", From: "1.24.0", To: "1.26.1", Outage: time.Minute},
+		{Time: upgraded, Kind: datagen.ChangeUpgrade, Target: datagen.Endpoint{MachineID: machine.MachineID, Software: "nginx"}, Subject: "nginx", From: installed, To: "1.30.6", Outage: time.Minute},
 		{Time: patched, Kind: datagen.ChangePatch, Target: machine, OS: &datagen.OSInfo{Version: "new"}, Outage: time.Minute},
 	}
 	require.NoError(t, datagen.ValidateChangeEvents(env))
@@ -212,11 +215,11 @@ func TestProcessesFollowTheTimeline(t *testing.T) {
 	}
 
 	nginx, _ := scrape()
-	require.Equal(t, "1.24.0", nginx[0].Resource["service.version"])
+	require.Equal(t, installed, nginx[0].Resource["service.version"])
 	clock.Advance(upgraded.Add(2 * time.Minute).Sub(clock.Now()))
 	nginx, others := scrape()
 	for _, p := range nginx {
-		require.Equal(t, "1.26.1", p.Resource["service.version"])
+		require.Equal(t, "1.30.6", p.Resource["service.version"])
 		require.False(t, p.StartTime.Before(upgraded.Add(time.Minute)))
 	}
 	for _, p := range others {

@@ -11,7 +11,7 @@ import (
 
 // TestDomainControllersRunWindowsServer pins that a domain controller only
 // ever runs a Windows Server release, whether built alone or in an
-// environment (prod hosts share a pinned baseline, non-prod hosts roll newer).
+// environment, where each host draws its own release.
 func TestDomainControllersRunWindowsServer(t *testing.T) {
 	t.Parallel()
 	domain := GenerateDomainIdentity(1, "blitz.local", time.Unix(1700000000, 0))
@@ -42,10 +42,11 @@ func TestDomainControllersRunWindowsServer(t *testing.T) {
 	}
 }
 
-// drawnSystems are the systems of a fleet as they are drawn.
-func drawnSystems(t *testing.T, seed int64, count int) []*SystemIdentity {
+// drawnSystems are the systems of a fleet as they are drawn, before kind changes any.
+func drawnSystems(t *testing.T, seed int64, count int, kind DomainType) []*SystemIdentity {
 	t.Helper()
-	b := newSystemBuilder(seed, seed, seed, DomainWindows, GenerateDomainIdentity(seed, "", clockNow), generateNetworksList(seed, 4), clockNow, nil)
+	releases := newOSPolicy(seed)
+	b := newSystemBuilder(seed, seed, seed, DomainWindows, GenerateDomainIdentity(seed, "", clockNow), generateNetworksList(seed, 4), releases, clockNow, nil)
 	var out []*SystemIdentity
 	for range count {
 		s, err := b.build(weightedSelect(b.r, fleetSpecs, fleetWeights))
@@ -55,10 +56,12 @@ func drawnSystems(t *testing.T, seed int64, count int) []*SystemIdentity {
 	return out
 }
 
-// identityOf leaves out what depends on the other machines.
+// identityOf leaves out what depends on the other machines, and the applications that a
+// machine loses when they do not fit its release.
 func identityOf(s *SystemIdentity) *SystemIdentity {
 	c := *s
 	c.Interfaces, c.Clock, c.Location, c.Hardware = nil, nil, nil, nil
+	c.Applications = onEverySystem(s)
 	return &c
 }
 
@@ -68,7 +71,7 @@ func TestADrawnServerBecomesTheDomainController(t *testing.T) {
 	t.Parallel()
 	promoted := 0
 	for seed := range int64(300) {
-		drawn := drawnSystems(t, seed, 5)
+		drawn := drawnSystems(t, seed, 5, DomainWindows)
 		env := clockEnvironment(t, sharedSeed(seed), EnvironmentOpts{SystemCount: 5})
 		candidate, controller := -1, false
 		for i, s := range drawn {

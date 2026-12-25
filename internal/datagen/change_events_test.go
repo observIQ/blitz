@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -189,9 +190,10 @@ func checkTiersInOrder(t *testing.T, env *Environment) {
 // that its vendor released.
 func TestVersionsFollowEachOther(t *testing.T) {
 	t.Parallel()
-	known := map[string][]string{}
-	for _, p := range laterReleases {
-		known[p.app] = p.later
+	known := func(app string, o OSInfo) []string {
+		releases, _ := upgradesOf(app, o, ArchAMD64)
+		require.NotEmpty(t, releases.versions, "%s on %s", app, o.Name)
+		return releases.versions[1:]
 	}
 	upgrades, patches := 0, 0
 	for seed := range int64(10) {
@@ -211,7 +213,7 @@ func TestVersionsFollowEachOther(t *testing.T) {
 			case ChangeUpgrade:
 				upgrades++
 				require.Equal(t, version[c.Target], c.From)
-				require.Contains(t, known[c.Subject], c.To)
+				require.Contains(t, known(c.Subject, os[c.Target.MachineID]), c.To)
 				version[c.Target] = c.To
 			case ChangePatch:
 				patches++
@@ -237,24 +239,23 @@ func TestVersionsFollowEachOther(t *testing.T) {
 // one it has, never goes back, and leaves alone what is not in the list of releases.
 func TestUpgradesStartFromTheInstalledVersion(t *testing.T) {
 	t.Parallel()
-	releases := map[string][]string{}
-	for _, p := range laterReleases {
-		releases[p.app] = append([]string{p.installed}, p.later...)
-	}
 	upgrades := 0
 	for seed := range int64(20) {
 		env := changingEnvironment(t, seed, 40, ChangeOpts{})
-		installed := map[Endpoint]string{}
+		installed, listed := map[Endpoint]string{}, map[Endpoint][]string{}
 		for i, m := range env.Machines() {
 			s, ok := m.Identity.(*SystemIdentity)
 			if !ok {
 				continue
 			}
 			for _, a := range s.Applications {
-				if known := releases[a.Name]; known != nil {
-					a.Version = append(known, "0.1", "99.0", "")[(i+int(seed))%(len(known)+3)]
+				at := Endpoint{m.ID, a.Name}
+				if releases, _ := upgradesOf(a.Name, s.OSInfo, s.Arch); len(releases.versions) > 1 {
+					known := releases.versions
+					a.Version = append(slices.Clone(known), "0.1", "99.0", "")[(i+int(seed))%(len(known)+3)]
+					listed[at] = known
 				}
-				installed[Endpoint{m.ID, a.Name}] = a.Version
+				installed[at] = a.Version
 			}
 		}
 		assignChangeEvents(env, seed, changeStart, ChangeOpts{Duration: time.Hour, Period: 90 * oneDay})
@@ -264,9 +265,9 @@ func TestUpgradesStartFromTheInstalledVersion(t *testing.T) {
 			}
 			upgrades++
 			require.Equal(t, installed[c.Target], c.From, c.Subject)
-			from := slices.Index(releases[c.Subject], c.From)
+			from := slices.Index(listed[c.Target], c.From)
 			require.GreaterOrEqual(t, from, 0, "%s %s is no known release", c.Subject, c.From)
-			require.Greater(t, slices.Index(releases[c.Subject], c.To), from, "%s from %s to %s", c.Subject, c.From, c.To)
+			require.Greater(t, slices.Index(listed[c.Target], c.To), from, "%s from %s to %s", c.Subject, c.From, c.To)
 		}
 	}
 	require.Positive(t, upgrades)
@@ -299,74 +300,47 @@ func compareVersions(t *testing.T, a, b string) int {
 	return slices.Compare(parse(a), parse(b))
 }
 
-func TestReleaseListsAreInOrder(t *testing.T) {
-	installed := map[string]string{}
-	for _, list := range [][]appTemplate{windowsServerApps, linuxServerApps} {
-		for _, a := range list {
-			if v, ok := installed[a.name]; ok {
-				require.Equal(t, v, a.version, "%s has one version everywhere", a.name)
+func TestWindowsReleasesAreInOrder(t *testing.T) {
+	require.NotEmpty(t, windowsReleases)
+	for _, p := range windowsReleases {
+		i := slices.IndexFunc(windowsServerApps, func(a appTemplate) bool { return a.name == p.app })
+		require.GreaterOrEqual(t, i, 0, p.app)
+		require.Equal(t, windowsServerApps[i].version, p.versions[0], p.app)
+		for i, v := range p.versions[1:] {
+			require.Positive(t, compareVersions(t, v, p.versions[i]), "%s %s after %s", p.app, v, p.versions[i])
+		}
+	}
+}
+
+// Servers of the same application get an upgrade together only where their releases have the
+// same versions.
+func TestUpgradesComeFromTheRelease(t *testing.T) {
+	server := func(name string, o OSInfo, version string) *SystemIdentity {
+		return &SystemIdentity{Hostname: name, HostID: name, OSInfo: o, Role: RoleServer, Tier: rolloutTiers[0], Applications: []*ApplicationIdentity{{Name: AppPostgreSQL, Version: version}}}
+	}
+	upgraded := map[string]int{}
+	for seed := range int64(40) {
+		env := &Environment{Systems: []*SystemIdentity{
+			server("jammy", OSInfo{Type: OSLinux, Name: "Ubuntu", Version: "22.04.5"}, "14.2"),
+			server("noble", OSInfo{Type: OSLinux, Name: "Ubuntu", Version: "24.04.4"}, "16.2"),
+			server("trixie", OSInfo{Type: OSLinux, Name: "Debian GNU/Linux", Version: "13"}, "17.12"),
+			server("el10", OSInfo{Type: OSLinux, Name: "Rocky Linux", Version: "10.3"}, "16.15"),
+			server("bsd", OSInfo{Type: OSFreeBSD, Name: "FreeBSD", Version: "15.2-RELEASE"}, "16.15"),
+		}}
+		assignChangeEvents(env, seed, changeStart, ChangeOpts{Duration: time.Hour, Period: 90 * oneDay})
+		got := map[string]string{}
+		for _, c := range env.ChangeEvents {
+			if c.Kind == ChangeUpgrade {
+				name := c.Target.MachineID[strings.LastIndex(c.Target.MachineID, "/")+1:]
+				got[name] = c.To
+				upgraded[name+" "+c.To]++
 			}
-			installed[a.name] = a.version
 		}
+		require.Equal(t, got["el10"], got["bsd"], "both have 16.15 and then 16.16")
+		delete(got, "bsd")
+		require.Len(t, got, 2, "half of the three groups with a later version, rounded up")
 	}
-	for _, p := range laterReleases {
-		require.Equal(t, installed[p.app], p.installed, p.app)
-		last := p.installed
-		for _, v := range p.later {
-			require.Positive(t, compareVersions(t, v, last), "%s %s after %s", p.app, v, last)
-			last = v
-		}
-	}
-	for _, rel := range linuxReleases {
-		last := rel.kernel
-		for _, kernel := range linuxKernelUpdates[[2]string{rel.name, rel.version}] {
-			require.Positive(t, compareVersions(t, kernel, last), "%s after %s", kernel, last)
-			last = kernel
-		}
-	}
-}
-
-// Ubuntu has called itself 22.04.5 since September 10, 2024, when kernel 119 was the
-// newest.
-func TestUbuntuKernelsAreNoOlderThanThePointRelease(t *testing.T) {
-	require.Equal(t, "22.04.5", linuxReleases[0].version)
-	for _, kernel := range append([]string{linuxReleases[0].kernel}, linuxKernelUpdates[[2]string{"Ubuntu", "22.04.5"}]...) {
-		require.GreaterOrEqual(t, compareVersions(t, kernel, "5.15.0-119"), 0, kernel)
-	}
-}
-
-func TestNextOSRelease(t *testing.T) {
-	win := func(ubr int) OSInfo { return buildWindowsOSInfo(windowsReleases[0], ubr) }
-	esxi := func(i int) OSInfo { return buildExtendedOSInfo(OSESXi, extendedReleases[OSESXi][i]) }
-	kvm := extendedReleases[OSOpenStackKVM][0]
-	debian := buildLinuxOSInfo(linuxReleases[1])
-	patched := debian
-	patched.BuildID = "6.1.0-20-amd64"
-	kernel := func(o OSInfo, id string) OSInfo { o.BuildID = id; return o }
-	version := func(o OSInfo, v string) OSInfo { o.Version = v; return o }
-	for name, tc := range map[string]struct{ from, want OSInfo }{
-		"windows":                   {win(2762), win(4405)},
-		"windows, the last":         {win(5386), OSInfo{}},
-		"windows, unknown":          {OSInfo{Type: OSWindows, Name: "Microsoft Windows Server 2022", Version: "new"}, OSInfo{}},
-		"windows, other build":      {version(win(2762), "10.0.20349.2700"), OSInfo{}},
-		"windows, between two":      {version(win(2762), "10.0.20348.2700"), win(2762)},
-		"linux, newer kernel":       {kernel(debian, "6.1.0-40-amd64"), OSInfo{}},
-		"linux, own kernel":         {kernel(debian, "6.1.90-custom"), OSInfo{}},
-		"linux, other distribution": {kernel(debian, "5.15.0-91-generic"), OSInfo{}},
-		"linux, no kernel":          {kernel(debian, ""), OSInfo{}},
-		"macos":                     {buildMacOSInfo(macReleases[0]), buildMacOSInfo(macReleases[1])},
-		"macos, the last":           {buildMacOSInfo(macReleases[len(macReleases)-1]), OSInfo{}},
-		"linux":                     {debian, patched},
-		"linux, the last":           {OSInfo{Type: OSLinux, Name: "Debian GNU/Linux", Version: "12", BuildID: "6.1.0-31-amd64"}, OSInfo{}},
-		"linux, no list":            {buildLinuxOSInfo(linuxReleases[4]), OSInfo{}},
-		"esxi, next major":          {esxi(0), OSInfo{}},
-		"esxi":                      {esxi(1), esxi(2)},
-		"kvm, other distro":         {buildExtendedOSInfo(OSOpenStackKVM, kvm), OSInfo{}},
-	} {
-		got, ok := nextOSRelease(tc.from)
-		require.Equal(t, tc.want, got, name)
-		require.Equal(t, tc.want != OSInfo{}, ok, name)
-	}
+	require.ElementsMatch(t, []string{"jammy 14.25", "noble 16.16", "el10 16.16", "bsd 16.16"}, slices.Collect(maps.Keys(upgraded)))
 }
 
 // What has a date of its own happens on that date, on the compressed scale. Only a

@@ -24,9 +24,13 @@ func TestSeededScrapesAreUnchanged(t *testing.T) {
 	points := cons.Snapshot()
 	for i := range points {
 		points[i].Metadata.Timestamp = time.Time{}
+		// These change with every update of the OS releases.
+		for _, key := range []string{"os.name", "os.version", "os.build_id", "os.description"} {
+			delete(points[i].Metadata.Resource, key)
+		}
 	}
 	out, err := json.Marshal(points)
 	require.NoError(t, err)
 	sum := sha256.Sum256(out)
-	require.Equal(t, "42ca48d89c394d89a4b83595a802f1909bdbad4b1f3ca484b926867f3996e2d2", hex.EncodeToString(sum[:]))
+	require.Equal(t, "e45cee18d05b89dd80b309ad4aaf87839ee1d0ea3a9dba7701ee4fdd87862760", hex.EncodeToString(sum[:]))
 }

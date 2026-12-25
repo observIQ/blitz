@@ -3,7 +3,9 @@ package wel
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -611,4 +613,106 @@ func TestADomainControllerWithoutADomain(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"Directory Service"}, gen.channels)
 	require.Zero(t, logs.Len(), "a domain controller with a domain is as it should be")
+}
+
+// The files and the PowerShell of Windows have the version of the host's release.
+func TestEventsHaveTheVersionOfTheHost(t *testing.T) {
+	server := datagen.OSInfo{Type: datagen.OSWindows, Name: "Microsoft Windows Server 2022", Version: "10.0.20348.2700", BuildID: "20348"}
+	for name, tc := range map[string]struct {
+		id   *datagen.SystemIdentity
+		want string
+	}{
+		"windows server": {&datagen.SystemIdentity{Hostname: "H", OSInfo: server}, "20348.2700"},
+		"enablement":     {&datagen.SystemIdentity{Hostname: "H", OSInfo: datagen.OSInfo{Type: datagen.OSWindows, Name: "Microsoft Windows 11 Pro", Version: "10.0.26200.9711", BuildID: "26200"}}, "26100.9711"},
+		"no identity":    {nil, "19041.1"},
+		"another OS":     {&datagen.SystemIdentity{Hostname: "h", OSInfo: datagen.OSInfo{Type: datagen.OSLinux, Version: "12"}}, "19041.1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gen, err := New(Config{
+				Logger: zap.NewNop(), Workers: 1, Rate: time.Second, Usernames: []string{"test"}, Consumer: &mockConsumer{}, Identity: tc.id,
+			})
+			require.NoError(t, err)
+			r := rand.New(rand.NewSource(1))
+			seen := map[string]int{}
+			for _, events := range [][]*catalog.EventDefinition{
+				catalog.DefaultRegistry(catalog.RoleDC).EventsForChannel("Application"),
+				catalog.DefaultRegistry(catalog.RoleDC).EventsForChannel("Microsoft-Windows-Sysmon/Operational"),
+				catalog.DefaultRegistry(catalog.RoleDC).EventsForChannel("Microsoft-Windows-PowerShell/Operational"),
+			} {
+				require.NotEmpty(t, events)
+				for _, e := range events {
+					data, message := e.Generate(r, gen.optsUnder(gen.static.Record()))
+					for _, v := range regexp.MustCompile(`\b(10\.0|5\.1)\.\d+\.\d+`).FindAllString(fmt.Sprint(data)+message, -1) {
+						seen[v]++
+					}
+				}
+			}
+			require.Equal(t, map[string]int{"10.0." + tc.want: 5, "5.1." + tc.want: 2}, seen)
+		})
+	}
+}
+
+// recordConsumer keeps whole records.
+type recordConsumer struct{ records []embed.LogRecord }
+
+func (c *recordConsumer) ConsumeLogs(_ context.Context, records []embed.LogRecord) error {
+	c.records = append(c.records, records...)
+	return nil
+}
+
+// After a patch, the event itself has the new version from the first moment on, as the
+// resource of the same record does.
+func TestEventsFollowAPatchOfTheHost(t *testing.T) {
+	const old, patched = "10.0.20348.5499", "10.0.20348.5622"
+	clock := clockwork.NewFakeClock()
+	down, back := clock.Now().Add(time.Hour), clock.Now().Add(time.Hour+5*time.Minute)
+	on := datagen.Endpoint{MachineID: "system/h"}
+	for name, tc := range map[string]struct {
+		os                    datagen.OSInfo
+		to                    string
+		eventOld, eventNew    string
+		resourceOld, resource string
+	}{
+		"windows":    {datagen.OSInfo{Type: datagen.OSWindows, Version: old}, patched, old, patched, old, patched},
+		"enablement": {datagen.OSInfo{Type: datagen.OSWindows, Version: "10.0.26200.9457"}, "10.0.26200.9711", "10.0.26100.9457", "10.0.26100.9711", "10.0.26200.9457", "10.0.26200.9711"},
+		"another OS": {datagen.OSInfo{Type: datagen.OSLinux, Version: "12"}, "13", "10.0.19041.1", "10.0.19041.1", "12", "13"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clock := clockwork.NewFakeClockAt(clock.Now())
+			set := condition.NewSet(zap.NewNop(), clock, []condition.Effect{
+				{Target: on, From: down, Until: back, Absent: true},
+				{Target: on, From: back, Attributes: map[string]string{"os.version": tc.to}},
+			})
+			consumer := &recordConsumer{}
+			gen, err := New(Config{
+				Logger: zap.NewNop(), Workers: 1, Rate: time.Second, Usernames: []string{"test"}, Consumer: consumer,
+				Channels: []string{"Application", "Microsoft-Windows-Sysmon/Operational", "Microsoft-Windows-PowerShell/Operational"},
+				Identity: &datagen.SystemIdentity{Hostname: "H", OSInfo: tc.os}, Hook: set.Hook(on),
+			})
+			require.NoError(t, err)
+			r := rand.New(rand.NewSource(1))
+			check := func(event, resource string) {
+				t.Helper()
+				consumer.records = nil
+				seen := map[string]bool{}
+				for range 500 {
+					require.NoError(t, gen.generateAndWrite(t.Context(), r))
+				}
+				for _, record := range consumer.records {
+					require.Equal(t, resource, record.Metadata.Resource["os.version"])
+					for _, v := range regexp.MustCompile(`\b(10\.0|5\.1)\.(20348|19041|26\d00)\.\d+`).FindAllString(record.Message, -1) {
+						seen[v] = true
+					}
+				}
+				require.Equal(t, map[string]bool{event: true, "5.1." + strings.TrimPrefix(event, "10.0."): true}, seen)
+			}
+			check(tc.eventOld, tc.resourceOld)
+			clock.Advance(back.Sub(clock.Now()) - 1)
+			check(tc.eventOld, tc.resourceOld)
+			clock.Advance(1) // the reboot is over
+			check(tc.eventNew, tc.resource)
+			clock.Advance(time.Hour)
+			check(tc.eventNew, tc.resource)
+		})
+	}
 }

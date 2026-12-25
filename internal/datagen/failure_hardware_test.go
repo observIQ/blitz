@@ -322,7 +322,7 @@ func TestAFailureReachesAHardwareGenerator(t *testing.T) {
 func TestAHardwareGeneratorSeesComponentsFail(t *testing.T) {
 	t.Parallel()
 	kinds := map[FailureKind]int{}
-	for seed := range int64(60) {
+	for seed := range int64(120) {
 		opts := EnvironmentOpts{Failures: tenMinutes}
 		opts.Bind = func(env *Environment) error {
 			m, _ := env.MachineFor("hardware", 0, KindStorageSystem)

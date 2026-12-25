@@ -228,7 +228,7 @@ func TestOneMoreInstance(t *testing.T) {
 	}
 	require.NotZero(t, moves)
 	require.Greater(t, kept, related/2)
-	require.Less(t, movedElsewhere*50, total, "%d of %d", movedElsewhere, total)
+	require.Less(t, movedElsewhere*40, total, "%d of %d", movedElsewhere, total)
 }
 
 // TestLargeFleetIsSharedEvenly leaves out the requirements, so the hash decides

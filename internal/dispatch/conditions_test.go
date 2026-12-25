@@ -380,7 +380,7 @@ func TestConditionsNeedASoundEnvironment(t *testing.T) {
 // TestProgramOfAHost pins which software the user's own program follows. It is the one
 // that deploys replace, so never a product.
 func TestProgramOfAHost(t *testing.T) {
-	const iis, dotNET, sharePoint = "Internet Information Services", ".NET Runtime 8.0", "Microsoft SharePoint Server 2019"
+	const iis, dotNET, sharePoint = "Internet Information Services", ".NET Runtime 8.0", "Microsoft SharePoint Server Subscription Edition"
 	for want, tc := range map[string][][]string{
 		"":        {nil, {"nginx", "PostgreSQL"}, {sharePoint}},
 		"Node.js": {{"nginx", "Node.js"}, {"Node.js", "OpenJDK Runtime Environment"}},

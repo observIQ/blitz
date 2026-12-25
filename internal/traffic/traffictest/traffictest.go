@@ -20,7 +20,7 @@ var Start = time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 func New(t testing.TB, systems int, effects ...condition.Effect) (*datagen.Environment, *traffic.Model, *condition.Set, *clockwork.FakeClock) {
 	t.Helper()
 	seeds := datagen.NewSeedConfig()
-	seeds.Shared = 1
+	seeds.Shared = 11
 	env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{SystemCount: systems, Now: Start, Traffic: true})
 	if err != nil {
 		t.Fatal(err)

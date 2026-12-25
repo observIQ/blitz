@@ -1,0 +1,1599 @@
+{
+ "schema": 1,
+ "as_of": "2026-12-25",
+ "families": [
+  {
+   "id": "ubuntu",
+   "os": "linux",
+   "name": "Ubuntu",
+   "releases": [
+    {
+     "id": "20.04",
+     "released": "2020-04-23",
+     "support_ends": "2025-05-31",
+     "paid_support_ends": "2030-04-23",
+     "description": "Ubuntu {version} LTS",
+     "sources": ["https://endoflife.date/api/v1/products/ubuntu/"],
+     "builds": [
+      {"date": "2025-05-15", "version": "20.04.6", "build": "5.4.0-216-generic"}
+     ]
+    },
+    {
+     "id": "22.04",
+     "released": "2022-04-21",
+     "support_ends": "2027-06-01",
+     "paid_support_ends": "2032-04-21",
+     "description": "Ubuntu {version} LTS",
+     "sources": ["https://endoflife.date/api/v1/products/ubuntu/"],
+     "builds": [
+      {"date": "2026-11-19", "version": "22.04.5", "build": "5.15.0-204-generic"},
+      {"date": "2026-12-05", "version": "22.04.5", "build": "5.15.0-208-generic"},
+      {"date": "2026-12-22", "version": "22.04.5", "build": "5.15.0-217-generic"}
+     ]
+    },
+    {
+     "id": "24.04",
+     "released": "2024-04-25",
+     "support_ends": "2029-05-31",
+     "paid_support_ends": "2034-04-25",
+     "description": "Ubuntu {version} LTS",
+     "sources": ["https://endoflife.date/api/v1/products/ubuntu/"],
+     "builds": [
+      {"date": "2025-07-16", "version": "24.04.2", "build": "6.8.0-64-generic"},
+      {"date": "2025-07-29", "version": "24.04.2", "build": "6.8.0-71-generic"},
+      {"date": "2025-08-18", "version": "24.04.3", "build": "6.8.0-78-generic"}
+     ]
+    },
+    {
+     "id": "25.10",
+     "released": "2025-10-09",
+     "support_ends": "2026-07-09",
+     "description": "Ubuntu {version}",
+     "interim": true,
+     "sources": ["https://endoflife.date/api/v1/products/ubuntu/"],
+     "builds": [
+      {"date": "2026-05-14", "version": "25.10", "build": "6.17.0-29-generic"},
+      {"date": "2026-05-28", "version": "25.10", "build": "6.17.0-35-generic"},
+      {"date": "2026-06-25", "version": "25.10", "build": "6.17.0-40-generic"}
+     ]
+    },
+    {
+     "id": "26.04",
+     "released": "2026-04-23",
+     "support_ends": "2031-05-29",
+     "paid_support_ends": "2036-04-23",
+     "description": "Ubuntu {version} LTS",
+     "sources": ["https://endoflife.date/api/v1/products/ubuntu/"],
+     "builds": [
+      {"date": "2026-11-19", "version": "26.04.1", "build": "7.0.0-44-generic"},
+      {"date": "2026-12-06", "version": "26.04.1", "build": "7.0.0-48-generic"},
+      {"date": "2026-12-22", "version": "26.04.1", "build": "7.0.0-56-generic"}
+     ]
+    },
+    {
+     "id": "26.10",
+     "released": "2026-10-15",
+     "support_ends": "2027-07-15",
+     "description": "Ubuntu {version}",
+     "interim": true,
+     "sources": ["https://endoflife.date/api/v1/products/ubuntu/"],
+     "builds": [
+      {"date": "2026-11-19", "version": "26.10", "build": "7.3.0-11-generic"},
+      {"date": "2026-12-07", "version": "26.10", "build": "7.3.0-15-generic"},
+      {"date": "2026-12-22", "version": "26.10", "build": "7.3.0-23-generic"}
+     ]
+    }
+   ]
+  },
+  {
+   "id": "debian",
+   "os": "linux",
+   "name": "Debian GNU/Linux",
+   "build_arch": {
+    "amd64": "amd64",
+    "arm64": "arm64"
+   },
+   "releases": [
+    {
+     "id": "11",
+     "released": "2021-08-14",
+     "support_ends": "2026-08-31",
+     "version": "11",
+     "description": "Debian GNU/Linux 11 (bullseye)",
+     "sources": ["https://endoflife.date/api/v1/products/debian/"],
+     "builds": [
+      {
+       "date": "2026-05-29",
+       "build": "5.10.0-44-{arch}"
+      },
+      {
+       "date": "2026-07-03",
+       "build": "5.10.0-45-{arch}"
+      },
+      {
+       "date": "2026-08-04",
+       "build": "5.10.0-46-{arch}"
+      }
+     ]
+    },
+    {
+     "id": "12",
+     "released": "2023-06-10",
+     "support_ends": "2028-06-30",
+     "version": "12",
+     "description": "Debian GNU/Linux 12 (bookworm)",
+     "sources": ["https://endoflife.date/api/v1/products/debian/"],
+     "builds": [
+      {
+       "date": "2026-11-27",
+       "build": "6.1.0-57-{arch}"
+      },
+      {
+       "date": "2026-12-08",
+       "build": "6.1.0-58-{arch}"
+      },
+      {
+       "date": "2026-12-16",
+       "build": "6.1.0-59-{arch}"
+      }
+     ]
+    },
+    {
+     "id": "13",
+     "released": "2025-08-09",
+     "support_ends": "2030-06-30",
+     "version": "13",
+     "description": "Debian GNU/Linux 13 (trixie)",
+     "sources": ["https://endoflife.date/api/v1/products/debian/"],
+     "builds": [
+      {
+       "date": "2026-11-22",
+       "build": "6.12.118+deb13-{arch}"
+      },
+      {
+       "date": "2026-12-07",
+       "build": "6.12.121+deb13-{arch}"
+      },
+      {
+       "date": "2026-12-16",
+       "build": "6.12.122+deb13-{arch}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rhel",
+   "os": "linux",
+   "name": "Red Hat Enterprise Linux",
+   "build_arch": {
+    "amd64": "x86_64",
+    "arm64": "aarch64"
+   },
+   "lines": [
+    {
+     "id": "8",
+     "released": "2019-05-07",
+     "support_ends": "2029-05-31",
+     "sources": ["https://endoflife.date/api/v1/products/rhel/"]
+    },
+    {
+     "id": "9",
+     "released": "2022-05-18",
+     "support_ends": "2032-05-31",
+     "sources": ["https://endoflife.date/api/v1/products/rhel/"]
+    },
+    {
+     "id": "10",
+     "released": "2025-05-20",
+     "support_ends": "2035-05-31",
+     "sources": ["https://endoflife.date/api/v1/products/rhel/"]
+    }
+   ],
+   "releases": [
+    {
+     "id": "8.10",
+     "released": "2024-05-22",
+     "support_ends": "2029-05-31",
+     "paid_support_ends": "2033-05-31",
+     "line": "8",
+     "version": "8.10",
+     "description": "Red Hat Enterprise Linux 8.10 (Ootpa)",
+     "sources": ["https://access.redhat.com/hydra/rest/securitydata/csaf.json?package=kernel"],
+     "builds": [
+      {
+       "date": "2026-12-15",
+       "build": "4.18.0-553.199.1.el8_10.{arch}"
+      },
+      {
+       "date": "2026-12-16",
+       "build": "4.18.0-553.200.1.el8_10.{arch}"
+      },
+      {
+       "date": "2026-12-21",
+       "build": "4.18.0-553.201.1.el8_10.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "9.4",
+     "released": "2024-04-30",
+     "support_ends": "2026-04-30",
+     "paid_support_ends": "2028-04-30",
+     "line": "9",
+     "version": "9.4",
+     "description": "Red Hat Enterprise Linux 9.4 (Plow)",
+     "sources": ["https://access.redhat.com/hydra/rest/securitydata/csaf.json?package=kernel"],
+     "builds": [
+      {
+       "date": "2026-12-17",
+       "build": "5.14.0-427.171.1.el9_4.{arch}"
+      },
+      {
+       "date": "2026-12-21",
+       "build": "5.14.0-427.172.1.el9_4.{arch}"
+      },
+      {
+       "date": "2026-12-22",
+       "build": "5.14.0-427.173.1.el9_4.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "9.5",
+     "released": "2024-11-12",
+     "support_ends": "2025-05-20",
+     "line": "9",
+     "version": "9.5",
+     "description": "Red Hat Enterprise Linux 9.5 (Plow)",
+     "sources": ["https://access.redhat.com/hydra/rest/securitydata/csaf.json?package=kernel"],
+     "builds": [
+      {
+       "date": "2025-04-30",
+       "build": "5.14.0-503.40.1.el9_5.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "9.6",
+     "released": "2025-05-20",
+     "support_ends": "2027-05-31",
+     "paid_support_ends": "2029-05-31",
+     "line": "9",
+     "version": "9.6",
+     "description": "Red Hat Enterprise Linux 9.6 (Plow)",
+     "sources": ["https://access.redhat.com/hydra/rest/securitydata/csaf.json?package=kernel"],
+     "builds": [
+      {
+       "date": "2026-12-12",
+       "build": "5.14.0-570.165.1.el9_6.{arch}"
+      },
+      {
+       "date": "2026-12-18",
+       "build": "5.14.0-570.166.1.el9_6.{arch}"
+      },
+      {
+       "date": "2026-12-22",
+       "build": "5.14.0-570.169.1.el9_6.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "9.7",
+     "released": "2025-11-11",
+     "support_ends": "2026-05-19",
+     "line": "9",
+     "version": "9.7",
+     "description": "Red Hat Enterprise Linux 9.7 (Plow)",
+     "sources": ["https://access.redhat.com/hydra/rest/securitydata/csaf.json?package=kernel"],
+     "builds": [
+      {
+       "date": "2026-04-20",
+       "build": "5.14.0-611.49.1.el9_7.{arch}"
+      },
+      {
+       "date": "2026-05-04",
+       "build": "5.14.0-611.54.1.el9_7.{arch}"
+      },
+      {
+       "date": "2026-05-12",
+       "build": "5.14.0-611.55.1.el9_7.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "9.8",
+     "released": "2026-05-19",
+     "support_ends": "2028-05-31",
+     "paid_support_ends": "2030-05-31",
+     "line": "9",
+     "version": "9.8",
+     "description": "Red Hat Enterprise Linux 9.8 (Plow)",
+     "sources": ["https://access.redhat.com/hydra/rest/securitydata/csaf.json?package=kernel"],
+     "builds": [
+      {
+       "date": "2026-12-18",
+       "build": "5.14.0-687.76.1.el9_8.{arch}"
+      },
+      {
+       "date": "2026-12-21",
+       "build": "5.14.0-687.77.1.el9_8.{arch}"
+      },
+      {
+       "date": "2026-12-22",
+       "build": "5.14.0-687.78.1.el9_8.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "9.9",
+     "released": "2026-11-10",
+     "support_ends": "",
+     "line": "9",
+     "version": "9.9",
+     "description": "Red Hat Enterprise Linux 9.9 (Plow)",
+     "sources": ["https://access.redhat.com/hydra/rest/securitydata/csaf.json?package=kernel"],
+     "builds": [
+      {
+       "date": "2026-12-16",
+       "build": "5.14.0-741.36.1.el9_9.{arch}"
+      },
+      {
+       "date": "2026-12-17",
+       "build": "5.14.0-741.37.1.el9_9.{arch}"
+      },
+      {
+       "date": "2026-12-22",
+       "build": "5.14.0-741.38.1.el9_9.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "10.0",
+     "released": "2025-05-20",
+     "support_ends": "2027-05-31",
+     "paid_support_ends": "2029-05-31",
+     "line": "10",
+     "version": "10.0",
+     "description": "Red Hat Enterprise Linux 10.0 (Coughlan)",
+     "note": "The first end follows from the 24 months that Red Hat gives, since it publishes no date.",
+     "sources": ["https://access.redhat.com/hydra/rest/securitydata/csaf.json?package=kernel"],
+     "builds": [
+      {
+       "date": "2026-12-18",
+       "build": "6.12.0-55.127.1.el10_0.{arch}"
+      },
+      {
+       "date": "2026-12-21",
+       "build": "6.12.0-55.128.1.el10_0.{arch}"
+      },
+      {
+       "date": "2026-12-22",
+       "build": "6.12.0-55.129.1.el10_0.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "10.1",
+     "released": "2025-11-11",
+     "support_ends": "2026-05-19",
+     "line": "10",
+     "version": "10.1",
+     "description": "Red Hat Enterprise Linux 10.1 (Coughlan)",
+     "sources": ["https://access.redhat.com/hydra/rest/securitydata/csaf.json?package=kernel"],
+     "builds": [
+      {
+       "date": "2026-04-21",
+       "build": "6.12.0-124.52.1.el10_1.{arch}"
+      },
+      {
+       "date": "2026-05-04",
+       "build": "6.12.0-124.55.1.el10_1.{arch}"
+      },
+      {
+       "date": "2026-05-11",
+       "build": "6.12.0-124.56.1.el10_1.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "10.2",
+     "released": "2026-05-19",
+     "support_ends": "2028-05-31",
+     "paid_support_ends": "2030-05-31",
+     "line": "10",
+     "version": "10.2",
+     "description": "Red Hat Enterprise Linux 10.2 (Coughlan)",
+     "note": "The first end follows from the 24 months that Red Hat gives, since it publishes no date.",
+     "sources": ["https://access.redhat.com/hydra/rest/securitydata/csaf.json?package=kernel"],
+     "builds": [
+      {
+       "date": "2026-12-17",
+       "build": "6.12.0-211.84.1.el10_2.{arch}"
+      },
+      {
+       "date": "2026-12-21",
+       "build": "6.12.0-211.85.1.el10_2.{arch}"
+      },
+      {
+       "date": "2026-12-22",
+       "build": "6.12.0-211.86.1.el10_2.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "10.3",
+     "released": "2026-11-10",
+     "support_ends": "",
+     "line": "10",
+     "version": "10.3",
+     "description": "Red Hat Enterprise Linux 10.3 (Coughlan)",
+     "sources": ["https://access.redhat.com/hydra/rest/securitydata/csaf.json?package=kernel"],
+     "builds": [
+      {
+       "date": "2026-12-15",
+       "build": "6.12.0-264.27.1.el10_3.{arch}"
+      },
+      {
+       "date": "2026-12-17",
+       "build": "6.12.0-264.28.1.el10_3.{arch}"
+      },
+      {
+       "date": "2026-12-21",
+       "build": "6.12.0-264.29.1.el10_3.{arch}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rocky",
+   "os": "linux",
+   "name": "Rocky Linux",
+   "build_arch": {
+    "amd64": "x86_64",
+    "arm64": "aarch64"
+   },
+   "lines": [
+    {
+     "id": "8",
+     "released": "2021-05-01",
+     "support_ends": "2029-05-31",
+     "sources": ["https://endoflife.date/api/v1/products/rocky-linux/"]
+    },
+    {
+     "id": "9",
+     "released": "2022-07-14",
+     "support_ends": "2032-05-31",
+     "sources": ["https://endoflife.date/api/v1/products/rocky-linux/"]
+    },
+    {
+     "id": "10",
+     "released": "2025-06-11",
+     "support_ends": "2035-05-31",
+     "sources": ["https://endoflife.date/api/v1/products/rocky-linux/"]
+    }
+   ],
+   "releases": [
+    {
+     "id": "8.10",
+     "released": "2024-05-30",
+     "support_ends": "2029-05-31",
+     "line": "8",
+     "version": "8.10",
+     "description": "Rocky Linux 8.10 (Green Obsidian)",
+     "sources": ["https://endoflife.date/api/v1/products/rocky-linux/"],
+     "builds": [
+      {
+       "date": "2026-12-16",
+       "build": "4.18.0-553.199.1.el8_10.{arch}"
+      },
+      {
+       "date": "2026-12-17",
+       "build": "4.18.0-553.200.1.el8_10.{arch}"
+      },
+      {
+       "date": "2026-12-21",
+       "build": "4.18.0-553.201.1.el8_10.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "9.6",
+     "released": "2025-06-04",
+     "support_ends": "2025-12-01",
+     "line": "9",
+     "version": "9.6",
+     "description": "Rocky Linux 9.6 (Blue Onyx)",
+     "sources": ["https://endoflife.date/api/v1/products/rocky-linux/"],
+     "builds": [
+      {
+       "date": "2025-10-15",
+       "build": "5.14.0-570.52.1.el9_6.{arch}"
+      },
+      {
+       "date": "2025-10-24",
+       "build": "5.14.0-570.55.1.el9_6.{arch}"
+      },
+      {
+       "date": "2025-10-31",
+       "build": "5.14.0-570.58.1.el9_6.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "9.7",
+     "released": "2025-12-01",
+     "support_ends": "2026-05-27",
+     "line": "9",
+     "version": "9.7",
+     "description": "Rocky Linux 9.7 (Blue Onyx)",
+     "sources": ["https://endoflife.date/api/v1/products/rocky-linux/"],
+     "builds": [
+      {
+       "date": "2026-04-23",
+       "build": "5.14.0-611.49.1.el9_7.{arch}"
+      },
+      {
+       "date": "2026-05-05",
+       "build": "5.14.0-611.54.1.el9_7.{arch}"
+      },
+      {
+       "date": "2026-05-12",
+       "build": "5.14.0-611.55.1.el9_7.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "9.8",
+     "released": "2026-05-27",
+     "support_ends": "2026-11-16",
+     "line": "9",
+     "version": "9.8",
+     "description": "Rocky Linux 9.8 (Blue Onyx)",
+     "sources": ["https://endoflife.date/api/v1/products/rocky-linux/"],
+     "builds": [
+      {
+       "date": "2026-11-02",
+       "build": "5.14.0-687.64.1.el9_8.{arch}"
+      },
+      {
+       "date": "2026-11-03",
+       "build": "5.14.0-687.65.1.el9_8.{arch}"
+      },
+      {
+       "date": "2026-11-05",
+       "build": "5.14.0-687.66.1.el9_8.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "9.9",
+     "released": "2026-11-16",
+     "support_ends": "",
+     "line": "9",
+     "version": "9.9",
+     "description": "Rocky Linux 9.9 (Blue Onyx)",
+     "sources": ["https://endoflife.date/api/v1/products/rocky-linux/"],
+     "builds": [
+      {
+       "date": "2026-12-16",
+       "build": "5.14.0-741.36.1.el9_9.{arch}"
+      },
+      {
+       "date": "2026-12-17",
+       "build": "5.14.0-741.37.1.el9_9.{arch}"
+      },
+      {
+       "date": "2026-12-22",
+       "build": "5.14.0-741.38.1.el9_9.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "10.0",
+     "released": "2025-06-11",
+     "support_ends": "2025-11-25",
+     "line": "10",
+     "version": "10.0",
+     "description": "Rocky Linux 10.0 (Red Quartz)",
+     "sources": ["https://endoflife.date/api/v1/products/rocky-linux/"],
+     "builds": [
+      {
+       "date": "2025-10-15",
+       "build": "6.12.0-55.39.1.el10_0.{arch}"
+      },
+      {
+       "date": "2025-10-24",
+       "build": "6.12.0-55.40.1.el10_0.{arch}"
+      },
+      {
+       "date": "2025-10-31",
+       "build": "6.12.0-55.41.1.el10_0.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "10.1",
+     "released": "2025-11-25",
+     "support_ends": "2026-05-28",
+     "line": "10",
+     "version": "10.1",
+     "description": "Rocky Linux 10.1 (Red Quartz)",
+     "sources": ["https://endoflife.date/api/v1/products/rocky-linux/"],
+     "builds": [
+      {
+       "date": "2026-04-23",
+       "build": "6.12.0-124.52.1.el10_1.{arch}"
+      },
+      {
+       "date": "2026-05-05",
+       "build": "6.12.0-124.55.1.el10_1.{arch}"
+      },
+      {
+       "date": "2026-05-12",
+       "build": "6.12.0-124.56.1.el10_1.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "10.2",
+     "released": "2026-05-28",
+     "support_ends": "2026-11-16",
+     "line": "10",
+     "version": "10.2",
+     "description": "Rocky Linux 10.2 (Red Quartz)",
+     "sources": ["https://endoflife.date/api/v1/products/rocky-linux/"],
+     "builds": [
+      {
+       "date": "2026-11-02",
+       "build": "6.12.0-211.72.1.el10_2.{arch}"
+      },
+      {
+       "date": "2026-11-03",
+       "build": "6.12.0-211.73.1.el10_2.{arch}"
+      },
+      {
+       "date": "2026-11-05",
+       "build": "6.12.0-211.74.1.el10_2.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "10.3",
+     "released": "2026-11-16",
+     "support_ends": "",
+     "line": "10",
+     "version": "10.3",
+     "description": "Rocky Linux 10.3 (Red Quartz)",
+     "sources": ["https://endoflife.date/api/v1/products/rocky-linux/"],
+     "builds": [
+      {
+       "date": "2026-12-16",
+       "build": "6.12.0-264.27.1.el10_3.{arch}"
+      },
+      {
+       "date": "2026-12-18",
+       "build": "6.12.0-264.28.1.el10_3.{arch}"
+      },
+      {
+       "date": "2026-12-21",
+       "build": "6.12.0-264.29.1.el10_3.{arch}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "almalinux",
+   "os": "linux",
+   "name": "AlmaLinux",
+   "build_arch": {
+    "amd64": "x86_64",
+    "arm64": "aarch64"
+   },
+   "lines": [
+    {
+     "id": "8",
+     "released": "2021-03-30",
+     "support_ends": "2029-05-31",
+     "sources": ["https://endoflife.date/api/v1/products/almalinux/"]
+    },
+    {
+     "id": "9",
+     "released": "2022-05-26",
+     "support_ends": "2032-05-31",
+     "sources": ["https://endoflife.date/api/v1/products/almalinux/"]
+    },
+    {
+     "id": "10",
+     "released": "2025-05-27",
+     "support_ends": "2035-05-31",
+     "sources": ["https://endoflife.date/api/v1/products/almalinux/"]
+    }
+   ],
+   "releases": [
+    {
+     "id": "8.10",
+     "released": "2024-05-28",
+     "support_ends": "2029-05-31",
+     "line": "8",
+     "version": "8.10",
+     "description": "AlmaLinux 8.10 (Cerulean Leopard)",
+     "sources": ["https://endoflife.date/api/v1/products/almalinux/"],
+     "builds": [
+      {
+       "date": "2026-12-16",
+       "build": "4.18.0-553.200.1.el8_10.{arch}"
+      },
+      {
+       "date": "2026-12-16",
+       "build": "4.18.0-553.200.2.el8_10.{arch}"
+      },
+      {
+       "date": "2026-12-21",
+       "build": "4.18.0-553.201.1.el8_10.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "9.6",
+     "released": "2025-05-20",
+     "support_ends": "2025-11-17",
+     "line": "9",
+     "version": "9.6",
+     "description": "AlmaLinux 9.6 (Sage Margay)",
+     "sources": ["https://endoflife.date/api/v1/products/almalinux/"],
+     "builds": [
+      {
+       "date": "2025-10-29",
+       "build": "5.14.0-570.58.1.el9_6.{arch}"
+      },
+      {
+       "date": "2025-11-05",
+       "build": "5.14.0-570.60.1.el9_6.{arch}"
+      },
+      {
+       "date": "2025-11-11",
+       "build": "5.14.0-570.62.1.el9_6.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "9.7",
+     "released": "2025-11-17",
+     "support_ends": "2026-05-26",
+     "line": "9",
+     "version": "9.7",
+     "description": "AlmaLinux 9.7 (Moss Jungle Cat)",
+     "sources": ["https://endoflife.date/api/v1/products/almalinux/"],
+     "builds": [
+      {
+       "date": "2026-05-07",
+       "build": "5.14.0-611.54.3.el9_7.{arch}"
+      },
+      {
+       "date": "2026-05-15",
+       "build": "5.14.0-611.54.6.el9_7.{arch}"
+      },
+      {
+       "date": "2026-05-19",
+       "build": "5.14.0-611.55.1.el9_7.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "9.8",
+     "released": "2026-05-26",
+     "support_ends": "2026-11-16",
+     "line": "9",
+     "version": "9.8",
+     "description": "AlmaLinux 9.8 (Olive Jaguar)",
+     "sources": ["https://endoflife.date/api/v1/products/almalinux/"],
+     "builds": [
+      {
+       "date": "2026-11-02",
+       "build": "5.14.0-687.65.1.el9_8.{arch}"
+      },
+      {
+       "date": "2026-11-05",
+       "build": "5.14.0-687.66.1.el9_8.{arch}"
+      },
+      {
+       "date": "2026-11-06",
+       "build": "5.14.0-687.66.2.el9_8.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "9.9",
+     "released": "2026-11-16",
+     "support_ends": "",
+     "line": "9",
+     "version": "9.9",
+     "description": "AlmaLinux 9.9 (Chartreuse Bobcat)",
+     "sources": ["https://endoflife.date/api/v1/products/almalinux/"],
+     "builds": [
+      {
+       "date": "2026-12-17",
+       "build": "5.14.0-741.37.1.el9_9.{arch}"
+      },
+      {
+       "date": "2026-12-17",
+       "build": "5.14.0-741.37.2.el9_9.{arch}"
+      },
+      {
+       "date": "2026-12-22",
+       "build": "5.14.0-741.38.1.el9_9.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "10.0",
+     "released": "2025-05-27",
+     "support_ends": "2025-11-24",
+     "line": "10",
+     "version": "10.0",
+     "description": "AlmaLinux 10.0 (Purple Lion)",
+     "sources": ["https://endoflife.date/api/v1/products/almalinux/"],
+     "builds": [
+      {
+       "date": "2025-10-21",
+       "build": "6.12.0-55.40.1.el10_0.{arch}"
+      },
+      {
+       "date": "2025-11-06",
+       "build": "6.12.0-55.42.1.el10_0.{arch}"
+      },
+      {
+       "date": "2025-11-12",
+       "build": "6.12.0-55.43.1.el10_0.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "10.1",
+     "released": "2025-11-24",
+     "support_ends": "2026-05-26",
+     "line": "10",
+     "version": "10.1",
+     "description": "AlmaLinux 10.1 (Heliotrope Lion)",
+     "sources": ["https://endoflife.date/api/v1/products/almalinux/"],
+     "builds": [
+      {
+       "date": "2026-05-06",
+       "build": "6.12.0-124.55.1.el10_1.{arch}"
+      },
+      {
+       "date": "2026-05-07",
+       "build": "6.12.0-124.55.3.el10_1.{arch}"
+      },
+      {
+       "date": "2026-05-15",
+       "build": "6.12.0-124.56.5.el10_1.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "10.2",
+     "released": "2026-05-26",
+     "support_ends": "2026-11-16",
+     "line": "10",
+     "version": "10.2",
+     "description": "AlmaLinux 10.2 (Lavender Lion)",
+     "sources": ["https://endoflife.date/api/v1/products/almalinux/"],
+     "builds": [
+      {
+       "date": "2026-11-02",
+       "build": "6.12.0-211.73.1.el10_2.{arch}"
+      },
+      {
+       "date": "2026-11-05",
+       "build": "6.12.0-211.74.1.el10_2.{arch}"
+      },
+      {
+       "date": "2026-11-06",
+       "build": "6.12.0-211.74.2.el10_2.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "10.3",
+     "released": "2026-11-16",
+     "support_ends": "",
+     "line": "10",
+     "version": "10.3",
+     "description": "AlmaLinux 10.3 (Mauve Lion)",
+     "sources": ["https://endoflife.date/api/v1/products/almalinux/"],
+     "builds": [
+      {
+       "date": "2026-12-16",
+       "build": "6.12.0-264.27.2.el10_3.{arch}"
+      },
+      {
+       "date": "2026-12-18",
+       "build": "6.12.0-264.28.1.el10_3.{arch}"
+      },
+      {
+       "date": "2026-12-22",
+       "build": "6.12.0-264.29.1.el10_3.{arch}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fedora",
+   "os": "linux",
+   "name": "Fedora Linux",
+   "build_arch": {
+    "amd64": "x86_64",
+    "arm64": "aarch64"
+   },
+   "releases": [
+    {
+     "id": "42",
+     "released": "2025-04-15",
+     "support_ends": "2026-05-27",
+     "version": "42",
+     "description": "Fedora Linux 42 (Server Edition)",
+     "sources": ["https://endoflife.date/api/v1/products/fedora/"],
+     "builds": [
+      {
+       "date": "2026-05-19",
+       "build": "6.19.14-106.fc42.{arch}"
+      },
+      {
+       "date": "2026-05-21",
+       "build": "6.19.14-107.fc42.{arch}"
+      },
+      {
+       "date": "2026-05-23",
+       "build": "6.19.14-108.fc42.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "43",
+     "released": "2025-10-28",
+     "support_ends": "2026-12-02",
+     "version": "43",
+     "description": "Fedora Linux 43 (Server Edition)",
+     "sources": ["https://endoflife.date/api/v1/products/fedora/"],
+     "builds": [
+      {
+       "date": "2026-11-17",
+       "build": "7.3.4-100.fc43.{arch}"
+      },
+      {
+       "date": "2026-11-26",
+       "build": "7.3.5-100.fc43.{arch}"
+      },
+      {
+       "date": "2026-11-28",
+       "build": "7.3.6-100.fc43.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "44",
+     "released": "2026-04-28",
+     "support_ends": "2027-06-02",
+     "version": "44",
+     "description": "Fedora Linux 44 (Server Edition)",
+     "sources": ["https://endoflife.date/api/v1/products/fedora/"],
+     "builds": [
+      {
+       "date": "2026-12-16",
+       "build": "7.3.9-200.fc44.{arch}"
+      },
+      {
+       "date": "2026-12-21",
+       "build": "7.3.10-200.fc44.{arch}"
+      },
+      {
+       "date": "2026-12-25",
+       "build": "7.3.11-200.fc44.{arch}"
+      }
+     ]
+    },
+    {
+     "id": "45",
+     "released": "2026-11-03",
+     "support_ends": "2027-12-08",
+     "version": "45",
+     "description": "Fedora Linux 45 (Server Edition)",
+     "sources": ["https://endoflife.date/api/v1/products/fedora/"],
+     "builds": [
+      {
+       "date": "2026-12-16",
+       "build": "7.3.9-300.fc45.{arch}"
+      },
+      {
+       "date": "2026-12-22",
+       "build": "7.3.10-300.fc45.{arch}"
+      },
+      {
+       "date": "2026-12-25",
+       "build": "7.3.11-300.fc45.{arch}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "windows_server",
+   "os": "windows",
+   "description": "Microsoft Windows [Version {version}]",
+   "arch": ["amd64"],
+   "releases": [
+    {
+     "id": "2016",
+     "released": "2016-10-15",
+     "support_ends": "2027-01-12",
+     "paid_support_ends": "2030-01-08",
+     "name": "Microsoft Windows Server 2016",
+     "build": "14393",
+     "sources": ["https://endoflife.date/api/v1/products/windows-server/"],
+     "builds": [
+      {"date": "2026-11-10", "version": "10.0.14393.9688"},
+      {"date": "2026-12-08", "version": "10.0.14393.9782"},
+      {"date": "2026-12-10", "version": "10.0.14393.9784"}
+     ]
+    },
+    {
+     "id": "2019",
+     "released": "2018-11-13",
+     "support_ends": "2029-01-09",
+     "name": "Microsoft Windows Server 2019",
+     "build": "17763",
+     "sources": ["https://endoflife.date/api/v1/products/windows-server/"],
+     "builds": [
+      {"date": "2026-11-13", "version": "10.0.17763.9488"},
+      {"date": "2026-12-08", "version": "10.0.17763.9623"},
+      {"date": "2026-12-10", "version": "10.0.17763.9625"}
+     ]
+    },
+    {
+     "id": "2022",
+     "released": "2021-08-18",
+     "support_ends": "2031-10-14",
+     "name": "Microsoft Windows Server 2022",
+     "build": "20348",
+     "sources": ["https://endoflife.date/api/v1/products/windows-server/"],
+     "builds": [
+      {"date": "2026-11-13", "version": "10.0.20348.5873"},
+      {"date": "2026-12-08", "version": "10.0.20348.6016"},
+      {"date": "2026-12-10", "version": "10.0.20348.6019"}
+     ]
+    },
+    {
+     "id": "2025",
+     "released": "2024-11-01",
+     "support_ends": "2034-11-14",
+     "name": "Microsoft Windows Server 2025",
+     "build": "26100",
+     "sources": ["https://endoflife.date/api/v1/products/windows-server/"],
+     "builds": [
+      {"date": "2026-11-13", "version": "10.0.26100.33828"},
+      {"date": "2026-12-08", "version": "10.0.26100.34029"},
+      {"date": "2026-12-10", "version": "10.0.26100.34034"}
+     ]
+    }
+   ]
+  },
+  {
+   "id": "windows_client",
+   "os": "windows",
+   "description": "Microsoft Windows [Version {version}]",
+   "releases": [
+    {
+     "id": "10-22h2",
+     "released": "2022-10-18",
+     "support_ends": "2025-10-14",
+     "paid_support_ends": "2028-10-10",
+     "name": "Microsoft Windows 10 Pro",
+     "build": "19045",
+     "sources": ["https://endoflife.date/api/v1/products/windows/"],
+     "builds": [
+      {"date": "2026-11-13", "version": "10.0.19045.7850"},
+      {"date": "2026-12-08", "version": "10.0.19045.7940"},
+      {"date": "2026-12-10", "version": "10.0.19045.7943"}
+     ]
+    },
+    {
+     "id": "11-23h2",
+     "released": "2023-10-31",
+     "support_ends": "2025-11-11",
+     "name": "Microsoft Windows 11 Pro",
+     "build": "22631",
+     "sources": ["https://endoflife.date/api/v1/products/windows/"],
+     "builds": [
+      {"date": "2025-09-09", "version": "10.0.22631.5909"},
+      {"date": "2025-10-14", "version": "10.0.22631.6060"},
+      {"date": "2025-11-11", "version": "10.0.22631.6199"}
+     ]
+    },
+    {
+     "id": "11-24h2",
+     "released": "2024-10-01",
+     "support_ends": "2026-10-13",
+     "name": "Microsoft Windows 11 Pro",
+     "build": "26100",
+     "sources": ["https://endoflife.date/api/v1/products/windows/"],
+     "builds": [
+      {"date": "2026-09-08", "version": "10.0.26100.9445"},
+      {"date": "2026-09-14", "version": "10.0.26100.9457"},
+      {"date": "2026-10-13", "version": "10.0.26100.9711"}
+     ]
+    },
+    {
+     "id": "11-25h2",
+     "released": "2025-09-30",
+     "support_ends": "2027-10-12",
+     "name": "Microsoft Windows 11 Pro",
+     "build": "26200",
+     "sources": ["https://endoflife.date/api/v1/products/windows/"],
+     "builds": [
+      {"date": "2026-12-08", "version": "10.0.26200.10248"},
+      {"date": "2026-12-10", "version": "10.0.26200.10251"},
+      {"date": "2026-12-11", "version": "10.0.26200.10253"}
+     ]
+    },
+    {
+     "id": "11-26h1",
+     "released": "2026-02-10",
+     "support_ends": "2028-03-14",
+     "name": "Microsoft Windows 11 Pro",
+     "build": "28000",
+     "arch": ["arm64"],
+     "sources": ["https://techcommunity.microsoft.com/blog/windows-itpro-blog/what-to-know-about-windows-11-version-26h1/4491941"],
+     "builds": [
+      {"date": "2026-12-08", "version": "10.0.28000.3779"},
+      {"date": "2026-12-10", "version": "10.0.28000.3782"},
+      {"date": "2026-12-11", "version": "10.0.28000.3784"}
+     ]
+    },
+    {
+     "id": "11-26h2",
+     "released": "2026-09-29",
+     "support_ends": "2028-10-10",
+     "name": "Microsoft Windows 11 Pro",
+     "build": "26300",
+     "sources": ["https://endoflife.date/api/v1/products/windows/"],
+     "builds": [
+      {"date": "2026-12-08", "version": "10.0.26300.10248"},
+      {"date": "2026-12-10", "version": "10.0.26300.10251"},
+      {"date": "2026-12-11", "version": "10.0.26300.10253"}
+     ]
+    }
+   ]
+  },
+  {
+   "id": "macos",
+   "os": "macos",
+   "name": "macOS",
+   "description": "macOS {version} ({build})",
+   "releases": [
+    {
+     "id": "13",
+     "released": "2022-10-24",
+     "support_ends": "2025-09-15",
+     "sources": ["https://endoflife.date/api/v1/products/macos/"],
+     "builds": [
+      {"date": "2025-05-12", "version": "13.7.6", "build": "22H625"},
+      {"date": "2025-07-29", "version": "13.7.7", "build": "22H722"},
+      {"date": "2025-08-20", "version": "13.7.8", "build": "22H730"}
+     ]
+    },
+    {
+     "id": "14",
+     "released": "2023-09-26",
+     "support_ends": "2026-09-14",
+     "sources": ["https://endoflife.date/api/v1/products/macos/"],
+     "builds": [
+      {"date": "2026-05-11", "version": "14.8.7", "build": "23J520"},
+      {"date": "2026-07-27", "version": "14.8.8", "build": "23J620"},
+      {"date": "2026-08-06", "version": "14.8.9", "build": "23J631"}
+     ]
+    },
+    {
+     "id": "15",
+     "released": "2024-09-16",
+     "support_ends": "",
+     "sources": ["https://endoflife.date/api/v1/products/macos/"],
+     "builds": [
+      {"date": "2026-11-09", "version": "15.8.3", "build": "24H241"},
+      {"date": "2026-12-14", "version": "15.8.4", "build": "24H326"},
+      {"date": "2026-12-21", "version": "15.8.5", "build": "24H350"}
+     ]
+    },
+    {
+     "id": "26",
+     "released": "2025-09-15",
+     "support_ends": "",
+     "sources": ["https://endoflife.date/api/v1/products/macos/"],
+     "builds": [
+      {"date": "2026-11-09", "version": "26.7.3", "build": "25G342"},
+      {"date": "2026-12-14", "version": "26.7.4", "build": "25G429"},
+      {"date": "2026-12-21", "version": "26.7.5", "build": "25G450"}
+     ]
+    },
+    {
+     "id": "27",
+     "released": "2026-09-14",
+     "support_ends": "",
+     "arch": ["arm64"],
+     "sources": ["https://endoflife.date/api/v1/products/macos/"],
+     "builds": [
+      {"date": "2026-11-09", "version": "27.2.1", "build": "26B131"},
+      {"date": "2026-12-14", "version": "27.3", "build": "26C62"},
+      {"date": "2026-12-21", "version": "27.3.1", "build": "26C91"}
+     ]
+    }
+   ]
+  },
+  {
+   "id": "esxi",
+   "os": "esxi",
+   "name": "VMware ESXi",
+   "description": "VMware ESXi {label} (build {build})",
+   "arch": ["amd64"],
+   "releases": [
+    {
+     "id": "7.0",
+     "released": "2020-04-02",
+     "support_ends": "2025-10-02",
+     "sources": ["https://endoflife.date/api/v1/products/esxi/"],
+     "builds": [
+      {"date": "2025-05-20", "version": "7.0.3", "build": "24723872", "label": "7.0 Update 3v"},
+      {"date": "2025-07-15", "version": "7.0.3", "build": "24784741", "label": "7.0 Update 3w"}
+     ]
+    },
+    {
+     "id": "8.0",
+     "released": "2022-10-11",
+     "support_ends": "2027-10-11",
+     "sources": ["https://endoflife.date/api/v1/products/esxi/"],
+     "builds": [
+      {"date": "2026-05-27", "version": "8.0.3", "build": "25429389", "label": "8.0 Update 3j"},
+      {"date": "2026-07-29", "version": "8.0.3", "build": "25595708", "label": "8.0 Update 3k"},
+      {"date": "2026-11-19", "version": "8.0.3", "build": "25926933", "label": "8.0 Update 3m"}
+     ]
+    },
+    {
+     "id": "9.0",
+     "released": "2025-06-17",
+     "support_ends": "2027-09-17",
+     "sources": ["https://endoflife.date/api/v1/products/esxi/"],
+     "builds": [
+      {"date": "2026-01-20", "version": "9.0.2", "build": "25148076", "label": "9.0.2.0"},
+      {"date": "2026-07-29", "version": "9.0.2", "build": "25595025", "label": "9.0.2.0100"},
+      {"date": "2026-11-24", "version": "9.0.2", "build": "25953133", "label": "9.0.2.0200"}
+     ]
+    },
+    {
+     "id": "9.1",
+     "released": "2026-05-12",
+     "support_ends": "2028-08-12",
+     "sources": ["https://endoflife.date/api/v1/products/esxi/"],
+     "builds": [
+      {"date": "2026-10-12", "version": "9.1.1", "build": "25782009", "label": "9.1.1.0100"},
+      {"date": "2026-11-24", "version": "9.1.2", "build": "25946735", "label": "9.1.2.0"},
+      {"date": "2026-12-14", "version": "9.1.2", "build": "26015476", "label": "9.1.2.0100"}
+     ]
+    }
+   ]
+  },
+  {
+   "id": "aix",
+   "os": "aix",
+   "name": "AIX",
+   "description": "AIX {version} {label}",
+   "arch": ["ppc64"],
+   "releases": [
+    {
+     "id": "7.2.5",
+     "released": "2020-11-30",
+     "support_ends": "",
+     "version": "7.2",
+     "sources": ["https://www.ibm.com/support/pages/aix-support-lifecycle-information"],
+     "builds": [
+      {"date": "2026-07-17", "build": "7200-05-12-2620", "label": "TL5 SP12"},
+      {"date": "2026-08-14", "build": "7200-05-13-2633", "label": "TL5 SP13"},
+      {"date": "2026-12-04", "build": "7200-05-14-2646", "label": "TL5 SP14"}
+     ]
+    },
+    {
+     "id": "7.3.1",
+     "released": "2022-12-02",
+     "support_ends": "2025-12-31",
+     "version": "7.3",
+     "sources": ["https://www.ibm.com/support/pages/aix-support-lifecycle-information"],
+     "builds": [
+      {"date": "2024-07-19", "build": "7300-01-04-2420", "label": "TL1 SP4"}
+     ]
+    },
+    {
+     "id": "7.3.2",
+     "released": "2023-11-10",
+     "support_ends": "2026-11-30",
+     "version": "7.3",
+     "sources": ["https://www.ibm.com/support/pages/aix-support-lifecycle-information"],
+     "builds": [
+      {"date": "2025-02-07", "build": "7300-02-03-2446", "label": "TL2 SP3"},
+      {"date": "2025-07-25", "build": "7300-02-04-2520", "label": "TL2 SP4"},
+      {"date": "2026-08-14", "build": "7300-02-05-2633", "label": "TL2 SP5"}
+     ]
+    },
+    {
+     "id": "7.3.3",
+     "released": "2024-12-12",
+     "support_ends": "2027-12-31",
+     "version": "7.3",
+     "sources": ["https://www.ibm.com/support/pages/node/6513320"],
+     "builds": [
+      {"date": "2025-07-25", "build": "7300-03-01-2520", "label": "TL3 SP1"},
+      {"date": "2026-08-14", "build": "7300-03-03-2633", "label": "TL3 SP3"}
+     ]
+    },
+    {
+     "id": "7.3.4",
+     "released": "2025-12-05",
+     "support_ends": "2028-12-31",
+     "version": "7.3",
+     "sources": ["https://www.ibm.com/support/pages/aix-support-lifecycle-information"],
+     "builds": [
+      {"date": "2026-07-17", "build": "7300-04-01-2620", "label": "TL4 SP1"},
+      {"date": "2026-08-14", "build": "7300-04-02-2633", "label": "TL4 SP2"}
+     ]
+    },
+    {
+     "id": "7.3.5",
+     "released": "2026-12-04",
+     "support_ends": "2029-12-31",
+     "version": "7.3",
+     "sources": ["https://www.ibm.com/support/pages/aix-support-lifecycle-information"],
+     "builds": []
+    }
+   ]
+  },
+  {
+   "id": "solaris",
+   "os": "solaris",
+   "name": "Oracle Solaris",
+   "description": "Oracle Solaris {version} {label}",
+   "arch": ["amd64"],
+   "releases": [
+    {
+     "id": "11.4",
+     "released": "2018-08-28",
+     "support_ends": "2031-11-01",
+     "paid_support_ends": "2037-11-01",
+     "version": "11.4",
+     "sources": ["https://endoflife.date/api/v1/products/oracle-solaris/"],
+     "builds": [
+      {"date": "2024-02-23", "build": "11.4.66.0.1.164.1", "label": "SRU66"},
+      {"date": "2026-06-18", "build": "11.4.93.0.1.221.2", "label": "SRU93"},
+      {"date": "2026-10-20", "build": "11.4.96.0.1.227.1", "label": "SRU96"}
+     ]
+    }
+   ]
+  },
+  {
+   "id": "freebsd",
+   "os": "freebsd",
+   "name": "FreeBSD",
+   "description": "FreeBSD {build}",
+   "releases": [
+    {
+     "id": "13.5",
+     "released": "2025-03-11",
+     "support_ends": "2026-04-30",
+     "version": "13.5-RELEASE",
+     "sources": ["https://endoflife.date/api/v1/products/freebsd/"],
+     "builds": [
+      {"date": "2026-04-21", "build": "13.5-RELEASE-p12"},
+      {"date": "2026-04-29", "build": "13.5-RELEASE-p13"},
+      {"date": "2026-04-30", "build": "13.5-RELEASE-p14"}
+     ]
+    },
+    {
+     "id": "14.3",
+     "released": "2025-06-10",
+     "support_ends": "2026-06-30",
+     "version": "14.3-RELEASE",
+     "sources": ["https://endoflife.date/api/v1/products/freebsd/"],
+     "builds": [
+      {"date": "2026-05-20", "build": "14.3-RELEASE-p14"},
+      {"date": "2026-06-09", "build": "14.3-RELEASE-p15"},
+      {"date": "2026-06-30", "build": "14.3-RELEASE-p16"}
+     ]
+    },
+    {
+     "id": "14.4",
+     "released": "2026-03-10",
+     "support_ends": "2026-12-31",
+     "version": "14.4-RELEASE",
+     "sources": ["https://endoflife.date/api/v1/products/freebsd/"],
+     "builds": [
+      {"date": "2026-10-21", "build": "14.4-RELEASE-p12"},
+      {"date": "2026-11-17", "build": "14.4-RELEASE-p13"},
+      {"date": "2026-12-02", "build": "14.4-RELEASE-p14"}
+     ]
+    },
+    {
+     "id": "14.5",
+     "released": "2026-09-08",
+     "support_ends": "2027-06-30",
+     "version": "14.5-RELEASE",
+     "sources": ["https://endoflife.date/api/v1/products/freebsd/"],
+     "builds": [
+      {"date": "2026-10-21", "build": "14.5-RELEASE-p3"},
+      {"date": "2026-11-17", "build": "14.5-RELEASE-p4"},
+      {"date": "2026-12-02", "build": "14.5-RELEASE-p5"}
+     ]
+    },
+    {
+     "id": "15.0",
+     "released": "2025-12-02",
+     "support_ends": "2026-09-30",
+     "version": "15.0-RELEASE",
+     "sources": ["https://endoflife.date/api/v1/products/freebsd/"],
+     "builds": [
+      {"date": "2026-07-29", "build": "15.0-RELEASE-p12"},
+      {"date": "2026-08-25", "build": "15.0-RELEASE-p13"},
+      {"date": "2026-09-28", "build": "15.0-RELEASE-p14"}
+     ]
+    },
+    {
+     "id": "15.1",
+     "released": "2026-06-16",
+     "support_ends": "2027-03-31",
+     "version": "15.1-RELEASE",
+     "sources": ["https://endoflife.date/api/v1/products/freebsd/"],
+     "builds": [
+      {"date": "2026-10-21", "build": "15.1-RELEASE-p6"},
+      {"date": "2026-11-17", "build": "15.1-RELEASE-p7"},
+      {"date": "2026-12-02", "build": "15.1-RELEASE-p8"}
+     ]
+    },
+    {
+     "id": "15.2",
+     "released": "2026-12-15",
+     "support_ends": "2027-09-30",
+     "version": "15.2-RELEASE",
+     "sources": ["https://endoflife.date/api/v1/products/freebsd/"],
+     "builds": [
+      {"date": "2026-12-15", "build": "15.2-RELEASE"}
+     ]
+    }
+   ]
+  },
+  {
+   "id": "openbsd",
+   "os": "openbsd",
+   "name": "OpenBSD",
+   "description": "OpenBSD {version}",
+   "releases": [
+    {
+     "id": "7.7",
+     "released": "2025-04-28",
+     "support_ends": "2026-05-19",
+     "version": "7.7",
+     "sources": ["https://endoflife.date/api/v1/products/openbsd/"],
+     "builds": [
+      {"date": "2025-04-28", "build": "GENERIC.MP#625", "arch": "amd64"},
+      {"date": "2025-04-28", "build": "GENERIC.MP#361", "arch": "arm64"}
+     ]
+    },
+    {
+     "id": "7.8",
+     "released": "2025-10-22",
+     "support_ends": "2026-10-20",
+     "version": "7.8",
+     "sources": ["https://endoflife.date/api/v1/products/openbsd/"],
+     "builds": [
+      {"date": "2025-10-22", "build": "GENERIC.MP#54", "arch": "amd64"},
+      {"date": "2025-10-22", "build": "GENERIC.MP#38", "arch": "arm64"}
+     ]
+    },
+    {
+     "id": "7.9",
+     "released": "2026-05-19",
+     "support_ends": "2027-06-01",
+     "version": "7.9",
+     "sources": ["https://endoflife.date/api/v1/products/openbsd/"],
+     "builds": [
+      {"date": "2026-05-19", "build": "GENERIC.MP#449", "arch": "amd64"},
+      {"date": "2026-05-19", "build": "GENERIC.MP#222", "arch": "arm64"}
+     ]
+    },
+    {
+     "id": "8.0",
+     "released": "2026-10-20",
+     "support_ends": "2027-11-01",
+     "version": "8.0",
+     "sources": ["https://endoflife.date/api/v1/products/openbsd/"],
+     "builds": [
+      {"date": "2026-10-20", "build": "GENERIC.MP#84", "arch": "amd64"},
+      {"date": "2026-10-20", "build": "GENERIC.MP#122", "arch": "arm64"}
+     ]
+    }
+   ]
+  },
+  {
+   "id": "xcp-ng",
+   "os": "xen-dom0",
+   "name": "XCP-ng",
+   "arch": ["amd64"],
+   "releases": [
+    {
+     "id": "8.2",
+     "released": "2020-11-18",
+     "support_ends": "2025-09-16",
+     "version": "8.2.1",
+     "description": "XCP-ng 8.2.1 LTS",
+     "sources": ["https://updates.xcp-ng.org/8/8.2/updates/x86_64/"],
+     "builds": [
+      {"date": "2022-02-28", "build": "4.19.0+1"}
+     ]
+    },
+    {
+     "id": "8.3",
+     "released": "2024-10-07",
+     "support_ends": "2028-11-30",
+     "version": "8.3",
+     "description": "XCP-ng 8.3",
+     "sources": ["https://updates.xcp-ng.org/8/8.3/updates/x86_64/"],
+     "builds": [
+      {"date": "2024-10-07", "build": "4.19.0+1"}
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nutanix_ahv",
+   "os": "nutanix-ahv",
+   "name": "Nutanix AHV",
+   "description": "Nutanix AHV {version}",
+   "arch": ["amd64"],
+   "order": "released",
+   "build_unknown": true,
+   "releases": [
+    {
+     "id": "20230302",
+     "released": "2024-10-07",
+     "support_ends": "2026-10-31",
+     "sources": ["https://endoflife.date/api/v1/products/nutanix-aos/"],
+     "builds": [
+      {"date": "2024-10-07", "version": "20230302.100173"}
+     ]
+    },
+    {
+     "id": "10.0",
+     "released": "2024-12-04",
+     "support_ends": "2026-12-31",
+     "sources": ["https://endoflife.date/api/v1/products/nutanix-aos/"],
+     "builds": []
+    },
+    {
+     "id": "11.0",
+     "released": "2025-12-08",
+     "support_ends": "2028-06-30",
+     "sources": ["https://endoflife.date/api/v1/products/nutanix-aos/"],
+     "builds": [
+      {"date": "2025-12-08", "version": "11.0.1.2"}
+     ]
+    },
+    {
+     "id": "11.2",
+     "released": "2026-07-27",
+     "support_ends": "2028-07-31",
+     "sources": ["https://endoflife.date/api/v1/products/nutanix-aos/"],
+     "builds": []
+    }
+   ]
+  }
+ ]
+}

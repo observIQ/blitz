@@ -55,7 +55,7 @@ func TestGenerateOSInfo_Expanded(t *testing.T) {
 		if info.Type != e.os {
 			t.Errorf("%s: Type = %q, want %q", e.os, info.Type, e.os)
 		}
-		if info.Name == "" || info.Version == "" || info.BuildID == "" || info.Description == "" {
+		if info.Name == "" || info.Version == "" || info.Description == "" || (info.BuildID == "") != (e.os == OSNutanixAHV) { // Nutanix does not publish the kernels
 			t.Errorf("%s: incomplete OSInfo: %+v", e.os, info)
 		}
 		if e.name != "" && !regexp.MustCompile(regexp.QuoteMeta(e.name)).MatchString(info.Name) {
@@ -106,7 +106,7 @@ func TestGenerateServicesForSystem_Expanded(t *testing.T) {
 	// Every expanded OS in a server role gets its bespoke daemon set, which is
 	// larger than the one-service default fallback.
 	for _, e := range expandedOSes {
-		svcs := GenerateServicesForSystem(rand.New(rand.NewSource(1)), e.os, RoleServer, "host1") // #nosec G404
+		svcs := GenerateServicesForSystem(rand.New(rand.NewSource(1)), OSInfo{Type: e.os}, RoleServer, "host1") // #nosec G404
 		if len(svcs) < 3 {
 			t.Errorf("%s server services = %d, want a bespoke set (>=3), not the default fallback", e.os, len(svcs))
 		}
@@ -114,7 +114,7 @@ func TestGenerateServicesForSystem_Expanded(t *testing.T) {
 
 	// The virtualization hosts must carry their signature virtualization daemon.
 	// These pools are small enough that the full set is always returned.
-	xen := GenerateServicesForSystem(rand.New(rand.NewSource(1)), OSXenDom0, RoleServer, "h") // #nosec G404
+	xen := GenerateServicesForSystem(rand.New(rand.NewSource(1)), OSInfo{Type: OSXenDom0}, RoleServer, "h") // #nosec G404
 	if !contains(xen, "xapi") {
 		t.Errorf("Xen dom0 services missing xapi: %+v", xen)
 	}
@@ -123,7 +123,7 @@ func TestGenerateServicesForSystem_Expanded(t *testing.T) {
 		t.Errorf("Xen dom0 services should have chronyd and no ntpd: %+v", xen)
 	}
 	for _, os := range []OSType{OSNutanixAHV, OSOpenStackKVM} {
-		svcs := GenerateServicesForSystem(rand.New(rand.NewSource(1)), os, RoleServer, "h") // #nosec G404
+		svcs := GenerateServicesForSystem(rand.New(rand.NewSource(1)), OSInfo{Type: os}, RoleServer, "h") // #nosec G404
 		if !contains(svcs, "libvirtd") {
 			t.Errorf("%s services missing libvirtd: %+v", os, svcs)
 		}
@@ -144,7 +144,8 @@ func TestExpandedServersHaveApplicationsAndInterfaces(t *testing.T) {
 		require.Equal(t, iface[tc.os], interfaceName(tc.os), tc.os)
 
 		core, logs := observer.New(zap.WarnLevel)
-		apps := GenerateApplicationsForSystem(rand.New(rand.NewSource(1)), tc.os, RoleServer, "h", zap.New(core))
+		r := rand.New(rand.NewSource(1)) // #nosec G404
+		apps := GenerateApplicationsForSystem(r, GenerateOSInfo(r, tc.os, RoleServer), ArchAMD64, RoleServer, "h", zap.New(core))
 		require.Zero(t, logs.Len(), "%s logs no unsupported-combination warning", tc.os)
 		if hypervisor[tc.os] {
 			require.Empty(t, apps, tc.os)

@@ -36,14 +36,14 @@ func TestGenerateGroups_NilDomain(t *testing.T) {
 }
 
 func TestGenerateSystems_NilDomainPropagates(t *testing.T) {
-	systems, err := generateSystems(1, 1, 1, 3, nil, DomainWindows, nil, GenerateDefaultNetworks(), time.Time{}, nil)
+	systems, err := generateSystems(1, 1, 1, 3, nil, DomainWindows, nil, GenerateDefaultNetworks(), osPolicy{}, time.Time{}, nil)
 	if err == nil || systems != nil {
 		t.Errorf("generateSystems(nil) = (%v, %v), want (nil, error)", systems, err)
 	}
 }
 
 func TestGenerateSystems_NilDomainPropagatesFromRequiredHosts(t *testing.T) {
-	systems, err := generateSystems(1, 1, 1, 0, []HostRequirement{{OS: OSLinux}}, DomainWindows, nil, GenerateDefaultNetworks(), time.Time{}, nil)
+	systems, err := generateSystems(1, 1, 1, 0, []HostRequirement{{OS: OSLinux}}, DomainWindows, nil, GenerateDefaultNetworks(), osPolicy{}, time.Time{}, nil)
 	if err == nil || systems != nil {
 		t.Errorf("generateSystems(nil, required) = (%v, %v), want (nil, error)", systems, err)
 	}
@@ -73,7 +73,7 @@ func TestGenerateEnvironment_PropagatesStageErrors(t *testing.T) {
 
 	t.Run("systems stage error", func(t *testing.T) {
 		orig := genSystems
-		genSystems = func(_, _, _ int64, _ int, _ []HostRequirement, _ DomainType, _ *DomainIdentity, _ []*NetworkIdentity, _ time.Time, _ *zap.Logger) ([]*SystemIdentity, error) {
+		genSystems = func(_, _, _ int64, _ int, _ []HostRequirement, _ DomainType, _ *DomainIdentity, _ []*NetworkIdentity, _ osPolicy, _ time.Time, _ *zap.Logger) ([]*SystemIdentity, error) {
 			return nil, boom
 		}
 		defer func() { genSystems = orig }()

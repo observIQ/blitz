@@ -2,6 +2,8 @@ package config_test
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -604,20 +606,43 @@ func TestLoadModules_FollowsConditions(t *testing.T) {
 // it, with what the generators send: nothing while a machine or program is down,
 // and the new version from then on.
 func TestLoadModules_ChangeEvents(t *testing.T) {
+	compared := map[string]int{}
+	missing := func() (out []string) {
+		for _, what := range []string{"deploy before", "deploy after", "upgrade before", "upgrade after", "patch after"} {
+			if compared[what] == 0 {
+				out = append(out, what)
+			}
+		}
+		return out
+	}
+	// The first two are enough: an upgrade of nginx on Fedora, and a deploy. Many
+	// distributions have no later nginx. An update of the releases can leave a host without
+	// one too, so there are more.
+	for _, seed := range []int{51, 4, 109, 12, 139, 43} {
+		if len(missing()) == 0 {
+			break
+		}
+		t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) { compareChanges(t, seed, compared) })
+	}
+	require.Empty(t, missing(), "no records: %v", compared)
+}
+
+// compareChanges counts the records that it compared with a change, by kind.
+func compareChanges(t *testing.T, seed int, compared map[string]int) {
 	core, logs := observer.New(zapcore.InfoLevel)
 	consumer := &recordingConsumer{}
-	modules, err := config.LoadModules([]byte(`
+	modules, err := config.LoadModules(fmt.Appendf(nil, `
 environment:
   counts: {systems: 6}
   domain_name: corp.example.com
-  seed_config: {shared: 130} # both hosts get a new version of their program
+  seed_config: {shared: %d}
   change_events: {enabled: true, duration: 6s}
 generators:
   - {type: json, json: {workers: 1, rate: 5ms}}
   - {type: nginx, nginx: {workers: 1, rate: 5ms}}
 output: {type: nop}
 metrics: {port: 19000}
-`), config.EmbedOpts{Logger: zap.New(core), LogConsumer: consumer})
+`, seed), config.EmbedOpts{Logger: zap.New(core), LogConsumer: consumer})
 	require.NoError(t, err)
 	for _, m := range modules {
 		require.NoError(t, m.Start(context.Background()))
@@ -632,7 +657,6 @@ metrics: {port: 19000}
 
 	// Records are stamped just before or after the state is read.
 	const slack = 200 * time.Millisecond
-	compared := map[string]int{}
 	changes := logs.FilterMessage("change event").All()
 	for i, entry := range changes {
 		c := entry.ContextMap()
@@ -672,9 +696,6 @@ metrics: {port: 19000}
 			}
 		}
 	}
-	for _, what := range []string{"deploy before", "deploy after", "upgrade before", "upgrade after", "patch after"} {
-		require.Positive(t, compared[what], "no records %s: %v", what, compared)
-	}
 }
 
 // TestLoadModules_Failures compares the failures and what follows from them, as
@@ -687,7 +708,7 @@ func TestLoadModules_Failures(t *testing.T) {
 environment:
   counts: {systems: 6}
   domain_name: corp.example.com
-  seed_config: {shared: 26} # a host is silent, and the web server fails at another time
+  seed_config: {shared: 23} # a host is silent, and the web server fails at another time
   change_events: {duration: 12s}
   failures: {enabled: true}
 generators:
@@ -773,4 +794,41 @@ metrics: {port: 19000}
 	require.Positive(t, silent, "no host of a generator was down")
 	require.Positive(t, errors)
 	require.Positive(t, healthy)
+}
+
+// The machines of an environment run the newest releases, and one Linux distribution, which
+// follows from the seed.
+func TestLoad_OSReleases(t *testing.T) {
+	distributions := map[string]bool{}
+	for seed := range 20 {
+		cfg, err := config.Load(fmt.Appendf(nil, `
+environment:
+  counts: {systems: 40}
+  seed_config: {shared: %d}
+generator: {type: json, json: {workers: 1, rate: 1s}}
+output: {type: nop}
+metrics: {port: 19000}
+`, seed), config.LoadOpts{})
+		require.NoError(t, err)
+		env, err := cfg.Environment.Build(nil, nil, nil, 0)
+		require.NoError(t, err)
+		releases := map[string]map[string]bool{} // names by type
+		for _, s := range env.Systems {
+			kind := string(s.OSInfo.Type)
+			if s.OSInfo.Type == datagen.OSWindows {
+				kind += " " + strconv.FormatBool(s.Role == datagen.RoleWorkstation)
+			}
+			if releases[kind] == nil {
+				releases[kind] = map[string]bool{}
+			}
+			releases[kind][s.OSInfo.Name] = true
+		}
+		for kind, names := range releases {
+			require.Len(t, names, 1, kind)
+		}
+		for name := range releases["linux"] {
+			distributions[name] = true
+		}
+	}
+	require.Greater(t, len(distributions), 3)
 }

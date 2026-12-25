@@ -29,8 +29,8 @@ func shop() *Environment {
 	}
 	env := &Environment{
 		Systems: []*SystemIdentity{
-			system("web", AppNginx), system("app1", appNodeJS), system("app2", appNodeJS),
-			system("db1", AppPostgreSQL), system("db2", AppPostgreSQL), system("cache", appRedis),
+			system("web", AppNginx), system("app1", AppNodeJS), system("app2", AppNodeJS),
+			system("db1", AppPostgreSQL), system("db2", AppPostgreSQL), system("cache", AppRedis),
 		},
 		StorageSystems: []*StorageSystemIdentity{{Serial: "a1"}, {Serial: "a2"}},
 		NetworkSystems: []*NetworkSystemIdentity{{Hostname: "sw1"}, {Hostname: "sw2"}},
@@ -65,11 +65,11 @@ func device(name string) Endpoint { return Endpoint{MachineID: "network_system/"
 
 var (
 	onWeb   = Endpoint{"system/web", AppNginx}
-	onApp1  = Endpoint{"system/app1", appNodeJS}
-	onApp2  = Endpoint{"system/app2", appNodeJS}
+	onApp1  = Endpoint{"system/app1", AppNodeJS}
+	onApp2  = Endpoint{"system/app2", AppNodeJS}
 	onDB1   = Endpoint{"system/db1", AppPostgreSQL}
 	onDB2   = Endpoint{"system/db2", AppPostgreSQL}
-	onCache = Endpoint{"system/cache", appRedis}
+	onCache = Endpoint{"system/cache", AppRedis}
 )
 
 // second is a time in the scenario.

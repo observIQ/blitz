@@ -395,7 +395,7 @@ func TestServiceAccountsBelongToSoftwareThatRuns(t *testing.T) {
 				})
 			}
 			for app, kind := range map[string]ServiceAccountKind{
-				"Internet Information Services": ServiceAccountGroupManaged, "Microsoft SharePoint Server 2019": ServiceAccountDomainUser,
+				"Internet Information Services": ServiceAccountGroupManaged, "Microsoft SharePoint Server Subscription Edition": ServiceAccountDomainUser,
 				"Microsoft SQL Server 2019": ServiceAccountVirtual, "MySQL": ServiceAccountLocal,
 				"Node.js": ServiceAccountObjectStore, "OpenJDK Runtime Environment": ServiceAccountObjectStore,
 			} {

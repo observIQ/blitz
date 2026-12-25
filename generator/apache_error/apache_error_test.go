@@ -12,11 +12,14 @@ import (
 	"time"
 
 	"github.com/observiq/blitz/embed"
+	"github.com/observiq/blitz/generator"
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/generator/resource"
 	"github.com/observiq/blitz/internal/counttest"
+	"github.com/observiq/blitz/internal/datagen"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest"
 )
 
@@ -441,7 +444,7 @@ func TestGenerateErrorMessageFillsItsBlanks(t *testing.T) {
 	r := rand.New(rand.NewSource(1))
 	for _, level := range []string{"error", "warn", "crit", "alert", "emerg", "notice", "info", "debug"} {
 		for range 500 {
-			require.NotContains(t, generateErrorMessage(r, level), "%", level)
+			require.NotContains(t, generateErrorMessage(r, errorMessages, level), "%", level)
 		}
 	}
 }
@@ -497,7 +500,7 @@ func TestGenerateErrorMessageFitsItsBlanks(t *testing.T) {
 	for level, patterns := range blanks {
 		seen := map[int]bool{}
 		for range 2000 {
-			msg := generateErrorMessage(r, level)
+			msg := generateErrorMessage(r, errorMessages, level)
 			if slices.Contains(whole[level], msg) {
 				continue
 			}
@@ -511,5 +514,37 @@ func TestGenerateErrorMessageFitsItsBlanks(t *testing.T) {
 		}
 		assert.Len(t, seen, len(patterns), level)
 	}
-	require.Contains(t, generateErrorMessage(r, "no such level"), "proxy: HTTP: ")
+	require.Contains(t, generateErrorMessage(r, errorMessages, "no such level"), "proxy: HTTP: ")
+}
+
+// The name of the program and its paths are those of the distribution of the host.
+func TestMessagesFitTheDistribution(t *testing.T) {
+	const debian, redHat = `apache2|\$\{APACHE_`, `httpd`
+	for _, tc := range []struct {
+		host    *datagen.SystemIdentity
+		has     []string
+		foreign string
+	}{
+		{&datagen.SystemIdentity{OSInfo: datagen.OSInfo{Type: datagen.OSLinux, Name: "Ubuntu"}}, []string{"AH00558: apache2: ", "'/usr/sbin/apache2'", "/var/log/apache2/error.log", "${APACHE_RUN_DIR}"}, redHat + `|/usr/local/apache2`},
+		{&datagen.SystemIdentity{OSInfo: datagen.OSInfo{Type: datagen.OSLinux, Name: "Debian GNU/Linux"}}, []string{"/var/run/apache2/apache2.pid", "/etc/apache2/.htaccess"}, redHat + `|/usr/local/apache2`},
+		{&datagen.SystemIdentity{OSInfo: datagen.OSInfo{Type: datagen.OSLinux, Name: "Rocky Linux"}}, []string{"AH00558: httpd: ", "'/usr/sbin/httpd -D FOREGROUND'", "/var/log/httpd/error_log", "/run/httpd/httpd.pid"}, debian},
+		{&datagen.SystemIdentity{OSInfo: datagen.OSInfo{Type: datagen.OSSolaris}}, []string{"/usr/local/apache2", "httpd"}, "^$"},
+		{nil, []string{"/usr/local/apache2", "/var/log/httpd/error_log", "${APACHE_RUN_DIR}"}, "^$"},
+	} {
+		g, err := New(zap.NewNop(), 1, time.Second, newMockConsumer(), embed.NopTelemetry(), generator.WithIdentity(tc.host))
+		require.NoError(t, err)
+		r := rand.New(rand.NewSource(1)) // #nosec G404
+		var all strings.Builder
+		for level := range errorMessages {
+			require.NotEmpty(t, g.messages[level])
+			for range 400 {
+				text := generateErrorMessage(r, g.messages, level)
+				require.NotRegexp(t, tc.foreign, text)
+				all.WriteString(text + "\n")
+			}
+		}
+		for _, part := range tc.has {
+			require.Contains(t, all.String(), part)
+		}
+	}
 }

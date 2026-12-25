@@ -159,7 +159,7 @@ func TestCountersShowWhatHappenedDuringAnIsolation(t *testing.T) {
 		before := total(named(r.processes(), "nginx"), reading.cpu)
 		clock.Advance(21 * time.Minute)
 		ps := r.processes()
-		return total(named(ps, "nginx"), reading.cpu) - before, only(t, ps, "/usr/pgsql-16")
+		return total(named(ps, "nginx"), reading.cpu) - before, only(t, ps, "/usr/bin/postgres")
 	}
 	busy, whole := used()
 	starved, _ := used(onSoftware(datagen.AppNginx, idle))
@@ -178,7 +178,7 @@ func TestARestartInAGapAfterALateScrape(t *testing.T) {
 	clock.Advance(80 * time.Second)
 	r.next()
 	clock.Advance(10 * time.Minute)
-	require.Equal(t, after(195*time.Second), only(t, r.processes(), "/usr/pgsql-16").start)
+	require.Equal(t, after(195*time.Second), only(t, r.processes(), "/usr/bin/postgres").start)
 }
 
 // A program that hangs keeps its processes, which do nothing any more. A crashed
@@ -200,7 +200,7 @@ func TestAProgramRestartsAlone(t *testing.T) {
 	r, clock := changingRig(t,
 		onSoftware(datagen.AppPostgreSQL, condition.Effect{From: after(50 * time.Second), Until: after(70 * time.Second), Absent: true}),
 		onSoftware("Redis", condition.Effect{From: after(80 * time.Second), Until: after(90 * time.Second), Absent: true}))
-	const postgres, redis = "/usr/pgsql-16", "/usr/bin/redis-server"
+	const postgres, redis = "/usr/bin/postgres", "/usr/bin/redis-server"
 	first := r.next()
 	uptime, booted := cpuTime(first)
 
@@ -228,16 +228,16 @@ func TestVersionsShowOnTheProcesses(t *testing.T) {
 		onSoftware(datagen.AppPostgreSQL, condition.Effect{Attributes: version("16.1")}),
 		onSoftware(datagen.AppPostgreSQL, condition.Effect{From: after(90 * time.Second), Attributes: version("16.2")}),
 		onMachine(condition.Effect{From: after(150 * time.Second), Attributes: map[string]string{"os.version": "9.4"}}))
-	first := only(t, r.processes(), "/usr/pgsql-16")
+	first := only(t, r.processes(), "/usr/bin/postgres")
 	require.Equal(t, "16.1", first.text("service.version"))
 	require.Equal(t, "9.3", first.text("os.version"))
 	require.True(t, first.start.Before(after(-time.Hour)))
 	clock.Advance(time.Minute)
-	require.Equal(t, first.pid(), only(t, r.processes(), "/usr/pgsql-16").pid())
+	require.Equal(t, first.pid(), only(t, r.processes(), "/usr/bin/postgres").pid())
 
 	clock.Advance(time.Minute)
 	ps := r.processes()
-	second := only(t, ps, "/usr/pgsql-16")
+	second := only(t, ps, "/usr/bin/postgres")
 	require.Equal(t, "16.2", second.text("service.version"))
 	require.NotEqual(t, first.pid(), second.pid())
 	nginx := named(ps, "nginx")

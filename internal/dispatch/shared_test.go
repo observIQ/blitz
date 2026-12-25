@@ -3,6 +3,8 @@ package dispatch
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -70,6 +72,62 @@ func TestSharedEnvironmentSuitsAnyInstance(t *testing.T) {
 			}
 			ordinals[g.Type]++
 		}
+	}
+}
+
+// TestSharingKeepsTheDistribution pins that a seed has the same Linux distribution in a
+// shared environment as in any other, whatever the instances run, and that the hypervisor
+// hosts for another instance run it too.
+func TestSharingKeepsTheDistribution(t *testing.T) {
+	json := []config.Generator{{Type: config.GeneratorTypeJSON}}
+	kvm := config.Generator{Type: config.GeneratorTypeHostMetrics, HostMetrics: config.HostMetricsGeneratorConfig{OS: "openstack-kvm"}}
+	linux := func(env *datagen.Environment) string {
+		found := map[string]bool{}
+		for _, s := range env.Systems {
+			if s.OSInfo.Type == datagen.OSLinux || s.OSInfo.Type == datagen.OSOpenStackKVM {
+				found[s.OSInfo.Name] = true
+			}
+		}
+		require.Len(t, found, 1)
+		return slices.Collect(maps.Keys(found))[0]
+	}
+	chosen := map[string]map[string]bool{}
+	for seed := range int64(40) {
+		cfg := config.EnvironmentConfig{SeedConfig: config.EnvironmentSeedConfig{Shared: &seed}, Counts: config.EnvironmentCounts{Systems: 10}}
+		samba := cfg
+		samba.DomainName, samba.DomainType = "corp.example.com", "samba"
+		alone, err := BuildEnvironment(zap.NewNop(), cfg, []config.Generator{{Type: config.GeneratorTypeHostMetrics}})
+		require.NoError(t, err)
+		want := linux(alone)
+		for name, tc := range map[string]struct {
+			cfg        config.EnvironmentConfig
+			gens       []config.Generator
+			partitions []string
+		}{
+			"shared":            {cfg, json, nil},
+			"shared, openstack": {cfg, []config.Generator{kvm}, nil},
+			"shared, samba":     {samba, json, nil},
+			"partitions":        {cfg, json, []string{"a", "b"}},
+		} {
+			env, err := buildSharedEnvironment(zap.NewNop(), tc.cfg, tc.gens, tc.partitions...)
+			require.NoError(t, err)
+			require.Equal(t, want, linux(env), "seed %d, %s", seed, name)
+			if chosen[name] == nil {
+				chosen[name] = map[string]bool{}
+			}
+			chosen[name][want] = true
+			for _, instance := range append(tc.partitions, "c")[:max(1, len(tc.partitions))] {
+				env := overTheWire(t, env)
+				if tc.partitions != nil {
+					require.NoError(t, env.SpeakFor(instance))
+				}
+				require.NoError(t, BindGenerators(env, []config.Generator{kvm}))
+				require.Equal(t, want, hostIdentity(env, kvm, 0).OSInfo.Name)
+			}
+		}
+	}
+	for name, distributions := range chosen {
+		require.Len(t, distributions, 6, name)
 	}
 }
 

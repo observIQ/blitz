@@ -74,12 +74,12 @@ var (
 		"IBM Db2":                   {"", "drda", 25000},
 	}
 	testClients = map[string][]string{
-		"Internet Information Services":    {"Microsoft SQL Server 2019"},
-		".NET Runtime 8.0":                 {"Microsoft SQL Server 2019"},
-		"Microsoft SharePoint Server 2019": {"Microsoft SQL Server 2019"},
-		"Node.js":                          {"PostgreSQL", "MySQL"},
-		"OpenJDK Runtime Environment":      {"PostgreSQL", "MySQL", "Oracle Database 19c"},
-		"IBM Java":                         {"IBM Db2"},
+		"Internet Information Services":                    {"Microsoft SQL Server 2019"},
+		".NET Runtime 8.0":                                 {"Microsoft SQL Server 2019"},
+		"Microsoft SharePoint Server Subscription Edition": {"Microsoft SQL Server 2019"},
+		"Node.js":                     {"PostgreSQL", "MySQL"},
+		"OpenJDK Runtime Environment": {"PostgreSQL", "MySQL", "Oracle Database 19c"},
+		"IBM Java":                    {"IBM Db2"},
 	}
 )
 
@@ -161,7 +161,7 @@ func TestProgramsUseADatabaseOfTheirKindAndTier(t *testing.T) {
 				})
 				used := uses[Endpoint{m.ID, app.Name}]
 				require.Equal(t, possible, len(used) > 0, "%s on %s", app.Name, m.ID)
-				if app.Name == "Microsoft SharePoint Server 2019" && possible {
+				if app.Name == "Microsoft SharePoint Server Subscription Edition" && possible {
 					if other, ok := farms[s.Tier]; ok {
 						require.Equal(t, other, used[0].To, "a farm has one database server")
 					}
@@ -311,8 +311,8 @@ func TestHostsUseTwoDomainControllers(t *testing.T) {
 				require.Equal(t, i > 0, r.Standby)
 				require.Equal(t, EffectDegraded, r.Effect, "a host runs on without its domain")
 			}
-			if s.runs("Microsoft Exchange Server 2019") && s.Role == RoleServer {
-				mail := uses[Endpoint{m.ID, "Microsoft Exchange Server 2019"}]
+			if s.runs("Microsoft Exchange Server Subscription Edition") && s.Role == RoleServer {
+				mail := uses[Endpoint{m.ID, "Microsoft Exchange Server Subscription Edition"}]
 				require.Len(t, mail, min(controllers, 2))
 				require.Equal(t, EffectDown, mail[0].Effect, "Exchange does not")
 			}
@@ -519,7 +519,7 @@ func TestNoTwoProgramsListenOnOnePort(t *testing.T) {
 		for _, opts := range []EnvironmentOpts{
 			{}, {SystemCount: 3}, {SystemCount: 150},
 			{SystemCount: 2, RequiredHosts: []HostRequirement{ // machines for generators
-				{Applications: []string{AppNginx, AppApacheHTTPServer}}, {Applications: []string{appNodeJS, appOpenJDK}},
+				{Applications: []string{AppNginx, AppApacheHTTPServer}}, {Applications: []string{AppNodeJS, AppOpenJDK}},
 				{Applications: []string{AppNginx}}, {Applications: []string{AppApacheHTTPServer}}, {Applications: []string{AppPostgreSQL}},
 				{Roles: []SystemRole{RoleDC}}, {OS: OSWindows, Apps: true},
 			}},
@@ -914,7 +914,7 @@ func TestEveryRelationshipHasRealEnds(t *testing.T) {
 func TestListedConversationCountsOnce(t *testing.T) {
 	for _, first := range []bool{true, false} {
 		env := smallFleet()
-		talk := &Relationship{Type: TalksTo, From: Endpoint{"system/app", appNodeJS}, To: Endpoint{"system/db-1", AppPostgreSQL}, Protocol: "postgresql", Transport: "tcp", Port: 5432}
+		talk := &Relationship{Type: TalksTo, From: Endpoint{"system/app", AppNodeJS}, To: Endpoint{"system/db-1", AppPostgreSQL}, Protocol: "postgresql", Transport: "tcp", Port: 5432}
 		if first {
 			env.Relationships = append([]*Relationship{talk}, env.Relationships...)
 		} else {
@@ -970,16 +970,16 @@ func smallFleet() *Environment {
 		return s
 	}
 	env := &Environment{
-		Systems:        []*SystemIdentity{host("web", AppNginx), host("app", appNodeJS, "Redis"), db("db-1"), db("db-2")},
+		Systems:        []*SystemIdentity{host("web", AppNginx), host("app", AppNodeJS, "Redis"), db("db-1"), db("db-2")},
 		StorageSystems: []*StorageSystemIdentity{{Serial: "A1"}},
 		NetworkSystems: []*NetworkSystemIdentity{{Hostname: "sw-1"}, {Hostname: "sw-2"}},
 	}
 	on := func(id string, software ...string) Endpoint { return Endpoint{id, strings.Join(software, "")} }
 	env.Relationships = []*Relationship{
-		{Type: DependsOn, From: on("system/web", AppNginx), To: on("system/app", appNodeJS), Requirement: RequirementBackend, Needed: 1, Effect: EffectDown},
-		{Type: DependsOn, From: on("system/app", appNodeJS), To: on("system/db-1", AppPostgreSQL), Requirement: RequirementDatabase, Needed: 1, Effect: EffectDown, Protocol: "postgresql", Transport: "tcp", Port: 5432},
-		{Type: DependsOn, From: on("system/app", appNodeJS), To: on("system/db-2", AppPostgreSQL), Requirement: RequirementDatabase, Needed: 1, Effect: EffectDown, Standby: true, Protocol: "postgresql", Transport: "tcp", Port: 5432},
-		{Type: DependsOn, From: on("system/app", appNodeJS), To: on("system/app", "Redis"), Requirement: RequirementCache, Needed: 1, Effect: EffectDegraded},
+		{Type: DependsOn, From: on("system/web", AppNginx), To: on("system/app", AppNodeJS), Requirement: RequirementBackend, Needed: 1, Effect: EffectDown},
+		{Type: DependsOn, From: on("system/app", AppNodeJS), To: on("system/db-1", AppPostgreSQL), Requirement: RequirementDatabase, Needed: 1, Effect: EffectDown, Protocol: "postgresql", Transport: "tcp", Port: 5432},
+		{Type: DependsOn, From: on("system/app", AppNodeJS), To: on("system/db-2", AppPostgreSQL), Requirement: RequirementDatabase, Needed: 1, Effect: EffectDown, Standby: true, Protocol: "postgresql", Transport: "tcp", Port: 5432},
+		{Type: DependsOn, From: on("system/app", AppNodeJS), To: on("system/app", "Redis"), Requirement: RequirementCache, Needed: 1, Effect: EffectDegraded},
 		{Type: DependsOn, From: on("system/db-1", AppPostgreSQL), To: on("storage_system/A1"), Requirement: RequirementStorage, Needed: 1, Effect: EffectDown},
 		{Type: DependsOn, From: on("storage_system/A1"), To: on("network_system/sw-1"), Requirement: RequirementNetwork, Needed: 1, Effect: EffectDown},
 		{Type: DependsOn, From: on("storage_system/A1"), To: on("network_system/sw-2"), Requirement: RequirementNetwork, Needed: 1, Effect: EffectDown},
@@ -990,7 +990,7 @@ func smallFleet() *Environment {
 
 func TestAffected(t *testing.T) {
 	g := graphOf(t, smallFleet())
-	node, nginx, postgres := Endpoint{"system/app", appNodeJS}, Endpoint{"system/web", AppNginx}, Endpoint{"system/db-1", AppPostgreSQL}
+	node, nginx, postgres := Endpoint{"system/app", AppNodeJS}, Endpoint{"system/web", AppNginx}, Endpoint{"system/db-1", AppPostgreSQL}
 	backend := Impact{nginx, RequirementBackend, EffectDown}
 	database := Impact{node, RequirementDatabase, EffectDown}
 	cache := Impact{node, RequirementCache, EffectDegraded}
@@ -1063,7 +1063,7 @@ func TestStandbyKeepsItsDataElsewhere(t *testing.T) {
 // on the other. A walk has to end, and to blame neither.
 func TestAffectedInACircle(t *testing.T) {
 	both := func(name string) *SystemIdentity {
-		return &SystemIdentity{Hostname: name, Applications: []*ApplicationIdentity{{Name: AppNginx}, {Name: appNodeJS}}}
+		return &SystemIdentity{Hostname: name, Applications: []*ApplicationIdentity{{Name: AppNginx}, {Name: AppNodeJS}}}
 	}
 	env := &Environment{Systems: []*SystemIdentity{both("a"), both("b")}}
 	whole := func(id string) Endpoint { return Endpoint{MachineID: "system/" + id} }
@@ -1074,7 +1074,7 @@ func TestAffectedInACircle(t *testing.T) {
 	assert.Equal(t, []Impact{{whole("b"), "peer", EffectDown}}, graphOf(t, env).Affected(whole("a")))
 
 	on := func(id, software string) Endpoint { return Endpoint{"system/" + id, software} }
-	env.Relationships = []*Relationship{need(on("a", AppNginx), on("b", appNodeJS)), need(on("b", AppNginx), on("a", appNodeJS))}
+	env.Relationships = []*Relationship{need(on("a", AppNginx), on("b", AppNodeJS)), need(on("b", AppNginx), on("a", AppNodeJS))}
 	assert.Equal(t, []Impact{{on("b", AppNginx), "peer", EffectDown}}, graphOf(t, env).Affected(whole("a")))
 }
 
@@ -1206,7 +1206,7 @@ func TestSmallFleetsHaveAGraph(t *testing.T) {
 }
 
 func TestNewRelationshipGraphRejects(t *testing.T) {
-	good := Relationship{Type: DependsOn, From: Endpoint{"system/app", appNodeJS}, To: Endpoint{"system/db-1", AppPostgreSQL}, Requirement: "x", Needed: 1, Effect: EffectDown}
+	good := Relationship{Type: DependsOn, From: Endpoint{"system/app", AppNodeJS}, To: Endpoint{"system/db-1", AppPostgreSQL}, Requirement: "x", Needed: 1, Effect: EffectDown}
 	with := func(change func(*Relationship)) []*Relationship {
 		r := good
 		change(&r)
