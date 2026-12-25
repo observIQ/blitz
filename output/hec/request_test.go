@@ -404,7 +404,7 @@ func TestHEC_SendErrorType(t *testing.T) {
 			if tc.want == "timeout" {
 				timeout = 300 * time.Millisecond
 			}
-			w := &worker{logger: zap.NewNop(), cfg: Config{token: "tok"}, bodies: newBodyBuilder("", 0), metrics: m, baseURL: server.URL, ctx: context.Background(),
+			w := &worker{logger: zap.NewNop(), load: newLoad(1, 1), cfg: Config{token: "tok"}, bodies: newBodyBuilder("", 0), metrics: m, baseURL: server.URL, ctx: context.Background(),
 				httpClient: &http.Client{Timeout: timeout}, resendCh: make(chan resendItem, 1), resendsDone: make(chan struct{})}
 
 			ctx, p := counttest.Held(t)

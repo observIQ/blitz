@@ -211,7 +211,7 @@ func TestHEC_ResendSettlesOnResult(t *testing.T) {
 			}
 			m, err := newHECMetrics(embed.TelemetrySettings{})
 			require.NoError(t, err)
-			w := &worker{logger: zap.NewNop(), cfg: Config{token: "tok", enableACK: true}, httpClient: http.DefaultClient,
+			w := &worker{logger: zap.NewNop(), load: newLoad(1, 1), cfg: Config{token: "tok", enableACK: true}, httpClient: http.DefaultClient,
 				baseURL: url, channelID: "c", metrics: m, tracker: newACKTracker(),
 				resendCh: make(chan resendItem, 1), resendsDone: make(chan struct{})}
 			sends, p := heldSends(t)
