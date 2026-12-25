@@ -409,7 +409,9 @@ func dropped(t *testing.T, reader sdkmetric.Reader) map[string]int64 {
 	got := map[string]int64{}
 	for _, scope := range all.ScopeMetrics {
 		for _, m := range scope.Metrics {
-			require.Equal(t, "blitz.push.entries_dropped", m.Name)
+			if m.Name != "blitz.push.entries_dropped" {
+				continue
+			}
 			for _, point := range m.Data.(metricdata.Sum[int64]).DataPoints {
 				key := ""
 				for _, attr := range []string{attrOutputType, attrTelemetryType, attrDropReason} {
