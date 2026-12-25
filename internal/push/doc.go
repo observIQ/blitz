@@ -3,8 +3,9 @@
 //
 // A Hub takes the telemetry of the generators and hands each record to the connections
 // it is for. A Registry knows who is connected. Neither has a goroutine or knows
-// anything of a wire format. A wire adapter does the rest: it accepts a client, calls
-// Hub.Connect, does the handshake, and then writes what Conn.Serve gives it.
+// anything of a wire format. An Adapter does the rest: it accepts a client, calls
+// Hub.Connect, does the handshake, and then writes what Conn.Serve gives it. Start brings
+// a hub and an adapter together.
 //
 // Protocols also differ in who gets a record, which is up to a Selector, in when it is
 // delivered, which is up to the Semantics of the connection, and in what happens to a

@@ -5,13 +5,16 @@ import (
 	"github.com/observiq/blitz/telemetry"
 )
 
-// Message is one published record. Exactly one field is set. All connections share it,
-// so nobody may change it.
+// Message is one published record. Exactly one of the four signals is set. All
+// connections share it, so nobody may change it.
 type Message struct {
 	Log    *embed.LogRecord
 	Metric *embed.MetricPoint
 	Span   *embed.Span
 	Flow   *embed.FlowRecord
+	// Frame is the record as HubOptions.Encode returned it. It is set once a connection
+	// has the message, and not yet for the Selector.
+	Frame []byte
 }
 
 // Signal returns which of the four it is.

@@ -27,6 +27,8 @@ type HubOptions struct {
 	Hooks Hooks
 	// Selector decides who gets a record. Nil is Broadcast.
 	Selector Selector
+	// Encode returns the frame of a record, see Adapter. Nil leaves Message.Frame empty.
+	Encode func(context.Context, *Message) ([]byte, error)
 	// OutputType is the output_type in the metrics, such as that of the adapter.
 	OutputType string
 	// Telemetry has the logger and the provider for the metrics.
@@ -46,7 +48,8 @@ type HubOptions struct {
 type Hub struct {
 	registry *Registry
 	selector Selector
-	name     string // the output type
+	encode   func(context.Context, *Message) ([]byte, error) // or nil
+	name     string                                          // the output type
 	logger   *zap.Logger
 	metrics  *Metrics // nil if they could not be built
 	stopping chan struct{}
@@ -68,7 +71,7 @@ func NewHub(opts HubOptions) *Hub {
 		metrics = nil
 	}
 	return &Hub{
-		registry: NewRegistry(opts.Hooks), selector: opts.Selector, stopping: make(chan struct{}),
+		registry: NewRegistry(opts.Hooks), selector: opts.Selector, encode: opts.Encode, stopping: make(chan struct{}),
 		name: opts.OutputType, metrics: metrics,
 		// As for a fan-out: the first in a second, and then one of a hundred.
 		logger: logger.WithOptions(zap.WrapCore(func(core zapcore.Core) zapcore.Core {
@@ -151,6 +154,11 @@ func (h *Hub) fanOut(ctx context.Context, m *Message) error {
 	conns, err := h.audience(ctx, m)
 	if err != nil {
 		return err
+	}
+	if h.encode != nil && len(conns) > 0 {
+		if m.Frame, err = h.encode(ctx, m); err != nil {
+			return fmt.Errorf("encode a record for push connections: %w", err)
+		}
 	}
 	var failed error
 	reached := false
