@@ -293,16 +293,69 @@ func TestWireCopiesTheResource(t *testing.T) {
 	})
 }
 
-func TestWireWithoutResourceChangesNothing(t *testing.T) {
+func TestWireWithoutResourceAddsNothing(t *testing.T) {
 	for name, attrs := range map[string]map[string]any{"nil": nil, "empty": {}} {
 		t.Run(name, func(t *testing.T) {
-			c := &received{}
-			host := embed.Host{Logs: c, Metrics: c, Traces: c, Flows: c, Resource: attrs}
+			got := &received{}
+			host := embed.Host{Logs: got, Metrics: got, Traces: got, Flows: got, Resource: attrs}
 			require.NoError(t, startAndStop(t, host, telemetry.Logs))
 			require.NoError(t, embed.Config{}.Wire(&host))
-			require.Equal(t, embed.Host{Logs: c, Metrics: c, Traces: c, Flows: c, Resource: attrs}, host)
+			require.Equal(t, attrs, host.Resource)
+			own := map[string]any{"host.name": "generator"}
+			for _, s := range wireSignals {
+				_, err := s.send(context.Background(), host, nil, own)
+				require.NoError(t, err)
+			}
+			require.Len(t, got.resources, 2*len(wireSignals))
+			for i := 0; i < len(got.resources); i += 2 {
+				require.Nil(t, got.resources[i])
+				require.Equal(t, own, got.resources[i+1])
+			}
 			require.NoError(t, startAndStop(t, host, telemetry.Logs))
 			require.NoError(t, startAndStop(t, embed.Host{Resource: attrs}, telemetry.Logs))
+
+			// The consumers do not get attributes that come later.
+			host.Resource = map[string]any{"deployment.id": "d-1"}
+			require.ErrorContains(t, embed.Config{}.Wire(&host), "original consumer")
+			require.ErrorContains(t, startAndStop(t, host, telemetry.Logs), "Config.Wire")
+		})
+	}
+}
+
+// TestWireAddsTheResourceWithBackpressure pins that the attributes do not depend on the
+// setting, and that an error about them does not use up the consumers.
+func TestWireAddsTheResourceWithBackpressure(t *testing.T) {
+	for name, setting := range map[string]embed.ConsumerBackpressure{"drop": drop, "buffer": buffer(2)} {
+		t.Run(name, func(t *testing.T) {
+			forEachSignal(t, func(t *testing.T, s wireSignal) {
+				got := &received{}
+				host := embed.Host{Resource: map[string]any{"deployment.id": "d-1", "host.name": "host"}}
+				s.connect(&host, got)
+				cfg := embed.Config{Modules: []embed.ProducerModule{&yields{signals: []telemetry.Type{s.signal}}}}
+				for _, other := range signals {
+					if other.telemetry == s.signal {
+						other.set(&cfg, setting)
+					}
+				}
+				require.NoError(t, cfg.Wire(&host))
+				runner, err := embed.New(cfg)
+				require.NoError(t, err)
+
+				changed := host
+				changed.Resource = map[string]any{"deployment.id": "d-2"}
+				require.ErrorContains(t, runner.Start(context.Background(), changed), "Config.Wire")
+				require.NoError(t, runner.Start(context.Background(), host))
+
+				own := map[string]any{"host.name": "generator"}
+				after, err := s.send(context.Background(), host, nil, own)
+				require.NoError(t, err)
+				require.NoError(t, runner.Stop(context.Background()))
+				require.Equal(t, []map[string]any{nil, own}, after, "the batch of the module stays")
+				require.Equal(t, []map[string]any{
+					{"deployment.id": "d-1", "host.name": "host"},
+					{"deployment.id": "d-1", "host.name": "generator"},
+				}, got.resources)
+			})
 		})
 	}
 }
