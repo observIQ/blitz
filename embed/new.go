@@ -14,31 +14,35 @@ import (
 // Modules are expected to already have their consumers wired at
 // construction time (e.g. apachegen.New(..., host.Logs)). New does not
 // re-wire consumers. Runner.Start uses the Host for the runtime's
-// self-telemetry, and returns an error if its consumers do not add the
-// attributes in Host.Resource. That takes Config.Wire before the modules are
-// constructed.
+// self-telemetry, and Runner.Stop delivers what its consumers still have in
+// a buffer. Attributes in Host.Resource and a backpressure setting other than
+// the default need Config.Wire before the modules are constructed, and Start
+// returns an error without it.
 //
-// Returns an error if Modules is empty.
+// Returns an error if Modules is empty or a backpressure setting is invalid.
 func New(cfg Config) (Runner, error) {
 	if len(cfg.Modules) == 0 {
 		return nil, errors.New("embed.Config.Modules cannot be empty")
+	}
+	if err := cfg.validateBackpressure(); err != nil {
+		return nil, err
 	}
 	return &runner{cfg: cfg}, nil
 }
 
 // runner is the concrete embed.Runner. The mu Mutex protects the joint
-// invariant on (started, rt, host, logger): when started is true, rt and
-// logger are non-nil and host is the one passed to Start. Locking across
-// Start and Stop also serializes a host that accidentally calls them
-// concurrently from different goroutines.
+// invariant on (started, rt, channels, logger): when started is true, rt and
+// logger are non-nil and channels are those of the host passed to Start.
+// Locking across Start and Stop also serializes a host that accidentally
+// calls them concurrently from different goroutines.
 type runner struct {
 	cfg Config
 
-	mu      sync.Mutex
-	rt      *runtime.Runtime
-	host    Host
-	logger  *zap.Logger
-	started bool
+	mu       sync.Mutex
+	rt       *runtime.Runtime
+	channels channels // the consumers of the host that Wire made
+	logger   *zap.Logger
+	started  bool
 }
 
 func (r *runner) Start(ctx context.Context, host Host) error {
@@ -48,7 +52,7 @@ func (r *runner) Start(ctx context.Context, host Host) error {
 	if r.started {
 		return errors.New("embed runner already started")
 	}
-	if err := checkResource(host, r.cfg.Modules); err != nil {
+	if err := r.cfg.checkResource(host); err != nil {
 		return err
 	}
 	// Bridge the runtime logger into the host's LoggerProvider the same way
@@ -64,11 +68,18 @@ func (r *runner) Start(ctx context.Context, host Host) error {
 	if err != nil {
 		return err
 	}
+	found, err := r.cfg.claimChannels(host)
+	if err != nil {
+		return err
+	}
 	if err := rt.Start(ctx); err != nil {
+		if stopErr := found.stop(ctx); stopErr != nil {
+			logger.Warn("consumers did not take everything during start rollback", zap.Error(stopErr))
+		}
 		return err
 	}
 	r.rt = rt
-	r.host = host
+	r.channels = found
 	r.logger = logger
 	r.started = true
 	return nil
@@ -81,10 +92,16 @@ func (r *runner) Stop(ctx context.Context) error {
 	if !r.started {
 		return nil
 	}
-	rt, host, logger := r.rt, r.host, r.logger
-	r.rt, r.host, r.logger = nil, Host{}, nil
+	rt, found, logger := r.rt, r.channels, r.logger
+	r.rt, r.channels, r.logger = nil, nil, nil
 	r.started = false
+	// The modules first, since they can send until they have stopped.
 	err := rt.Stop(ctx)
-	warnUnused(logger, host, r.cfg.Modules)
+	found.warnUnused(logger, r.cfg.Modules)
+	if stopErr := found.stop(ctx); err == nil {
+		err = stopErr
+	} else if stopErr != nil {
+		logger.Warn("consumers did not take everything", zap.Error(stopErr))
+	}
 	return err
 }

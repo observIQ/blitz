@@ -269,11 +269,23 @@ func LoadModules(yamlBytes []byte, opts EmbedOpts) ([]embed.ProducerModule, erro
 		conds.ShareRates(context.Background(), logger, load, cfg.Coordination.Instance)
 	}
 
+	// This counts the errors of the consumers. Those that the host has wired itself
+	// stay as they are.
+	host := embed.Host{
+		Logs:      opts.LogConsumer,
+		Metrics:   opts.MetricConsumer,
+		Traces:    opts.TraceConsumer,
+		Flows:     opts.FlowConsumer,
+		Telemetry: opts.Telemetry,
+	}
+	if err := (embed.Config{}).Wire(&host); err != nil {
+		return nil, fmt.Errorf("wire the consumers: %w", err)
+	}
 	consumers := dispatch.EmbedConsumers{
-		LogConsumer:    opts.LogConsumer,
-		MetricConsumer: opts.MetricConsumer,
-		TraceConsumer:  opts.TraceConsumer,
-		FlowConsumer:   opts.FlowConsumer,
+		LogConsumer:    host.Logs,
+		MetricConsumer: host.Metrics,
+		TraceConsumer:  host.Traces,
+		FlowConsumer:   host.Flows,
 	}
 	modules := make([]embed.ProducerModule, 0, len(gens))
 	ordinals := map[internalconfig.GeneratorType]int{}

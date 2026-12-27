@@ -41,6 +41,7 @@ blitz.<component>.<metric_name>
 - **Push metrics**: `blitz.push.*` with a required `output_type` attribute, for outputs that clients connect to
 - **Plugin metrics**: `blitz.plugin.*` with a required `plugin_name` attribute
 - **Routing metrics**: `blitz.routing.*` with a required `producer` attribute, for the records of plugins
+- **Embedding metrics**: `blitz.embed.*` with a required `telemetry_type` attribute, for the consumers of a program that embeds Blitz
 
 This approach uses a single set of metric instruments per component type, differentiated by attributes, rather than per-output metric names (e.g., `blitz.output.entries_received{output_type="tcp"}` instead of the old `blitz.tcp.logs.received`).
 
@@ -180,6 +181,19 @@ three reasons.
 
 For detailed routing metric documentation, see [`internal/routing/monitoring.md`](../internal/routing/monitoring.md).
 
+## Embedding Metrics
+
+A program that [embeds Blitz](embed.md#backpressure) gets these metrics for its consumers:
+
+| Metric | Type | Unit | Description |
+|--------|------|------|-------------|
+| `blitz.embed.records_dropped` | Counter | `{record}` | Total number of records that the consumer did not get, because it was busy or Blitz stopped |
+| `blitz.embed.consumer_errors` | Counter | `{error}` | Total number of calls that the consumer answered with an error |
+
+Both include a required `telemetry_type` attribute.
+
+For details, see [`internal/runtime/monitoring.md`](../internal/runtime/monitoring.md).
+
 ## Adding New Metrics
 
 Metrics are defined in YAML registry files and generated using OTel Weaver. To add new metrics:
@@ -192,6 +206,7 @@ Metrics are defined in YAML registry files and generated using OTel Weaver. To a
    - Coordination metrics: `coordination/monitoring/metric.yaml`
    - Plugin metrics: `internal/pluginhost/monitoring/metric.yaml`
    - Routing and plugin tick metrics: `internal/routing/monitoring/metric.yaml`
+   - Embedding and startup metrics: `internal/runtime/monitoring/metric.yaml`
 
 2. **Run code generation**:
    ```bash

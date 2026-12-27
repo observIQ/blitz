@@ -42,3 +42,37 @@ groups:
     exported: true
     histogram:
       type: Float64Histogram
+
+- id: runtime.embed.records_dropped
+  type: metric
+  metric_name: "blitz.embed.records_dropped"
+  stability: stable
+  brief: "total number of records that the consumer of the embedding program did not get, because it was busy or Blitz stopped"
+  instrument: counter
+  unit: "{record}"
+  annotations:
+    exported: true
+  attributes:
+    - id: telemetry_type
+      type: string
+      stability: stable
+      requirement_level: required
+      brief: "telemetry signal type"
+      examples: ["logs", "metrics", "traces", "flows"]
+
+- id: runtime.embed.consumer_errors
+  type: metric
+  metric_name: "blitz.embed.consumer_errors"
+  stability: stable
+  brief: "total number of calls that the consumer of the embedding program answered with an error"
+  instrument: counter
+  unit: "{error}"
+  annotations:
+    exported: true
+  attributes:
+    - id: telemetry_type
+      type: string
+      stability: stable
+      requirement_level: required
+      brief: "telemetry signal type"
+      examples: ["logs", "metrics", "traces", "flows"]

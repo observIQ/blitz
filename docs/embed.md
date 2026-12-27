@@ -95,9 +95,10 @@ func main() {
     }
 
     // 2. Host owns the consumers, ambient resources, and the SAME bundle.
-    //    Wire makes the consumers add the attributes in Resource. Call it before
-    //    you construct modules, and give them the consumers of host from then on.
-    //    Without Resource you don't need it. See "Resource attributes" below.
+    //    Wire makes the consumers add the attributes in Resource and follow the
+    //    settings in cfg. Call it before you construct modules, and give them the
+    //    consumers of host from then on. See "Resource attributes" and
+    //    "Backpressure" below.
     host := embed.Host{
         Logs:      myLogConsumer,
         Metrics:   myMetricConsumer, // optional, required when a metric generator is wired
@@ -170,27 +171,72 @@ reads that field.
 
 ## Backpressure
 
-Each consumer channel (Logs / Metrics / Traces / Flows) selects a backpressure mode at runner construction time:
+Each signal (logs, metrics, traces, flows) has its own setting for what happens when its consumer is slow:
 
-- `BackpressureBlock` (default): producer blocks until consumer accepts the batch.
-- `BackpressureDrop`: drop the batch when the consumer is not ready. Dropped batches are counted in a `records_dropped` metric.
-- `BackpressureBuffer`: queue in memory up to a configured size. When the buffer is full, behavior reverts to Block.
+- `BackpressureBlock` (default): the module waits until the consumer has taken the batch.
+- `BackpressureDrop`: a batch is dropped while the consumer is still busy with an earlier one. The module goes on without an error.
+- `BackpressureBuffer`: up to `BufferSize` batches wait in memory. When the buffer is full, the module waits for room as with `BackpressureBlock`.
 
-Mode and buffer size are set via `embed.ConsumerBackpressure` on each signal channel of `embed.Config`:
+Modules get their consumer when they are constructed, so a setting other than the default has to be put in place before that. `Config.Wire` does it. It replaces each consumer in the `Host` with one that follows the setting, and that adds the [attributes in `Host.Resource`](#resource-attributes):
 
 ```go
-embed.Config{
-    Modules: []embed.ProducerModule{...},
+cfg := embed.Config{
     Logs:    embed.ConsumerBackpressure{Mode: embed.BackpressureBuffer, BufferSize: 1024},
     Metrics: embed.ConsumerBackpressure{Mode: embed.BackpressureDrop},
-    Traces:  embed.ConsumerBackpressure{}, // zero value = Block
-    Flows:   embed.ConsumerBackpressure{},
+    // Traces and Flows keep the zero value, which is BackpressureBlock.
 }
+host := embed.Host{Logs: myLogConsumer, Metrics: myMetricConsumer, Telemetry: tel}
+if err := cfg.Wire(&host); err != nil { /* ... */ }
+
+// From here on, use the consumers of host and not the original ones.
+modules, err := blitzconfig.LoadModules(yamlBytes, blitzconfig.EmbedOpts{
+    LogConsumer:    host.Logs,
+    MetricConsumer: host.Metrics,
+    Telemetry:      tel,
+})
+if err != nil { /* ... */ }
+cfg.Modules = modules
+
+runner, err := embed.New(cfg)
+if err != nil { /* ... */ }
+if err := runner.Start(ctx, host); err != nil { /* ... */ }
 ```
+
+Modules that you construct yourself take `host.Logs` and the others in the same way. A program needs `Wire` for a setting other than the default, for attributes in `Host.Resource`, and for the counter `blitz.embed.consumer_errors`. For the counter alone it does not need `Wire` if `LoadModules` made its modules.
+
+A setting that cannot work is an error:
+
+- `New` and `Wire` refuse an unknown mode, `BackpressureBuffer` without a `BufferSize` of 1 or more, and a `BufferSize` with another mode.
+- `Wire` refuses a setting for a signal that has no consumer in the `Host`.
+- `Start` refuses a `Host` whose consumers do not follow the settings of the `Config`, because `Wire` was not called, or was called with other settings. A consumer with drop or buffer is for one `Start`. Call `Wire` again for the next runner, with the original consumers.
+
+The runner cannot see which consumer a module was constructed with. If a module got the original one, it blocks. `Stop` logs a warning when no batch has gone through a setting although a module yields that signal.
+
+With drop and buffer:
+
+- Blitz calls the consumer from one goroutine for each signal, one batch at a time and in order. With block, every worker of a module calls it, so calls can overlap. A consumer that spends its time waiting, such as on a network, can therefore take less with a buffer than with block and many workers.
+- With several workers, batches can come at the same moment. Drop then discards some of them even if the consumer is fast. Use a buffer to keep them.
+- The context of a call has the values that the module gave it, and as much time as the module allows for a call. The time in the buffer does not count. The log generators and `flow` allow 5 seconds, the others set no limit.
+- A module that waits for room in a full buffer gives up after the same time. It reports that in `blitz.generator.write_errors`, as with block.
+
+`Stop` stops the modules first. Then it waits until the consumers have taken what is in the buffers, or until its context ends. In that case it drops the rest, cancels the context of the calls that still run, and returns an error with the number of records that were lost. So give `Stop` a deadline that fits the size of the buffer.
+
+A [finite count](finite-generation.md) that you set on a generator with `SetCountTracker` includes only records that the consumer took without an error. The generator replaces a record that was dropped or refused. A replay by `filegen` sends the line again, up to three times.
+
+| Metric | Counts |
+|--------|--------|
+| `blitz.embed.records_dropped` | Records, not batches, that were dropped because the consumer was busy, or that were left in the buffer when `Stop` ran out of time |
+| `blitz.embed.consumer_errors` | Calls that a consumer answered with an error, in every mode |
+
+Both have the signal in the attribute `telemetry_type`.
 
 ## Error semantics
 
-Consumer errors are best-effort: blitz logs the error, increments a `consumer_errors` counter, and continues producing. A consumer that wants stricter semantics can return errors and observe them on the metric.
+Consumer errors are best-effort: Blitz logs the error, increments the `blitz.embed.consumer_errors` counter, and continues producing. A consumer that wants stricter semantics can return errors and observe them on the metric.
+
+With block, the module gets the error and also counts it in `blitz.generator.write_errors`. With drop and buffer the module has already gone on, so only the first counter has it.
+
+The counter needs a consumer that Blitz has wrapped. `LoadModules` does that for every host. A program that constructs its modules itself calls `Config.Wire`, also when it keeps the default for every signal.
 
 ## Self-telemetry (logs, metrics, traces)
 
@@ -222,7 +268,7 @@ your own consumer, start a span in its `Consume*` method.
 
 **Nil-safe fallbacks.** Every field is optional. A nil `MeterProvider` or `TracerProvider` falls back to the process-global provider; a nil `LoggerProvider` leaves logs zap-only (no bridge). A zero-value bundle therefore behaves exactly as blitz did before providers were injectable, and `embed.NopTelemetry()` returns an all-no-op bundle for hosts that route nothing.
 
-**What blitz emits:** a `blitz.session` root span covering Start to Stop with a `blitz.generator.run` child span per module; for a coordinated instance, [spans of its work with the others](coordination.md#traces); per-generator and per-output metric instruments (`blitz.generator.entries`, and the rest); and blitz's internal zap logs, bridged to OTel when a `LoggerProvider` is set.
+**What blitz emits:** a `blitz.session` root span covering Start to Stop with a `blitz.generator.run` child span per module; for a coordinated instance, [spans of its work with the others](coordination.md#traces); per-generator and per-output metric instruments (`blitz.generator.entries`, and the rest); the [metrics of the consumers](#backpressure); and blitz's internal zap logs, bridged to OTel when a `LoggerProvider` is set.
 
 ## Resource attributes
 
@@ -259,7 +305,7 @@ A record that reaches a consumer has the attributes of two layers:
 
 When both have a key, the value of the generator stays. So `host.name` and `telemetry.source` in `embed.Host.Resource` never replace [those of the built-in generators](#resource-conventions-populated-by-built-in-producers).
 
-Modules get their consumer when they are constructed, so the attributes have to be in place before that. `Config.Wire` does it. It replaces each consumer in the `Host` with one that adds them:
+Modules get their consumer when they are constructed, so the attributes have to be in place before that. `Config.Wire` does it, in the same call that puts the [backpressure settings](#backpressure) in place. Set `Resource` before it:
 
 ```go
 host := embed.Host{
@@ -267,36 +313,23 @@ host := embed.Host{
     Metrics:  myMetricConsumer,
     Resource: map[string]any{"deployment.id": "d-1"},
 }
-var cfg embed.Config
 if err := cfg.Wire(&host); err != nil { /* ... */ }
-
-// From here on, use the consumers of host and not the original ones.
-modules, err := blitzconfig.LoadModules(yamlBytes, blitzconfig.EmbedOpts{
-    LogConsumer:    host.Logs,
-    MetricConsumer: host.Metrics,
-})
-if err != nil { /* ... */ }
-cfg.Modules = modules
-
-runner, err := embed.New(cfg)
-if err != nil { /* ... */ }
-if err := runner.Start(ctx, host); err != nil { /* ... */ }
 ```
 
-A program that leaves `Resource` empty does not need `Wire`.
+From here on, use the consumers of `host` and not the original ones, as in the example under [Backpressure](#backpressure). The attributes reach the records with every setting.
 
 - `Wire` copies the attributes, with the lists and maps in them. A change to your own map afterwards has no effect on the records. `host.Resource` is a copy too, which you should leave as it is. Emptying it does not take the attributes out of the consumers.
 - A second `Wire` on the same `Host` changes only consumers that you have set since. To change the attributes, start again with a new `Host` and the original consumers.
-- Several runners can use the same wired `Host`.
+- Several runners can use the same wired `Host` if every signal keeps `BackpressureBlock`. Consumers with drop or buffer are for one runner.
 - Records of a batch that share a resource map share the merged one too. Do not write to it, or to a list in it, in a consumer.
 
 Attributes that would not reach the records are an error:
 
 - `Wire` and `Start` refuse a `Host` that has `Resource` and no consumer.
-- `Wire` refuses a consumer that already adds other attributes, and a value that does not equal its copy, such as NaN or a function.
+- `Wire` refuses a consumer that an earlier call wired with other attributes or with none, and a value that does not equal its copy, such as NaN or a function.
 - `Start` refuses a `Host` with `Resource` if one of its consumers does not come from `Wire` or adds other attributes, or if a module yields a signal for which the `Host` has no consumer.
 
-The runner cannot see which consumer a module was constructed with. If a module got the original one, its records miss the attributes. `Stop` logs a warning when no batch has gone through a consumer from `Wire` although a module yields that signal.
+The runner cannot see which consumer a module was constructed with. If a module got the original one, its records miss the attributes. `Stop` warns of that [in the same way](#backpressure) as for a setting.
 
 ### Resource conventions populated by built-in Producers
 

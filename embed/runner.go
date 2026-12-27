@@ -15,7 +15,8 @@ type Runner interface {
 	Start(ctx context.Context, host Host) error
 
 	// Stop terminates module execution and flushes pending records.
-	// Stop honors ctx.Done() to bound shutdown time.
+	// Stop honors ctx.Done() to bound shutdown time. Records that the
+	// consumers have not taken by then are lost, which is an error.
 	Stop(ctx context.Context) error
 }
 
@@ -28,18 +29,21 @@ const (
 	// accepts the batch. Default.
 	BackpressureBlock BackpressureMode = iota
 
-	// BackpressureDrop drops the batch when the consumer is not ready.
-	// Dropped batches are counted in a records_dropped metric.
+	// BackpressureDrop drops the batch while the consumer is busy with an
+	// earlier one. The dropped records are counted in the
+	// blitz.embed.records_dropped metric.
 	BackpressureDrop
 
-	// BackpressureBuffer queues batches in memory up to BufferSize. When
+	// BackpressureBuffer queues up to BufferSize batches in memory. When
 	// the buffer is full, behavior reverts to Block.
 	BackpressureBuffer
 )
 
 // ConsumerBackpressure configures backpressure for one signal channel.
 type ConsumerBackpressure struct {
-	Mode       BackpressureMode
+	Mode BackpressureMode
+	// BufferSize is how many batches BackpressureBuffer holds, at least 1. The
+	// other modes have no buffer and need 0.
 	BufferSize int
 }
 
@@ -53,7 +57,8 @@ type Config struct {
 	Modules []ProducerModule
 
 	// Logs, Metrics, Traces, Flows configure backpressure per signal channel.
-	// Zero values mean BackpressureBlock.
+	// Zero values mean BackpressureBlock. Any other mode takes effect through
+	// Wire, and Runner.Start returns an error without it.
 	Logs    ConsumerBackpressure
 	Metrics ConsumerBackpressure
 	Traces  ConsumerBackpressure

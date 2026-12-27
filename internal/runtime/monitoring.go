@@ -15,12 +15,51 @@ import (
 
 // Attribute name constants
 const (
-	attrModuleName = "module_name"
+	attrModuleName    = "module_name"
+	attrTelemetryType = "telemetry_type"
 )
 
 // Constants for enum members
 
 // Wrapper types for metrics with required attributes
+
+// blitzEmbedConsumerErrorsCounterType wraps the blitz.embed.consumer_errors metric with type-safe required attributes
+type blitzEmbedConsumerErrorsCounterType struct {
+	counter metric.Int64Counter
+}
+
+// Add records a value for blitz.embed.consumer_errors with required attributes
+func (m blitzEmbedConsumerErrorsCounterType) Add(ctx context.Context, value int64, telemetryType string, opts ...metric.AddOption) {
+	attrs := metric.WithAttributeSet(attribute.NewSet(
+		attribute.String(attrTelemetryType, telemetryType),
+	))
+
+	if len(opts) == 0 {
+		m.counter.Add(ctx, value, attrs)
+	} else {
+		allOpts := append([]metric.AddOption{attrs}, opts...)
+		m.counter.Add(ctx, value, allOpts...)
+	}
+}
+
+// blitzEmbedRecordsDroppedCounterType wraps the blitz.embed.records_dropped metric with type-safe required attributes
+type blitzEmbedRecordsDroppedCounterType struct {
+	counter metric.Int64Counter
+}
+
+// Add records a value for blitz.embed.records_dropped with required attributes
+func (m blitzEmbedRecordsDroppedCounterType) Add(ctx context.Context, value int64, telemetryType string, opts ...metric.AddOption) {
+	attrs := metric.WithAttributeSet(attribute.NewSet(
+		attribute.String(attrTelemetryType, telemetryType),
+	))
+
+	if len(opts) == 0 {
+		m.counter.Add(ctx, value, attrs)
+	} else {
+		allOpts := append([]metric.AddOption{attrs}, opts...)
+		m.counter.Add(ctx, value, allOpts...)
+	}
+}
 
 // blitzModuleStartupDurationHistogramType wraps the blitz.module.startup.duration metric with type-safe required attributes
 type blitzModuleStartupDurationHistogramType struct {
@@ -47,6 +86,10 @@ func (m blitzModuleStartupDurationHistogramType) Record(ctx context.Context, val
 type Metrics struct {
 	runtimeMeter metric.Meter
 
+	// total number of calls that the consumer of the embedding program answered with an error
+	BlitzEmbedConsumerErrorsCounter blitzEmbedConsumerErrorsCounterType
+	// total number of records that the consumer of the embedding program did not get, because it was busy or Blitz stopped
+	BlitzEmbedRecordsDroppedCounter blitzEmbedRecordsDroppedCounterType
 	// time to start a single module during session startup
 	BlitzModuleStartupDurationHistogram blitzModuleStartupDurationHistogramType
 	// time to start all modules in the session
@@ -65,6 +108,22 @@ func NewMetrics(mp metric.MeterProvider) (*Metrics, error) {
 	var errs error
 
 	m.runtimeMeter = mp.Meter("runtime")
+
+	BlitzEmbedConsumerErrorsCounterRaw, err := m.runtimeMeter.Int64Counter(
+		"blitz.embed.consumer_errors",
+		metric.WithDescription("total number of calls that the consumer of the embedding program answered with an error"),
+		metric.WithUnit("{error}"),
+	)
+	errs = errors.Join(errs, err)
+	m.BlitzEmbedConsumerErrorsCounter = blitzEmbedConsumerErrorsCounterType{counter: BlitzEmbedConsumerErrorsCounterRaw}
+
+	BlitzEmbedRecordsDroppedCounterRaw, err := m.runtimeMeter.Int64Counter(
+		"blitz.embed.records_dropped",
+		metric.WithDescription("total number of records that the consumer of the embedding program did not get, because it was busy or Blitz stopped"),
+		metric.WithUnit("{record}"),
+	)
+	errs = errors.Join(errs, err)
+	m.BlitzEmbedRecordsDroppedCounter = blitzEmbedRecordsDroppedCounterType{counter: BlitzEmbedRecordsDroppedCounterRaw}
 
 	BlitzModuleStartupDurationHistogramRaw, err := m.runtimeMeter.Float64Histogram(
 		"blitz.module.startup.duration",
