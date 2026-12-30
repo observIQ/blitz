@@ -8,11 +8,11 @@ import (
 )
 
 var (
-	seedCounter uint64
+	seedCounter atomic.Int64
 	randPool    = sync.Pool{
 		New: func() any {
 			// Unique-ish seeds for each pool instance; not crypto-secure.
-			s := time.Now().UnixNano() + int64(atomic.AddUint64(&seedCounter, 1))
+			s := time.Now().UnixNano() + seedCounter.Add(1)
 			return rand.New(rand.NewSource(s)) // #nosec G404
 		},
 	}

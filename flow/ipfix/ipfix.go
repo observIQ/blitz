@@ -72,8 +72,8 @@ var JuniperCommonProperties = &Vendor{PEN: 2636, IEID: 137, Len: 4, put: func(b 
 var CitrixConnectionID = &Vendor{PEN: 5951, IEID: 133, Len: 4, put: func(b []byte, f embed.FlowRecord) {
 	// Fresh slices: appending to IP16's result could write into the caller's
 	// backing array.
-	a := append(slices.Clone(wire.IP16(f.SrcIP)), byte(f.SrcPort>>8), byte(f.SrcPort))
-	z := append(slices.Clone(wire.IP16(f.DstIP)), byte(f.DstPort>>8), byte(f.DstPort))
+	a := binary.BigEndian.AppendUint16(slices.Clone(wire.IP16(f.SrcIP)), f.SrcPort)
+	z := binary.BigEndian.AppendUint16(slices.Clone(wire.IP16(f.DstIP)), f.DstPort)
 	if string(a) > string(z) {
 		a, z = z, a
 	}
