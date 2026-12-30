@@ -206,7 +206,7 @@ func okServer(t *testing.T) string {
 }
 
 // startServer starts a collector with the given services and returns its port.
-func startServer(t *testing.T, logs collectorlogs.LogsServiceServer, metrics collectormetrics.MetricsServiceServer, traces collectortrace.TraceServiceServer) string {
+func startServer(t testing.TB, logs collectorlogs.LogsServiceServer, metrics collectormetrics.MetricsServiceServer, traces collectortrace.TraceServiceServer) string {
 	t.Helper()
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
