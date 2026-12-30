@@ -97,6 +97,9 @@ func TestBuildOutput_EveryType(t *testing.T) {
 		{name: "syslog tls", typ: config.OutputTypeSyslog, mutate: func(o *config.Output) {
 			o.Syslog.Transport, o.Syslog.EnableTLS = config.SyslogTransportTCP, true
 		}},
+		{name: "syslog dtls without a version", typ: config.OutputTypeSyslog, mutate: func(o *config.Output) {
+			o.Syslog.EnableTLS, o.Syslog.TLS = true, config.TLS{}
+		}},
 		{name: "syslog bad tls", typ: config.OutputTypeSyslog, mutate: func(o *config.Output) {
 			o.Syslog.Transport, o.Syslog.EnableTLS, o.Syslog.TLS = config.SyslogTransportTCP, true, missingCA
 		}, wantErr: "certificate authority"},
