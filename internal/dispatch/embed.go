@@ -6,6 +6,7 @@
 package dispatch
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -398,11 +399,17 @@ func flowExporter(env *datagen.Environment, genCfg config.Generator, ordinal int
 // datagen.Environment.GeneratorsOn). Both loaders build through it so they
 // cannot drift.
 func BuildEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator) (*datagen.Environment, error) {
+	return BuildEnvironmentContext(context.Background(), logger, envCfg, gens)
+}
+
+// BuildEnvironmentContext is BuildEnvironment that tries no further random seed once ctx
+// is done.
+func BuildEnvironmentContext(ctx context.Context, logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator) (*datagen.Environment, error) {
 	placements, err := config.Placements(gens)
 	if err != nil {
 		return nil, err
 	}
-	return envCfg.BuildFor(logger, RequiredAppliances(gens), RequiredHosts(gens, placements), RequiredRouters(gens),
+	return envCfg.BuildFor(ctx, logger, RequiredAppliances(gens), RequiredHosts(gens, placements), RequiredRouters(gens),
 		func(env *datagen.Environment) error { return BindGenerators(env, gens) })
 }
 
@@ -415,7 +422,8 @@ func BuildEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig, gens 
 // sent calls it once with its own generators, before any other lookup: the
 // same generators then get the same machines as in the sender. It errors when
 // env, built for other generators, has no machine that one of gens can
-// describe, or no separate host for a placement.
+// describe, or no separate host for a placement. That is a datagen.SeedError, since the
+// seed decides which machines there are.
 func BindGenerators(env *datagen.Environment, gens []config.Generator) error {
 	placements, err := config.Placements(gens)
 	if err != nil {
@@ -445,7 +453,7 @@ func BindGenerators(env *datagen.Environment, gens []config.Generator) error {
 		}
 	}
 	if i := env.Place(groups); i >= 0 {
-		return fmt.Errorf("the environment has no host free for the generators placed on machine %q, which need %s", placements[i].Machine, placements[i].Requirement.Describe())
+		return &datagen.SeedError{Err: fmt.Errorf("the environment has no host free for the generators placed on machine %q, which need %s", placements[i].Machine, placements[i].Requirement.Describe())}
 	}
 	for i, g := range gens {
 		workers, rate := g.Load()
@@ -453,7 +461,7 @@ func BindGenerators(env *datagen.Environment, gens []config.Generator) error {
 		if describesDevice(g) {
 			d := deviceFor(env, g, b.Ordinal)
 			if d == nil {
-				return fmt.Errorf("the environment has no device that a %s generator can describe", g.Type)
+				return &datagen.SeedError{Err: fmt.Errorf("the environment has no device that a %s generator can describe", g.Type)}
 			}
 			env.Bind(datagen.Machine{Identity: d}, shared(g, b, f5catalog.HostBIGIP))
 		}
@@ -469,7 +477,7 @@ func BindGenerators(env *datagen.Environment, gens []config.Generator) error {
 		if g.DescribesHost() {
 			h := hostIdentity(env, g, b.Ordinal)
 			if h == nil {
-				return fmt.Errorf("the environment has no host that a %s generator can describe, which needs %s: if the instance that provides the environment sets environment.os_mix, it has to list such a system and give it enough machines", g.Type, g.HostRequirement().Describe())
+				return &datagen.SeedError{Err: fmt.Errorf("the environment has no host that a %s generator can describe, which needs %s: if the instance that provides the environment sets environment.os_mix, it has to list such a system and give it enough machines", g.Type, g.HostRequirement().Describe())}
 			}
 			b.Application, b.Program, b.ShowsErrors = g.Application(), programOf(g, h), g.ShowsErrors()
 			env.Bind(datagen.Machine{Identity: h}, shared(g, b, f5catalog.HostNGINX))
@@ -504,7 +512,7 @@ func hardwareMachine(env *datagen.Environment, g config.Generator, ordinal int) 
 }
 
 func noHardware(g config.Generator) error {
-	return fmt.Errorf("the environment has no %s whose hardware a %s generator can report on", g.Hardware.MachineKind(), g.Type)
+	return &datagen.SeedError{Err: fmt.Errorf("the environment has no %s whose hardware a %s generator can report on", g.Hardware.MachineKind(), g.Type)}
 }
 
 // describesDevice reports whether a generator's records describe one of the

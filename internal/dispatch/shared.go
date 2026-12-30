@@ -49,7 +49,7 @@ func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.L
 		Provider: coord.EnvironmentProvider,
 		Timeout:  coord.StartTimeout,
 		Build: func() (*datagen.Environment, error) {
-			built, err := buildSharedEnvironment(logger, cfg.Environment, gens, coord.Partitions...)
+			built, err := buildShared(ctx, logger, cfg.Environment, gens, coord.Partitions...)
 			if err != nil {
 				return nil, err
 			}
@@ -122,13 +122,13 @@ func describePartition(logger *zap.Logger, env *datagen.Environment, coord confi
 	return nil
 }
 
-// buildSharedEnvironment builds an environment for gens and for whatever the
+// buildShared builds an environment for gens and for whatever the
 // other instances run, which the provider cannot know: on top of what gens
 // need, it has one host or device for each kind a generator can require. With
 // partitions, each of them has all of these. A Windows domain controller is
 // among them only when this instance asks for a domain that has those. With an OS mix, only
 // what gens need has to be there.
-func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator, partitions ...string) (*datagen.Environment, error) {
+func buildShared(ctx context.Context, logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator, partitions ...string) (*datagen.Environment, error) {
 	placements, err := config.Placements(gens)
 	if err != nil {
 		return nil, err
@@ -164,7 +164,7 @@ func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig,
 	// So that a failure reaches what gens describe, on every instance that runs the same
 	// ones. Nobody knows here what the others run.
 	bind := func(env *datagen.Environment) error { return BindGenerators(env, gens) }
-	return envCfg.BuildFor(logger, vendors, hosts, max(RequiredRouters(gens), 1), bind, partitions...)
+	return envCfg.BuildFor(ctx, logger, vendors, hosts, max(RequiredRouters(gens), 1), bind, partitions...)
 }
 
 // otherGenerators holds one generator for each distinct requirement that

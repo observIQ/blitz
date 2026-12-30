@@ -3,6 +3,7 @@ package config
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -282,8 +283,8 @@ func (e EnvironmentConfig) RequestedDomain(hosts []datagen.HostRequirement) (dat
 }
 
 // Build resolves the configured Environment, hydrating a datagen.SeedConfig
-// (omitted seeds randomize), initializing it (which logs the effective seeds),
-// and composing the Environment. A nil logger is treated as a no-op logger.
+// (omitted seeds randomize) and composing the Environment. It logs the effective
+// seeds. A nil logger is treated as a no-op logger.
 //
 // vendors are appliance vendors and hosts are host requirements the
 // configured generators describe; the environment always holds a device of
@@ -291,13 +292,15 @@ func (e EnvironmentConfig) RequestedDomain(hosts []datagen.HostRequirement) (dat
 // dispatch.BuildEnvironment). partitions are the instances that divide the
 // environment, if any do. Each then has such machines of its own.
 func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.ApplianceVendor, hosts []datagen.HostRequirement, routers int, partitions ...string) (*datagen.Environment, error) {
-	return e.BuildFor(logger, vendors, hosts, routers, nil, partitions...)
+	return e.BuildFor(context.Background(), logger, vendors, hosts, routers, nil, partitions...)
 }
 
 // BuildFor is Build for generators that are known already: bind binds them to
 // their machines, and one of the failures then reaches what they describe. See
-// datagen.EnvironmentOpts.Bind.
-func (e EnvironmentConfig) BuildFor(logger *zap.Logger, vendors []datagen.ApplianceVendor, hosts []datagen.HostRequirement, routers int, bind func(*datagen.Environment) error, partitions ...string) (*datagen.Environment, error) {
+// datagen.EnvironmentOpts.Bind. When a random shared seed gives an impossible
+// environment, it tries others until ctx is done (see datagen.TrySeeds), and calls bind
+// for each.
+func (e EnvironmentConfig) BuildFor(ctx context.Context, logger *zap.Logger, vendors []datagen.ApplianceVendor, hosts []datagen.HostRequirement, routers int, bind func(*datagen.Environment) error, partitions ...string) (*datagen.Environment, error) {
 	if logger == nil {
 		logger = zap.NewNop()
 	}
@@ -370,9 +373,8 @@ func (e EnvironmentConfig) BuildFor(logger *zap.Logger, vendors []datagen.Applia
 	if sc.Traffic != nil {
 		seeds.Traffic = *sc.Traffic
 	}
-	seeds.Init(logger)
 
-	opts := &datagen.EnvironmentOpts{
+	opts := datagen.EnvironmentOpts{
 		DomainType:           domainType,
 		DomainName:           e.DomainName,
 		SystemCount:          e.Counts.Systems,
@@ -399,19 +401,21 @@ func (e EnvironmentConfig) BuildFor(logger *zap.Logger, vendors []datagen.Applia
 		Bind:                 bind,
 	}
 
-	env, err := genEnvironment(seeds, opts)
-	if err != nil {
-		return nil, err
-	}
-
-	// Gate the resolved environment on the network CIDR contract: an invalid
-	// CIDR fails the whole load rather than silently defaulting.
-	// Generated networks are always valid today; this is the enforcement point
-	// for when user-supplied CIDRs flow through.
-	if err := validateNetworks(env.Networks); err != nil {
-		return nil, fmt.Errorf("environment: %w", err)
-	}
-	return env, nil
+	return datagen.TrySeeds(ctx, logger, seeds, func(seeds *datagen.SeedConfig) (*datagen.Environment, error) {
+		opts := opts // generating fills in defaults
+		env, err := genEnvironment(seeds, &opts)
+		if err != nil {
+			return nil, err
+		}
+		// Gate the resolved environment on the network CIDR contract: an invalid
+		// CIDR fails the whole load rather than silently defaulting.
+		// Generated networks are always valid today; this is the enforcement point
+		// for when user-supplied CIDRs flow through.
+		if err := validateNetworks(env.Networks); err != nil {
+			return nil, fmt.Errorf("environment: %w", err)
+		}
+		return env, nil
+	})
 }
 
 // genEnvironment is the environment-composition seam. Build calls through it so

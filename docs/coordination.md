@@ -257,6 +257,10 @@ On a server with permissions, an instance publishes and subscribes to
   such as certificate dates depend on when it is generated.
 - **The provider's settings count.** The `environment` block of any other
   instance is not used, and Blitz warns if there is one.
+- **Only the instance that builds it chooses a seed.** When a random one gives an
+  [impossible environment](datagen.md#seeds-that-give-an-impossible-environment), the
+  provider tries others before it shares anything. The other instances wait meanwhile, for
+  at most `startTimeout`, and never try a seed themselves.
 - **It suits every generator.** The provider cannot know what the others run. So
   it adds one host or device of each kind that a generator can require (an AIX
   host, a Linux host running PostgreSQL, a Palo Alto firewall) unless the fleet

@@ -325,7 +325,10 @@ Seeds make the [simulated environment](environment.md) reproducible. `0` or a
 positive value is a deterministic seed. A negative or unset `shared` seed is
 random per run, and a negative or unset per-type seed uses `shared`. Seeds are
 deterministic only within the same Blitz version, see the
-[seed value contract](datagen.md#seed-value-contract).
+[seed value contract](datagen.md#seed-value-contract). When a random `shared` seed gives an
+environment that cannot exist, Blitz tries up to 25 of them. It never replaces a seed that
+you set, and stops with an error instead. See
+[Seeds that give an impossible environment](datagen.md#seeds-that-give-an-impossible-environment).
 
 | YAML Path | Flag Name | Environment Variable | Default | Description |
 |-----------|-----------|---------------------|---------|-------------|

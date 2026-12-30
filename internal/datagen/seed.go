@@ -1,11 +1,6 @@
 package datagen
 
-import (
-	"math/rand"
-	"time"
-
-	"go.uber.org/zap"
-)
+import "go.uber.org/zap"
 
 // IdentityType is a typed identifier for per-identity-type seed overrides.
 // Use the exported constants below; callers passing an unrecognized value
@@ -170,7 +165,7 @@ func (s *SeedConfig) ResolveSeed(identityType IdentityType) int64 {
 // effective seeds.
 func (s *SeedConfig) Init(logger *zap.Logger) {
 	if s.Shared < 0 {
-		s.Shared = rand.New(rand.NewSource(time.Now().UnixNano())).Int63() // #nosec G404
+		s.Shared = randomSeed()
 	}
 
 	logger.Info("datagen seeds initialized",

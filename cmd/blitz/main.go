@@ -260,7 +260,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	var env *datagen.Environment
 	load := envshare.NewLoad(node) // nil without coordination
 	if node == nil {
-		env, err = dispatch.BuildEnvironment(logger, cfg.Environment, cfg.EffectiveGenerators())
+		env, err = dispatch.BuildEnvironmentContext(ctx, logger, cfg.Environment, cfg.EffectiveGenerators())
 	} else {
 		defer stopCoordination(logger, node)
 		defer func() { failure = withReason(node, failure) }()
@@ -276,10 +276,10 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		} else {
 			err = fmt.Errorf("join the simulation: %w", err)
 		}
-		if err != nil && ctx.Err() != nil && node.Err() == nil {
-			logger.Info("stopped while waiting for the simulation")
-			return nil
-		}
+	}
+	if err != nil && ctx.Err() != nil && (node == nil || node.Err() == nil) {
+		logger.Info("blitz was stopped before it had a simulated environment")
+		return nil
 	}
 	if err != nil {
 		logger.Error("Failed to build simulated environment", zap.Error(err))

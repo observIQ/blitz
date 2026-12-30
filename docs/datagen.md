@@ -94,6 +94,28 @@ On startup, `Init()` logs all effective seeds for reproducibility:
 INFO  datagen seeds initialized  {"shared": 12345, "systems": 99999, "users": 88888, ...}
 ```
 
+### Seeds that give an impossible environment
+
+What a seed draws can rule out what the configuration asks for. What Blitz then does
+depends on who chose the shared seed:
+
+- **Blitz chose it**, since `shared` is omitted or negative. Blitz logs a warning with the
+  seed and the reason, and tries another random one, up to 25 in all. Each try logs its
+  seeds, so the last `datagen seeds initialized` line has those in use. When none of the 25
+  works, Blitz stops, since the requested environment is likely impossible. The error has
+  the last reason.
+- **You set it**, also to `0`. Blitz stops with `impossible environment with this seed`,
+  the seed and the reason. Set another one, or leave it out.
+
+Blitz never changes a seed that you set for a single type, such as `systems`. If that one
+is the cause, no shared seed helps.
+
+An error that no seed can fix, such as too few addresses for the machines, stops Blitz at
+once. No seed is known to give an impossible environment with the default settings.
+
+In the code, such an error is a `datagen.SeedError`. Return one only where another seed can
+give another result.
+
 ### Adding a seed type
 
 1. In `internal/datagen/seed.go`, add the `IdentityType` constant, the

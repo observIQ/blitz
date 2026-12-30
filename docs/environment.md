@@ -163,6 +163,9 @@ Every `seed_config` key can also be set by a CLI flag or an environment
 variable, such as `--environment-seed-config-shared` or
 `BLITZ_ENVIRONMENT_SEED_CONFIG_SHARED`. See
 [Environment Seed Configuration](configuration.md#environment-seed-configuration).
+When a random seed gives an environment that cannot exist, Blitz tries another one. With a
+`shared` seed that you set, it stops. See
+[Seeds that give an impossible environment](datagen.md#seeds-that-give-an-impossible-environment).
 
 Several instances can share one environment, or divide its machines among them.
 See [Coordinating Several Instances](coordination.md).
