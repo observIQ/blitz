@@ -46,6 +46,7 @@
   - [Mixed Configuration Methods](#mixed-configuration-methods)
   - [Using TLS with TCP Output](#using-tls-with-tcp-output)
   - [Syslog over TCP with TLS](#syslog-over-tcp-with-tls)
+  - [Syslog over DTLS](#syslog-over-dtls)
   - [Using TLS with OTLP gRPC Output](#using-tls-with-otlp-grpc-output)
 
 Blitz supports configuration through multiple methods with the following priority order (highest to lowest):
@@ -590,6 +591,8 @@ Duration values (like `generator.json.rate`, `generator.winevt.rate`, or `genera
 - `output.tcp.port` - Must be between 1 and 65535
 - `output.udp.port` - Must be between 1 and 65535
 - `output.syslog.port` - Must be between 1 and 65535
+- `output.syslog.tls.minVersion` - Must not be `1.3` when `output.syslog.enableTLS` is true and `output.syslog.transport` is `udp`
+- `output.syslog.maxDatagramBytes` - Must be ≥ 128 when set together with `output.syslog.enableTLS` and transport `udp`
 - `output.otlp-grpc.port` - Must be between 1 and 65535
 - `output.otlp-grpc.maxQueueSize` - Must be ≥ 0
 - `output.otlp-grpc.maxExportBatchSize` - Must be ≥ 0
@@ -721,6 +724,23 @@ Or with command-line flags:
   --output-tcp-tls-key /path/to/key.pem \
   --output-tcp-tls-ca /path/to/ca.pem \
   --output-tcp-tls-min-version 1.2
+```
+
+### Syslog over DTLS
+
+With `transport: udp`, `enableTLS` uses DTLS 1.2. See the [syslog output](output/syslog.md#syslog-over-dtls).
+
+```yaml
+output:
+  type: syslog
+  syslog:
+    host: logs.example.com
+    port: 6514
+    transport: udp
+    enableTLS: true
+    tls:
+      ca:
+        - /path/to/ca.pem
 ```
 
 ### Using TLS with OTLP gRPC Output

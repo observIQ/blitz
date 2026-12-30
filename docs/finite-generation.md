@@ -46,7 +46,7 @@ Each output counts an entry as delivered at this point:
 | Output                    | Delivered when                                                                   |
 |---------------------------|----------------------------------------------------------------------------------|
 | `tcp`, `syslog` over TCP  | the socket write returns                                                         |
-| `udp`, `syslog` over UDP  | the datagram is sent (UDP has no acknowledgement)                                |
+| `udp`, `syslog` over UDP  | the datagram is sent (UDP has no acknowledgement, with or without DTLS)          |
 | `file`                    | the line is written to the file                                                  |
 | `stdout`                  | the buffer holding the record is flushed                                         |
 | `hec`                     | Splunk acknowledges the batch, or an HTTP 2xx with ACKs off or no ackId returned |

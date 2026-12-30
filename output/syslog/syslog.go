@@ -38,6 +38,10 @@ const (
 	TransportUDP Transport = "udp"
 )
 
+// MinDTLSDatagramBytes is the smallest MaxDatagramBytes with DTLS, which takes up to
+// udp.DTLSOverhead of it.
+const MinDTLSDatagramBytes = 128
+
 // Config controls syslog message formatting and transport behavior.
 type Config struct {
 	Host string
@@ -58,9 +62,11 @@ type Config struct {
 
 	// UDP-only safety limit. If <= 0, no truncation is attempted.
 	// If positive and message exceeds the limit, it will be truncated.
+	// With DTLS the limit covers what DTLS adds, and is at least MinDTLSDatagramBytes.
 	MaxDatagramBytes int
 
-	// TCP-only TLS configuration. If nil, TLS is disabled.
+	// TLSConfig enables TLS over TCP, and DTLS 1.2 (RFC 6012) over UDP. If nil, both are
+	// disabled. udp.NewDTLS documents the fields that DTLS uses.
 	TLSConfig *tls.Config
 
 	// Telemetry carries the OTel providers blitz routes its self-telemetry
@@ -119,13 +125,15 @@ func New(logger *zap.Logger, cfg Config) (*Syslog, error) {
 			return nil, fmt.Errorf("create tcp transport: %w", err)
 		}
 	case string(TransportUDP):
-		underlying, err = udp.New(
-			logger,
-			cfg.Host,
-			strconv.Itoa(cfg.Port),
-			cfg.Workers,
-			cfg.Telemetry,
-		)
+		port := strconv.Itoa(cfg.Port)
+		if cfg.dtls() {
+			if cfg.MaxDatagramBytes > 0 && cfg.MaxDatagramBytes < MinDTLSDatagramBytes {
+				return nil, fmt.Errorf("max datagram bytes must be at least %d with DTLS, got %d", MinDTLSDatagramBytes, cfg.MaxDatagramBytes)
+			}
+			underlying, err = udp.NewDTLS(logger, cfg.Host, port, cfg.Workers, cfg.TLSConfig, cfg.Telemetry)
+		} else {
+			underlying, err = udp.New(logger, cfg.Host, port, cfg.Workers, cfg.Telemetry)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("create udp transport: %w", err)
 		}
@@ -158,13 +166,34 @@ func (s *Syslog) WriteLog(ctx context.Context, rec output.LogRecord) error {
 
 	// Do not add a newline here. The TCP transport already appends one.
 	// UDP transport sends bytes as-is.
-	if s.cfg.MaxDatagramBytes > 0 && strings.ToLower(string(s.cfg.Transport)) == string(TransportUDP) {
+	if s.cfg.dtls() {
+		formatted = dtlsFrame(formatted, s.cfg.MaxDatagramBytes)
+	} else if s.cfg.MaxDatagramBytes > 0 && strings.ToLower(string(s.cfg.Transport)) == string(TransportUDP) {
 		if len(formatted) > s.cfg.MaxDatagramBytes {
 			formatted = formatted[:s.cfg.MaxDatagramBytes]
 		}
 	}
 
 	return s.transport.WriteLog(ctx, output.LogRecord{Message: formatted})
+}
+
+// dtls reports whether messages go over DTLS.
+func (c Config) dtls() bool {
+	return c.TLSConfig != nil && strings.ToLower(string(c.Transport)) == string(TransportUDP)
+}
+
+// dtlsFrame puts msg in the frame of RFC 6012, section 5.4: its length and a space. With a
+// positive maxDatagram it cuts msg so that the frame fits in one record, and in such a
+// datagram after DTLS has added its part.
+func dtlsFrame(msg string, maxDatagram int) string {
+	if maxDatagram > 0 {
+		room := min(maxDatagram-udp.DTLSOverhead, udp.MaxDTLSMessage)
+		if len(strconv.Itoa(len(msg)))+1+len(msg) > room {
+			// The length of the cut message has at most as many digits as room.
+			msg = msg[:room-len(strconv.Itoa(room))-1]
+		}
+	}
+	return strconv.Itoa(len(msg)) + " " + msg
 }
 
 // Stop delegates to the underlying transport.

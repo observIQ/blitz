@@ -582,9 +582,14 @@ func buildOutput(logger *zap.Logger, out config.Output, tel embed.TelemetrySetti
 		}
 	case config.OutputTypeSyslog:
 		var tlsConfig *tls.Config
-		if strings.ToLower(string(out.Syslog.Transport)) == string(config.SyslogTransportTCP) && out.Syslog.EnableTLS {
+		if out.Syslog.EnableTLS {
+			tlsSettings := out.Syslog.TLS
+			if strings.ToLower(string(out.Syslog.Transport)) != string(config.SyslogTransportTCP) && tlsSettings.MinTLSVersion == "" {
+				// An unset version means TLS 1.3, which DTLS does not have.
+				tlsSettings.MinTLSVersion = config.TLSVersion12
+			}
 			var tlsErr error
-			tlsConfig, tlsErr = out.Syslog.TLS.Convert()
+			tlsConfig, tlsErr = tlsSettings.Convert()
 			if tlsErr != nil {
 				logger.Error("Failed to convert TLS config for Syslog output", zap.Error(tlsErr))
 				return nil, tlsErr

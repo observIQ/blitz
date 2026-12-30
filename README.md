@@ -51,7 +51,7 @@ Blitz consists of generators that create telemetry data and outputs that send da
 - **[file](https://github.com/observiq/blitz/blob/main/docs/output/file.md)** - Writes telemetry to files with automatic rotation and compression
 - **[otlp-grpc](https://github.com/observiq/blitz/blob/main/docs/output/otlp-grpc.md)** - Sends telemetry via OpenTelemetry Protocol (OTLP) over gRPC
 - **[stdout](https://github.com/observiq/blitz/blob/main/docs/output/stdout.md)** - Writes telemetry to standard output for debugging and testing
-- **[syslog](https://github.com/observiq/blitz/blob/main/docs/output/syslog.md)** - Formats and sends logs via syslog (RFC 3164 or 5424) over UDP or TCP
+- **[syslog](https://github.com/observiq/blitz/blob/main/docs/output/syslog.md)** - Formats and sends logs via syslog (RFC 3164 or 5424) over UDP, DTLS, TCP, or TLS
 - **[tcp](https://github.com/observiq/blitz/blob/main/docs/output/tcp.md)** - Sends telemetry over TCP connections with optional TLS encryption
 - **[udp](https://github.com/observiq/blitz/blob/main/docs/output/udp.md)** - Sends telemetry over UDP connections
 - **[hec](https://github.com/observiq/blitz/blob/main/docs/output/hec.md)** - Sends logs to Splunk over the HTTP Event Collector, with batching, TLS, and indexer acknowledgement

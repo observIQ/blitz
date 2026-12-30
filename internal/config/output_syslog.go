@@ -25,6 +25,10 @@ const (
 	SyslogTransportUDP SyslogTransport = "udp"
 )
 
+// minSyslogDTLSDatagramBytes is the smallest maxDatagramBytes with DTLS, which takes up to
+// 65 bytes of it.
+const minSyslogDTLSDatagramBytes = 128
+
 // SyslogOutputConfig contains configuration for Syslog output (wrapping TCP/UDP).
 type SyslogOutputConfig struct {
 	Host      string          `yaml:"host,omitempty" mapstructure:"host,omitempty"`
@@ -39,10 +43,10 @@ type SyslogOutputConfig struct {
 	ProcID   string `yaml:"procId,omitempty" mapstructure:"procId,omitempty"`
 	MsgID    string `yaml:"msgId,omitempty" mapstructure:"msgId,omitempty"`
 
-	// UDP-only safety limit
+	// UDP-only safety limit. With DTLS it covers what DTLS adds.
 	MaxDatagramBytes int `yaml:"maxDatagramBytes,omitempty" mapstructure:"maxDatagramBytes,omitempty"`
 
-	// TCP-only TLS
+	// TLS over TCP, DTLS 1.2 over UDP
 	EnableTLS bool `yaml:"enableTLS,omitempty" mapstructure:"enableTLS,omitempty"`
 	TLS       `yaml:",inline"`
 }
@@ -71,10 +75,20 @@ func (c *SyslogOutputConfig) Validate() error {
 	if c.Facility < 0 || c.Facility > 23 {
 		return fmt.Errorf("Syslog output facility must be between 0 and 23, got %d", c.Facility)
 	}
-	if strings.ToLower(string(c.Transport)) == string(SyslogTransportTCP) && c.EnableTLS {
-		if err := c.TLS.Validate(); err != nil {
-			return fmt.Errorf("Syslog output TLS validation failed: %w", err)
-		}
+	if !c.EnableTLS {
+		return nil
+	}
+	if err := c.TLS.Validate(); err != nil {
+		return fmt.Errorf("Syslog output TLS validation failed: %w", err)
+	}
+	if strings.ToLower(string(c.Transport)) == string(SyslogTransportTCP) {
+		return nil
+	}
+	if c.MinTLSVersion == TLSVersion13 {
+		return fmt.Errorf("Syslog output tls.minVersion cannot be %s with transport udp: DTLS 1.3 is not supported, use %s", TLSVersion13, TLSVersion12)
+	}
+	if c.MaxDatagramBytes > 0 && c.MaxDatagramBytes < minSyslogDTLSDatagramBytes {
+		return fmt.Errorf("Syslog output maxDatagramBytes must be at least %d with DTLS, got %d", minSyslogDTLSDatagramBytes, c.MaxDatagramBytes)
 	}
 	return nil
 }
