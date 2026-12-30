@@ -648,7 +648,6 @@ func TestOverrideDefaults(t *testing.T) {
 				TLS: TLS{
 					MinTLSVersion:        "1.2",
 					CertificateAuthority: []string{},
-					Insecure:             true,
 				},
 			},
 			HEC: HECOutputConfig{
@@ -1514,4 +1513,20 @@ func TestEverySeedKeyHasAnOverride(t *testing.T) {
 		flag := o.createFlag(pflag.NewFlagSet("test", pflag.ContinueOnError))
 		require.Equal(t, "int64", flag.Value.Type(), field)
 	}
+}
+
+// TestOTLPGrpcTLSKeysAgree pins that the nested and the flattened key of a TLS
+// setting, which share a flag, have one default and one help text.
+func TestOTLPGrpcTLSKeysAgree(t *testing.T) {
+	byFlag := map[string]*Override{}
+	for _, o := range otlpGrpcTLSOverrides() {
+		if first, ok := byFlag[o.Flag]; ok {
+			require.Equal(t, first.Default, o.Default, o.Field)
+			require.Equal(t, first.Usage, o.Usage, o.Field)
+			require.Equal(t, first.Env, o.Env, o.Field)
+			continue
+		}
+		byFlag[o.Flag] = o
+	}
+	require.Equal(t, false, byFlag["otlp-grpc-tls-insecure"].Default)
 }

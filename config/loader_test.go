@@ -832,3 +832,36 @@ metrics: {port: 19000}
 	}
 	require.Greater(t, len(distributions), 3)
 }
+
+// TestLoad_OTLPGrpcTLS pins what an embedding host gets: enableTLS uses TLS by
+// itself, in the singular form and in a list entry, and tls.insecure beside it
+// is an error, also from an override.
+func TestLoad_OTLPGrpcTLS(t *testing.T) {
+	const (
+		single   = "output:\n  type: otlp-grpc\n  otlp-grpc:\n    enableTLS: true\n"
+		list     = "outputs:\n  - type: otlp-grpc\n    otlp-grpc:\n      enableTLS: true\n"
+		conflict = "tls.insecure turns TLS off"
+	)
+	for name, tc := range map[string]struct {
+		yaml      string
+		overrides map[string]string
+		wantErr   string
+	}{
+		"single":              {yaml: single},
+		"list":                {yaml: list},
+		"single and insecure": {yaml: single + "    tls:\n      insecure: true\n", wantErr: conflict},
+		"list and insecure":   {yaml: list + "      tls:\n        insecure: true\n", wantErr: conflict},
+		"override":            {yaml: single, overrides: map[string]string{"output.otlp-grpc.tls.insecure": "true"}, wantErr: conflict},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := config.Load([]byte(tc.yaml), config.LoadOpts{EnvOverrides: tc.overrides})
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, cfg.EffectiveOutputs()[0].OTLPGrpc.EnableTLS)
+			require.False(t, cfg.EffectiveOutputs()[0].OTLPGrpc.Insecure)
+		})
+	}
+}

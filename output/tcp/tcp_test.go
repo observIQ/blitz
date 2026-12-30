@@ -443,20 +443,14 @@ func TestTCP_IntegrationTLS(t *testing.T) {
 
 // TestTCP_StopWithUnreachableDestinationDoesNotHang verifies that Stop completes
 // (without hanging) when buffered records cannot be drained because the
-// destination is unreachable. Pointing at a closed port means the worker never
+// destination is unreachable. Pointing at a port that refuses means the worker never
 // connects, so the records stay buffered until Stop, and the drain's connect
 // attempt fails fast rather than blocking shutdown.
 func TestTCP_StopWithUnreachableDestinationDoesNotHang(t *testing.T) {
 	logger := zap.NewNop()
 
-	// Reserve a port, then close the listener so nothing is listening on it.
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	_, port, err := net.SplitHostPort(l.Addr().String())
-	require.NoError(t, err)
-	require.NoError(t, l.Close())
-
-	tcp, err := New(logger, "127.0.0.1", port, 1, nil, embed.NopTelemetry())
+	host, port := refusingPort(t)
+	tcp, err := New(logger, host, port, 1, nil, embed.NopTelemetry())
 	require.NoError(t, err)
 
 	// The worker cannot connect, so these stay buffered (well under channel cap).
@@ -711,16 +705,29 @@ func TestTCP_PermitSettlesWhenSent(t *testing.T) {
 	require.True(t, p.Delivered())
 }
 
+// refusingPort returns an address that refuses connections for the whole test. The port is
+// that of the near end of a connection, so no other program can listen on it.
+func refusingPort(t *testing.T) (host, port string) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = l.Close() }()
+	near, err := net.Dial("tcp", l.Addr().String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = near.Close() })
+	far, err := l.Accept()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = far.Close() })
+	host, port, err = net.SplitHostPort(near.LocalAddr().String())
+	require.NoError(t, err)
+	return host, port
+}
+
 // TestTCP_UnsentRecordReleasesPermit pins that a record still queued when the
 // destination never accepts is not counted: Stop's failed drain returns its
 // permit.
 func TestTCP_UnsentRecordReleasesPermit(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	host, port, err := net.SplitHostPort(listener.Addr().String())
-	require.NoError(t, err)
-	require.NoError(t, listener.Close())
-
+	host, port := refusingPort(t)
 	tcp, err := New(zap.NewNop(), host, port, 1, nil, embed.NopTelemetry())
 	require.NoError(t, err)
 
@@ -794,4 +801,50 @@ func TestTCP_serveReturnsOnSendFailure(t *testing.T) {
 	tcp.serve(0, &fakeConn{writeErr: fmt.Errorf("connection reset")})
 	require.True(t, counttest.Settled(p))
 	require.False(t, p.Delivered())
+}
+
+// TestNewKeepsTheTLSConfig pins that New does not write to the config of the caller, which
+// may use it for other hosts too.
+func TestNewKeepsTheTLSConfig(t *testing.T) {
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	tcp, err := New(zap.NewNop(), "127.0.0.1", "1", 1, cfg, embed.NopTelemetry())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tcp.Stop(context.Background()) })
+	require.Equal(t, "127.0.0.1", tcp.tlsConfig.ServerName)
+	require.Empty(t, cfg.ServerName)
+
+	cfg.ServerName = "blitz.example"
+	named, err := New(zap.NewNop(), "127.0.0.1", "1", 1, cfg, embed.NopTelemetry())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = named.Stop(context.Background()) })
+	require.Equal(t, "blitz.example", named.tlsConfig.ServerName)
+}
+
+// TestConnectGivesUpOnASilentServer pins that the handshake has a time limit, so a server
+// that never answers cannot hold a worker, or Stop, forever.
+func TestConnectGivesUpOnASilentServer(t *testing.T) {
+	// The backlog completes the TCP connection, and nothing ever reads or answers.
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lis.Close() })
+	host, port, err := net.SplitHostPort(lis.Addr().String())
+	require.NoError(t, err)
+	out := &TCP{
+		logger:    zap.NewNop(),
+		host:      host,
+		port:      port,
+		tlsConfig: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12},
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := out.connect()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the handshake did not give up")
+	}
 }

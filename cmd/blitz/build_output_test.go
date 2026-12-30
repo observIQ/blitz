@@ -104,9 +104,9 @@ func TestBuildOutput_EveryType(t *testing.T) {
 			o.OTLPGrpc.BatchTimeout, o.OTLPGrpc.RequestTimeout = 1, 1
 			o.OTLPGrpc.MaxQueueSize, o.OTLPGrpc.MaxExportBatchSize = 10, 5
 		}},
-		{name: "otlp-grpc tls", typ: config.OutputTypeOTLPGrpc, mutate: func(o *config.Output) { o.OTLPGrpc.EnableTLS, o.OTLPGrpc.Insecure = true, false }},
+		{name: "otlp-grpc tls", typ: config.OutputTypeOTLPGrpc, mutate: func(o *config.Output) { o.OTLPGrpc.EnableTLS = true }},
 		{name: "otlp-grpc bad tls", typ: config.OutputTypeOTLPGrpc, mutate: func(o *config.Output) {
-			o.OTLPGrpc.EnableTLS, o.OTLPGrpc.Insecure, o.OTLPGrpc.TLS = true, false, missingCA
+			o.OTLPGrpc.EnableTLS, o.OTLPGrpc.TLS = true, missingCA
 		}, wantErr: "certificate authority"},
 		{name: "file", typ: config.OutputTypeFile},
 		{name: "hec", typ: config.OutputTypeHEC},
