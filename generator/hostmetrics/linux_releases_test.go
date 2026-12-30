@@ -109,6 +109,7 @@ func TestPagesOfRedHat8(t *testing.T) {
 		{"Red Hat Enterprise Linux", "8.10", datagen.ArchARM64, 65536},
 		{"Rocky Linux", "8.10", datagen.ArchARM64, 65536},
 		{"AlmaLinux", "8.10", datagen.ArchARM64, 65536},
+		{"CentOS Linux", "8", datagen.ArchARM64, 65536},
 		{"AlmaLinux", "8.10", datagen.ArchAMD64, 4096},
 		{"AlmaLinux", "9.6", datagen.ArchARM64, 4096},
 	} {
@@ -133,6 +134,7 @@ func TestProcessIDsFitTheRelease(t *testing.T) {
 		{"Debian GNU/Linux", "11", 4, 4194303},
 		{"Red Hat Enterprise Linux", "8.10", 4, 32767},
 		{"Rocky Linux", "8.10", 64, 65535},
+		{"CentOS Linux", "8", 64, 65535},
 		{"AlmaLinux", "9.6", 4, 4194303},
 	} {
 		t.Run(tc.name+" "+tc.version, func(t *testing.T) {

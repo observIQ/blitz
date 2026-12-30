@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -864,4 +865,53 @@ func TestLoad_OTLPGrpcTLS(t *testing.T) {
 			require.False(t, cfg.EffectiveOutputs()[0].OTLPGrpc.Insecure)
 		})
 	}
+}
+
+// The machines run what environment.os_mix lists. A mistake in it stops the start.
+func TestLoad_OSMix(t *testing.T) {
+	const base = `
+generator: {type: json, json: {workers: 1, rate: 1s}}
+output: {type: nop}
+metrics: {port: 19000}
+environment:
+  counts: {systems: 20}
+`
+	cfg, err := config.Load([]byte(base+`
+  os_mix:
+    - {os: rhel, version: "9", percent: 70}
+    - {os: windows_server, version: "2022", percent: 30}
+`), config.LoadOpts{})
+	require.NoError(t, err)
+	env, err := cfg.Environment.Build(nil, nil, nil, 0)
+	require.NoError(t, err)
+	releases := map[string]int{}
+	for _, s := range env.Systems {
+		major, _, _ := strings.Cut(s.OSInfo.Version, ".")
+		releases[s.OSInfo.Name+" "+major]++
+	}
+	require.Equal(t, map[string]int{"Red Hat Enterprise Linux 9": 14, "Microsoft Windows Server 2022 10": 6}, releases)
+
+	for mix, want := range map[string]string{
+		"[{os: rhel, version: 9}, {os: ubuntu, version: '22.04'}]": "",
+		"[{os: windows_server, version: 2022, percent: 100}]":      "",
+		"[{os: rhel, version: 9.10}]":                              `environment.os_mix[0] (rhel): version 9.1 is not text: put it in quotes, such as version: "9.10"`,
+		"[{os: ubuntu, version: 22.04}]":                           "environment.os_mix[0] (ubuntu): version 22.04 is not text",
+		"[{os: rhel, percentage: 100}]":                            `environment.os_mix[0] (rhel): unknown key "percentage", want os, version and percent`,
+		"[{version: '9'}]":                                         "environment.os_mix[0] has no os",
+		"[{os: rhel, percent: 0}]":                                 "environment.os_mix[0] (rhel): percent must be above 0, got 0",
+		"[{os: rhel, percent: 33.5}, {os: debian, percent: 66}]":   "add up to 99.5, not to 100",
+		"[{os: rhel, percent: 99}, {os: debian, percent: 1}]":      "environment.os_mix[1] (debian): 1% of 20 systems is no machine",
+		"[]": "environment.os_mix is empty: list the systems, or leave it out",
+	} {
+		_, err := config.Load([]byte(base+"  os_mix: "+mix+"\n"), config.LoadOpts{})
+		if want == "" {
+			require.NoError(t, err, mix)
+			continue
+		}
+		require.ErrorContains(t, err, want, mix)
+	}
+
+	// The generators count as well.
+	_, err = config.LoadModules([]byte(base+"  os_mix: [{os: esxi}]\n"), config.EmbedOpts{LogConsumer: &mockConsumer{}})
+	require.ErrorContains(t, err, "environment.os_mix lists no system for a server that runs applications, which a generator needs")
 }

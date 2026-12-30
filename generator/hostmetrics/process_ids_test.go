@@ -60,7 +60,7 @@ func idsOf(s *datagen.SystemIdentity) (lowest, highest, multiple int64) {
 	case s.Arch == datagen.ArchARM32 || s.Arch == datagen.ArchPPC32 || s.Arch == datagen.ArchX86:
 		return 300, 32767, 1
 	case s.OSInfo.Type == datagen.OSXenDom0 || s.OSInfo.Type == datagen.OSNutanixAHV,
-		isRedHat(s.OSInfo.Name) && strings.HasPrefix(s.OSInfo.Version, "8."):
+		isRedHat(s.OSInfo.Name) && strings.HasPrefix(s.OSInfo.Version+".", "8."):
 		return 300, min(perCore, 1<<22) - 1, 1
 	}
 	return 300, 1<<22 - 1, 1

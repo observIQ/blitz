@@ -249,7 +249,7 @@ func TestOSReleasesAreComplete(t *testing.T) {
 			require.True(t, slices.ContainsFunc(c.Families, func(f *osFamily) bool { return f.OS == os }), os)
 		}
 	}
-	for _, id := range []string{"rocky", "almalinux"} {
+	for _, id := range []string{"rocky", "almalinux", "centos"} {
 		require.NotNil(t, c.family(id))
 	}
 	require.True(t, slices.ContainsFunc(c.family("windows_server").Releases, func(rel *osReleaseRow) bool {

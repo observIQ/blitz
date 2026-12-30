@@ -98,6 +98,9 @@ func osReleaseTable(c *osCatalog) string {
 				notes = append(notes, fmt.Sprintf("- `%s`: its files have the build `%s`.", rel.ID, rel.FilesBuild))
 			}
 		}
+		if f.ListedOnly {
+			notes = append(notes, "- Machines run it only where [`environment.os_mix`](environment.md#choosing-the-operating-systems) lists it.")
+		}
 		if len(notes) > 0 {
 			fmt.Fprintf(&b, "\n%s\n", strings.Join(notes, "\n"))
 		}

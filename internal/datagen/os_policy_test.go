@@ -176,7 +176,7 @@ func TestNoNeedChangesTheDistribution(t *testing.T) {
 // choose any distribution. So whoever adds a release has to record its Samba first.
 func TestTheNewestReleasesHaveSambaValues(t *testing.T) {
 	for _, f := range osReleases().Families {
-		if f.OS != OSLinux {
+		if f.OS != OSLinux || f.ListedOnly {
 			continue
 		}
 		for _, arch := range []Arch{ArchAMD64, ArchARM64} {

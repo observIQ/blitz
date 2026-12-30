@@ -39,6 +39,7 @@ func TestProcessesFitTheServicesAndApplications(t *testing.T) {
 		{"Red Hat Enterprise Linux", "10.3", "/usr/bin/redis-server", httpd, "apache", []string{redHatDB, mysqld, dockerd, redHat17}, "root", "nginx"},
 		{"Rocky Linux", "10.3", "/usr/bin/redis-server", httpd, "apache", []string{redHatDB, mysqld, dockerd, redHat17}, "root", "nginx"},
 		{"AlmaLinux", "10.3", "/usr/bin/redis-server", httpd, "apache", []string{redHatDB, mysqld, dockerd, redHat17}, "root", "nginx"},
+		{"CentOS Linux", "8", "/usr/bin/redis-server", httpd, "apache", []string{postmaster, mysqld, dockerd, "/usr/lib/jvm/temurin-17-jdk" + java}, "root", "nginx"},
 		{"Fedora Linux", "45", "/usr/bin/redis-server", httpd, "apache", []string{
 			redHatDB, mysqld, redHat17,
 			dockerd + " --selinux-enabled --userland-proxy-path /usr/bin/docker-proxy --init-path /usr/bin/tini-static",
@@ -86,9 +87,13 @@ func TestProcessesFitTheServicesAndApplications(t *testing.T) {
 				if v.Name == "neutron-openvswitch-agent" {
 					executable = kernelName(executable) // the name of a script
 				}
+				group := "0::/system.slice/" + unit
+				if tc.name == "CentOS Linux" {
+					group = "" // it has the old control groups
+				}
 				for _, p := range ps {
 					owner := p.text("process.owner")
-					if p.text("process.cgroup") != "0::/system.slice/"+unit || p.text("process.executable.name") != executable {
+					if p.text("process.cgroup") != group || p.text("process.executable.name") != executable {
 						continue
 					}
 					if line := p.text("process.command_line"); line != "" {

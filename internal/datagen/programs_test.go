@@ -119,6 +119,17 @@ func TestProgramsAreThoseOfTheRelease(t *testing.T) {
 		{"Red Hat Enterprise Linux", "9.4", AppRedis, "6.2.7", "/usr/bin/redis-server"},
 		{"AlmaLinux", "9.8", AppPostgreSQL, "13.23", "/usr/bin/postmaster"},
 		{"AlmaLinux", "9.9", AppPostgreSQL, "13.23", "/usr/bin/postgres"},
+		{"CentOS Linux", "8", AppPostgreSQL, "10.17", "/usr/bin/postmaster"},
+		{"CentOS Linux", "8", AppMySQL, "8.0.26", "/usr/libexec/mysqld"},
+		{"CentOS Linux", "8", AppDocker, "26.1.0 26.1.1 26.1.2 26.1.3", "/usr/bin/dockerd"},
+		{"CentOS Linux", "8", AppOpenJDK, "17.0.1 17.0.2 17.0.3", "/usr/lib/jvm/temurin-17-jdk/bin/java"},
+		{"CentOS Linux", "8", AppNginx, "1.14.1", "/usr/sbin/nginx"},
+		{"CentOS Linux", "8", AppFirefox, "91.3.0 91.4.0", "/usr/lib64/firefox/firefox"},
+		{"CentOS Linux", "8", AppThunderbird, "91.3.0 91.4.0", "/usr/lib64/thunderbird/thunderbird"},
+		{"CentOS Linux", "8", AppLibreOffice, "6.4.7.2", "/usr/lib64/libreoffice/program/soffice"},
+		{"CentOS Linux", "8", AppGIMP, "2.8.22", "/usr/bin/gimp"},
+		{"CentOS Linux", "8", AppSlack, "4.50.143", "/usr/lib/slack/slack"},
+		{"CentOS Linux", "8", ProgramBus, "", "/usr/bin/dbus-daemon"},
 		{"Fedora Linux", "42", AppNginx, "1.26.3 1.30.1", "/usr/sbin/nginx"},
 		{"Fedora Linux", "44", ProgramNetworkManager, "", "/usr/bin/NetworkManager"},
 		{"FreeBSD", "14.4-RELEASE", AppPostgreSQL, "16.15 16.16", "/usr/local/bin/postgres"},
@@ -173,6 +184,8 @@ func TestProgramsOnARM64(t *testing.T) {
 		{"Ubuntu", "22.04.5", AppThunderbird, "140.7.1", "/usr/lib/thunderbird", false},
 		{"Debian GNU/Linux", "11", AppMySQL, "8.4.0", "", true},
 		{"Debian GNU/Linux", "13", AppMySQL, "8.4.13", "", true},
+		{"CentOS Linux", "8", AppLibreOffice, "26.8.4.1", "/var/lib/flatpak/app/org.libreoffice.LibreOffice", false},
+		{"CentOS Linux", "8", AppFirefox, "91.4.0", "/usr/lib64/firefox", false},
 		{"Ubuntu", "26.04.1", AppMySQL, "8.4.13.1", "", false},
 		{"OpenBSD", "8.0", AppNginx, "1.30.9", "", true},
 		{"OpenBSD", "7.9", AppPostgreSQL, "18.6", "", true},
@@ -252,6 +265,16 @@ func TestARequiredProgramFindsAHost(t *testing.T) {
 		archs[env.SystemFor("k", 0, other).Arch]++
 	}
 	require.Positive(t, archs[ArchARM64], "the others keep their processor")
+}
+
+// The same goes for a machine of a listed release.
+func TestARequiredProgramOnAListedRelease(t *testing.T) {
+	entries, err := parseOSMix([]OSShare{{OS: "centos", Version: "8"}}, 1)
+	require.NoError(t, err)
+	for app, want := range map[string]Arch{AppSlack: ArchAMD64, AppFirefox: ArchARM64} {
+		q := osQuery{os: OSLinux, role: RoleWorkstation, listed: entries[0], apps: []string{app}}
+		require.Equal(t, want, osPolicy{}.fitArch(q, ArchARM64), app)
+	}
 }
 
 // A caller cannot change what the next one gets.

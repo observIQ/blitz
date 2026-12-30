@@ -923,6 +923,48 @@
    ]
   },
   {
+   "id": "centos",
+   "os": "linux",
+   "name": "CentOS Linux",
+   "listed_only": true,
+   "build_arch": {
+    "amd64": "x86_64",
+    "arm64": "aarch64"
+   },
+   "lines": [
+    {
+     "id": "8",
+     "released": "2019-09-24",
+     "support_ends": "2021-12-31",
+     "sources": [
+      "https://endoflife.date/api/v1/products/centos/"
+     ]
+    }
+   ],
+   "releases": [
+    {
+     "id": "8.5.2111",
+     "released": "2021-11-16",
+     "support_ends": "2021-12-31",
+     "line": "8",
+     "version": "8",
+     "description": "CentOS Linux 8",
+     "sources": [
+      "https://vault.centos.org/8.5.2111/BaseOS/",
+      "https://www.centos.org/centos-linux-eol/",
+      "https://endoflife.date/api/v1/products/centos/"
+     ],
+     "note": "The last release of CentOS Linux, which is not CentOS Stream. The build is its last kernel.",
+     "builds": [
+      {
+       "date": "2021-12-22",
+       "build": "4.18.0-348.7.1.el8_5.{arch}"
+      }
+     ]
+    }
+   ]
+  },
+  {
    "id": "fedora",
    "os": "linux",
    "name": "Fedora Linux",

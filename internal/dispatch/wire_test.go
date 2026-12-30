@@ -81,11 +81,11 @@ func TestBindGeneratorsNeedsAMachineForEveryPlacement(t *testing.T) {
 	err := BindGenerators(env, []config.Generator{
 		{Type: config.GeneratorTypePostgres, Machine: "db"}, {Type: config.GeneratorTypeJSON, Machine: "db"},
 	})
-	require.EqualError(t, err, `the environment has no host free for the generators placed on machine "db"`)
+	require.EqualError(t, err, `the environment has no host free for the generators placed on machine "db", which need a server that runs PostgreSQL`)
 
 	// Two placements also need two hosts.
 	err = BindGenerators(env, []config.Generator{
 		{Type: config.GeneratorTypeJSON, Machine: "x"}, {Type: config.GeneratorTypeJSON, Machine: "y"},
 	})
-	require.EqualError(t, err, `the environment has no host free for the generators placed on machine "y"`)
+	require.EqualError(t, err, `the environment has no host free for the generators placed on machine "y", which need a server that runs applications`)
 }
