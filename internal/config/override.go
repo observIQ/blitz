@@ -200,16 +200,16 @@ func otlpGrpcTLSOverrides() []*Override {
 			Field:   "output.otlp-grpc.tls.insecure",
 			Flag:    "otlp-grpc-tls-insecure",
 			Env:     "BLITZ_OUTPUT_OTLP_GRPC_TLS_INSECURE",
-			Usage:   "whether to use insecure credentials (no TLS) for OTLP gRPC connections",
-			Default: true,
+			Usage:   "turn TLS off for OTLP gRPC connections, an error together with enableTLS. To skip only the certificate check, use skipVerify",
+			Default: false,
 		},
 		// Also bind flattened keys for inline TLS fields, using the same flags
 		{
 			Field:   "output.otlp-grpc.insecure",
 			Flag:    "otlp-grpc-tls-insecure",
 			Env:     "BLITZ_OUTPUT_OTLP_GRPC_TLS_INSECURE",
-			Usage:   "whether to use insecure credentials (no TLS) for OTLP gRPC connections",
-			Default: true,
+			Usage:   "turn TLS off for OTLP gRPC connections, an error together with enableTLS. To skip only the certificate check, use skipVerify",
+			Default: false,
 		},
 		{
 			Field:   "output.otlp-grpc.tls.cert",

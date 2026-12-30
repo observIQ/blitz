@@ -517,7 +517,6 @@ blitz --generator-type=filegen \
   --output-otlp-grpc-host=secure-collector.example.com \
   --output-otlp-grpc-port=4317 \
   --output-otlp-grpc-enable-tls=true \
-  --otlp-grpc-tls-insecure=false \
   --otlp-grpc-tls-cert=/path/to/client.crt \
   --otlp-grpc-tls-key=/path/to/client.key
 ```
@@ -534,7 +533,6 @@ blitz --generator-type=filegen \
   --output-otlp-grpc-host=secure-collector.example.com \
   --output-otlp-grpc-port=4317 \
   --output-otlp-grpc-enable-tls=true \
-  --otlp-grpc-tls-insecure=false \
   --otlp-grpc-tls-cert=/path/to/client.crt \
   --otlp-grpc-tls-key=/path/to/client.key
 ```

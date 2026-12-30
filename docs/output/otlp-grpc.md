@@ -38,12 +38,14 @@ stays as it is.
 
 ### TLS Configuration
 
-By default, OTLP gRPC uses insecure credentials (no TLS). To enable TLS, set `insecure` to `false` and provide certificate and key files.
+By default, the output sends plain text. Set `enableTLS: true` to use TLS. The output then checks the certificate of the server against the root CAs of the host, or against `tls.ca` when that is set. `tls.cert` and `tls.key` are needed only when the server asks for a client certificate.
+
+`tls.insecure` turns TLS off, so a config that sets both `enableTLS` and `tls.insecure` to `true` is rejected. To use TLS but skip the check of the server certificate, set `tls.skipVerify` instead. Without `enableTLS`, the output sends plain text whatever `tls.insecure` says.
 
 | YAML Path | Flag Name | Environment Variable | Default | Description |
 |-----------|-----------|---------------------|---------|-------------|
 | `output.otlp-grpc.enableTLS` | `--output-otlp-grpc-enable-tls` | `BLITZ_OUTPUT_OTLP_GRPC_ENABLE_TLS` | `false` | Enable TLS for OTLP gRPC connections |
-| `output.otlp-grpc.tls.insecure` | `--otlp-grpc-tls-insecure` | `BLITZ_OUTPUT_OTLP_GRPC_TLS_INSECURE` | `true` | Whether to use insecure credentials (no TLS). When `true`, TLS is not used. When `false` and TLS certificates are provided, TLS will be enabled |
+| `output.otlp-grpc.tls.insecure` | `--otlp-grpc-tls-insecure` | `BLITZ_OUTPUT_OTLP_GRPC_TLS_INSECURE` | `false` | Turns TLS off. An error together with `enableTLS: true` |
 | `output.otlp-grpc.tls.cert` | `--otlp-grpc-tls-cert` | `BLITZ_OUTPUT_OTLP_GRPC_TLS_CERT` | `""` | Path to the TLS certificate file (PEM format) |
 | `output.otlp-grpc.tls.key` | `--otlp-grpc-tls-key` | `BLITZ_OUTPUT_OTLP_GRPC_TLS_KEY` | `""` | Path to the TLS private key file (PEM format) |
 | `output.otlp-grpc.tls.ca` | `--otlp-grpc-tls-ca` | `BLITZ_OUTPUT_OTLP_GRPC_TLS_CA` | `[]` | Paths to TLS CA certificate files (PEM format). Optional, if not provided the host's root CA set will be used |
@@ -82,7 +84,6 @@ output:
     maxExportBatchSize: 512
     enableTLS: true
     tls:
-      insecure: false
       cert: /path/to/cert.pem
       key: /path/to/key.pem
       ca:

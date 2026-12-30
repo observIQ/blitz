@@ -250,7 +250,6 @@ outputs:
     otlp-grpc:
       host: localhost
       port: 4317
-      insecure: true
 ```
 
 Notes:
@@ -595,6 +594,7 @@ Duration values (like `generator.json.rate`, `generator.winevt.rate`, or `genera
 - `output.otlp-grpc.maxQueueSize` - Must be ≥ 0
 - `output.otlp-grpc.maxExportBatchSize` - Must be ≥ 0
 - `output.otlp-grpc.batchTimeout` - Must be > 0 (duration format)
+- `output.otlp-grpc.tls.insecure` - Must not be `true` when `output.otlp-grpc.enableTLS` is `true`
 - `output.hec.batchTimeout` - Must be > 0 (duration format)
 - `output.hec.ackPollInterval` - Must be > 0 when `output.hec.enableAck` is true
 - `output.hec.ackTimeout` - Must be > 0 when `output.hec.enableAck` is true
@@ -681,6 +681,7 @@ output:
     host: logs.example.com
     port: 9090
     workers: 3
+    enableTLS: true
     tls:
       cert: /path/to/cert.pem
       key: /path/to/key.pem
@@ -715,6 +716,7 @@ Or with command-line flags:
 ./blitz --output-type tcp \
   --output-tcp-host logs.example.com \
   --output-tcp-port 9090 \
+  --output-tcp-enable-tls \
   --output-tcp-tls-cert /path/to/cert.pem \
   --output-tcp-tls-key /path/to/key.pem \
   --output-tcp-tls-ca /path/to/ca.pem \
@@ -730,8 +732,8 @@ output:
     host: collector.example.com
     port: 4317
     workers: 3
+    enableTLS: true
     tls:
-      insecure: false
       cert: /path/to/cert.pem
       key: /path/to/key.pem
       ca:
@@ -745,7 +747,7 @@ Or with command-line flags:
 ./blitz --output-type otlp-grpc \
   --output-otlp-grpc-host collector.example.com \
   --output-otlp-grpc-port 4317 \
-  --otlp-grpc-tls-insecure=false \
+  --output-otlp-grpc-enable-tls \
   --otlp-grpc-tls-cert /path/to/cert.pem \
   --otlp-grpc-tls-key /path/to/key.pem \
   --otlp-grpc-tls-ca /path/to/ca.pem \

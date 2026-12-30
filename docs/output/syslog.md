@@ -39,7 +39,7 @@ The header's hostname is `hostname` when set, else the record's host (its `host.
 
 ### TLS Configuration (TCP transport only)
 
-TLS is disabled by default. To enable TLS for Syslog over TCP, set `enableTLS: true` and provide certificate and key.
+TLS is disabled by default. To enable TLS for Syslog over TCP, set `enableTLS: true`. The server's certificate has to name the configured `host`, unless `tls.skipVerify` is on. A certificate and its private key are needed only when the server asks for a client certificate.
 
 | YAML Path | Flag Name | Environment Variable | Default | Description |
 |-----------|-----------|---------------------|---------|-------------|

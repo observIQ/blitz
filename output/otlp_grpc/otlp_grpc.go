@@ -134,7 +134,8 @@ func WithMaxExportBatchSize(size int) OTLPGrpcOption {
 	}
 }
 
-// WithInsecure sets whether to use insecure credentials (no TLS)
+// WithInsecure sets whether to send plain text even with a TLS configuration.
+// It is off by default.
 func WithInsecure(insecure bool) OTLPGrpcOption {
 	return func(cfg *OTLPGrpcConfig) error {
 		cfg.insecure = insecure
@@ -142,7 +143,8 @@ func WithInsecure(insecure bool) OTLPGrpcOption {
 	}
 }
 
-// WithTLSConfig sets the TLS configuration for secure connections
+// WithTLSConfig sets the TLS configuration, which turns TLS on. Without one the
+// output sends plain text.
 func WithTLSConfig(tlsConfig *tls.Config) OTLPGrpcOption {
 	return func(cfg *OTLPGrpcConfig) error {
 		cfg.tlsConfig = tlsConfig
@@ -201,7 +203,6 @@ func New(logger *zap.Logger, opts ...OTLPGrpcOption) (*OTLPGrpc, error) {
 		requestTimeout:     DefaultOTLPGrpcRequestTimeout,
 		maxQueueSize:       DefaultOTLPGrpcMaxQueueSize,
 		maxExportBatchSize: DefaultOTLPGrpcMaxExportBatchSize,
-		insecure:           true,
 	}
 
 	// Apply options
@@ -271,8 +272,7 @@ func New(logger *zap.Logger, opts ...OTLPGrpcOption) (*OTLPGrpc, error) {
 		zap.Duration("request_timeout", otlp.requestTimeout),
 		zap.Int("max_queue_size", otlp.maxQueueSize),
 		zap.Int("max_export_batch_size", otlp.maxExportBatchSize),
-		zap.Bool("insecure", cfg.insecure),
-		zap.Bool("tls_enabled", cfg.tlsConfig != nil),
+		zap.Bool("tls_enabled", cfg.tlsConfig != nil && !cfg.insecure),
 	)
 
 	// Register observable metrics (queue_size)
@@ -722,12 +722,9 @@ func (o *OTLPGrpc) connect() (*grpc.ClientConn, error) {
 
 	var opts []grpc.DialOption
 
-	// Configure transport credentials based on insecure flag and TLS config
 	if o.insecure || o.tlsConfig == nil {
-		// Use insecure credentials (no TLS)
 		opts = append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	} else {
-		// Use TLS credentials
 		tlsCreds := credentials.NewTLS(o.tlsConfig)
 		opts = append(opts, grpc.WithTransportCredentials(tlsCreds))
 	}

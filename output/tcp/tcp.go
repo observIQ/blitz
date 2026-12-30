@@ -65,7 +65,9 @@ type TCP struct {
 	metrics       *output.Metrics
 }
 
-// New creates a new TCP output instance
+// New creates a new TCP output instance. A nil tlsConfig sends plain text. When
+// tlsConfig has no ServerName, the server's certificate has to name host.
+// New does not write to tlsConfig.
 func New(logger *zap.Logger, host, port string, workers int, tlsConfig *tls.Config, tel embed.TelemetrySettings) (*TCP, error) {
 	if logger == nil {
 		return nil, fmt.Errorf("logger cannot be nil")
@@ -83,6 +85,12 @@ func New(logger *zap.Logger, host, port string, workers int, tlsConfig *tls.Conf
 	m, err := output.NewMetrics(tel.MeterProvider)
 	if err != nil {
 		return nil, fmt.Errorf("build output metrics: %w", err)
+	}
+
+	// tls.Client needs the name to check the certificate against.
+	if tlsConfig != nil && tlsConfig.ServerName == "" {
+		tlsConfig = tlsConfig.Clone()
+		tlsConfig.ServerName = host
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -305,7 +313,11 @@ func (t *TCP) connect() (net.Conn, error) {
 	// If TLS is configured, upgrade the connection to TLS
 	if t.tlsConfig != nil {
 		tlsConn := tls.Client(conn, t.tlsConfig)
-		if err := tlsConn.Handshake(); err != nil {
+		// A server that does not speak TLS may never answer. The context is not
+		// t.ctx because Stop connects again to drain after it has cancelled that.
+		ctx, cancel := context.WithTimeout(context.Background(), DefaultTCPWriteTimeout)
+		defer cancel()
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			if closeErr := conn.Close(); closeErr != nil {
 				t.logger.Error("Failed to close connection after TLS handshake error",
 					zap.Error(closeErr))

@@ -60,15 +60,11 @@ type TLS struct {
 	// InsecureSkipVerify is true, crypto/tls accepts any certificate presented by the server and any host name in that
 	// certificate.
 	//
-	// It is also used to signal that clients, like the agent metrics pipeline, should connect to the server with
-	// tls.insecure set to true.
-	//
 	// In this mode, TLS is susceptible to machine-in-the-middle attacks. This should be used only for testing only.
 	InsecureSkipVerify bool `mapstructure:"skipVerify" yaml:"skipVerify,omitempty"`
 
-	// Insecure controls whether TLS should be used at all for gRPC clients. When true, gRPC clients will use
-	// insecure credentials (no TLS). When false and TLS is configured, gRPC clients will use TLS credentials.
-	// This field is only used for gRPC clients and has no effect for TCP connections.
+	// Insecure turns TLS off for the OTLP gRPC output, which rejects it together with its EnableTLS.
+	// Everything else that uses TLS ignores it.
 	Insecure bool `mapstructure:"insecure" yaml:"insecure,omitempty"`
 }
 

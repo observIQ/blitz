@@ -626,11 +626,8 @@ func buildOutput(logger *zap.Logger, out config.Output, tel embed.TelemetrySetti
 		if out.OTLPGrpc.MaxExportBatchSize > 0 {
 			opts = append(opts, otlpgrpc.WithMaxExportBatchSize(out.OTLPGrpc.MaxExportBatchSize))
 		}
-		// Set insecure flag
-		opts = append(opts, otlpgrpc.WithInsecure(out.OTLPGrpc.Insecure))
 		opts = append(opts, otlpgrpc.WithTelemetry(tel))
-		// If TLS is enabled and not insecure, set up TLS
-		if out.OTLPGrpc.EnableTLS && !out.OTLPGrpc.Insecure {
+		if out.OTLPGrpc.EnableTLS {
 			var tlsConfig *tls.Config
 			tlsConfig, err = out.OTLPGrpc.TLS.Convert()
 			if err != nil {

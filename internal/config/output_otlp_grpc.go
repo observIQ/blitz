@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"time"
 )
@@ -39,8 +40,8 @@ type OTLPGrpcOutputConfig struct {
 	// MaxExportBatchSize is the maximum batch size for export
 	MaxExportBatchSize int `yaml:"maxExportBatchSize,omitempty" mapstructure:"maxExportBatchSize,omitempty"`
 
-	// EnableTLS enables TLS for OTLP gRPC connections. When true, the TLS configuration will be used.
-	// Note: This is separate from the TLS.Insecure field, which controls whether to use insecure credentials (no TLS).
+	// EnableTLS enables TLS for OTLP gRPC connections, set up by TLS. It cannot be combined with
+	// TLS.Insecure, which turns TLS off.
 	EnableTLS bool `yaml:"enableTLS,omitempty" mapstructure:"enableTLS,omitempty"`
 
 	TLS `yaml:",inline"`
@@ -74,6 +75,10 @@ func (c *OTLPGrpcOutputConfig) Validate() error {
 
 	if c.RequestTimeout < 0 {
 		return fmt.Errorf("OTLP gRPC output request timeout cannot be negative, got %s", c.RequestTimeout)
+	}
+
+	if c.EnableTLS && c.Insecure {
+		return errors.New("OTLP gRPC output: enableTLS and tls.insecure cannot both be true: tls.insecure turns TLS off, while tls.skipVerify skips only the check of the server certificate")
 	}
 
 	if c.EnableTLS {
