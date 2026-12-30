@@ -51,19 +51,19 @@ func TestOTLPGrpc_ExportSettlesBatches(t *testing.T) {
 		}
 		ls, lp := held(t)
 		lb := newLogBatch(10, 0)
-		lb.add(&logspb.LogRecord{}, ls)
+		lb.add(&logspb.LogRecord{}, &resource{}, ls)
 		_ = o.sendBatch(mockLogsClient{err: lErr}, lb)
 		requireSettled(t, lp, !fail)
 
 		ms, mp := held(t)
 		mb := newMetricBatch(10, 0)
-		mb.add(&metricspb.Metric{}, ms)
+		mb.add(&metricspb.Metric{}, &resource{}, ms)
 		_ = o.sendMetricBatch(mockMetricsClient{err: mErr}, mb)
 		requireSettled(t, mp, !fail)
 
 		ts, tp := held(t)
 		tb := newTraceBatch(10, 0)
-		tb.add(&tracepb.Span{}, ts)
+		tb.add(&tracepb.Span{}, &resource{}, ts)
 		_ = o.sendTraceBatch(mockTraceClient{err: tErr}, tb)
 		requireSettled(t, tp, !fail)
 	}
@@ -76,9 +76,9 @@ func TestOTLPGrpc_BatchFailReleasesUnsent(t *testing.T) {
 	ms, mp := held(t)
 	ts, tp := held(t)
 	lb, mb, tb := newLogBatch(10, 0), newMetricBatch(10, 0), newTraceBatch(10, 0)
-	lb.add(&logspb.LogRecord{}, ls)
-	mb.add(&metricspb.Metric{}, ms)
-	tb.add(&tracepb.Span{}, ts)
+	lb.add(&logspb.LogRecord{}, &resource{}, ls)
+	mb.add(&metricspb.Metric{}, &resource{}, ms)
+	tb.add(&tracepb.Span{}, &resource{}, ts)
 
 	lb.fail(errStopped)
 	mb.fail(errStopped)
@@ -318,9 +318,9 @@ func TestOTLPGrpc_FailQueuedReleasesEverySignal(t *testing.T) {
 	ls, lp := held(t)
 	ms, mp := held(t)
 	ts, tp := held(t)
-	o.dataChan <- queued[*logspb.LogRecord]{v: &logspb.LogRecord{}, sent: ls}
-	o.metricChan <- queued[*metricspb.Metric]{v: &metricspb.Metric{}, sent: ms}
-	o.traceChan <- queued[*tracepb.Span]{v: &tracepb.Span{}, sent: ts}
+	o.dataChan <- queued[*logspb.LogRecord]{v: &logspb.LogRecord{}, resource: &resource{}, sent: ls}
+	o.metricChan <- queued[*metricspb.Metric]{v: &metricspb.Metric{}, resource: &resource{}, sent: ms}
+	o.traceChan <- queued[*tracepb.Span]{v: &tracepb.Span{}, resource: &resource{}, sent: ts}
 	close(o.dataChan)
 	close(o.metricChan)
 	close(o.traceChan)
@@ -341,21 +341,21 @@ func TestOTLPGrpc_PartialSuccessReleasesBatch(t *testing.T) {
 	ls, lp := held(t)
 	other, op := held(t)
 	lb := newLogBatch(10, 0)
-	lb.add(&logspb.LogRecord{}, ls)
-	lb.add(&logspb.LogRecord{}, other)
+	lb.add(&logspb.LogRecord{}, &resource{}, ls)
+	lb.add(&logspb.LogRecord{}, &resource{}, other)
 	require.NoError(t, o.sendBatch(mockLogsClient{rejected: 1}, lb))
 	requireSettled(t, lp, false)
 	requireSettled(t, op, false)
 
 	ms, mp := held(t)
 	mb := newMetricBatch(10, 0)
-	mb.add(&metricspb.Metric{}, ms)
+	mb.add(&metricspb.Metric{}, &resource{}, ms)
 	require.NoError(t, o.sendMetricBatch(mockMetricsClient{rejected: 1}, mb))
 	requireSettled(t, mp, false)
 
 	ts, tp := held(t)
 	tb := newTraceBatch(10, 0)
-	tb.add(&tracepb.Span{}, ts)
+	tb.add(&tracepb.Span{}, &resource{}, ts)
 	require.NoError(t, o.sendTraceBatch(mockTraceClient{rejected: 1}, tb))
 	requireSettled(t, tp, false)
 }
@@ -374,9 +374,9 @@ func queuedOutput(t *testing.T, n int) (*OTLPGrpc, []count.Permit) {
 		ls, lp := held(t)
 		ms, mp := held(t)
 		ts, tp := held(t)
-		o.dataChan <- queued[*logspb.LogRecord]{v: &logspb.LogRecord{}, sent: ls}
-		o.metricChan <- queued[*metricspb.Metric]{v: &metricspb.Metric{}, sent: ms}
-		o.traceChan <- queued[*tracepb.Span]{v: &tracepb.Span{}, sent: ts}
+		o.dataChan <- queued[*logspb.LogRecord]{v: &logspb.LogRecord{}, resource: &resource{}, sent: ls}
+		o.metricChan <- queued[*metricspb.Metric]{v: &metricspb.Metric{}, resource: &resource{}, sent: ms}
+		o.traceChan <- queued[*tracepb.Span]{v: &tracepb.Span{}, resource: &resource{}, sent: ts}
 		permits = append(permits, lp, mp, tp)
 	}
 	close(o.dataChan)
@@ -445,9 +445,9 @@ func TestOTLPGrpc_FailedFinalFlushReleasesAndLogs(t *testing.T) {
 			ls, lp := held(t)
 			ms, mp := held(t)
 			ts, tp := held(t)
-			lb.add(&logspb.LogRecord{}, ls)
-			mb.add(&metricspb.Metric{}, ms)
-			tb.add(&tracepb.Span{}, ts)
+			lb.add(&logspb.LogRecord{}, &resource{}, ls)
+			mb.add(&metricspb.Metric{}, &resource{}, ms)
+			tb.add(&tracepb.Span{}, &resource{}, ts)
 
 			o.flushAll(mockLogsClient{err: fail[0]}, mockMetricsClient{err: fail[1]}, mockTraceClient{err: fail[2]},
 				lb, mb, tb, 0)

@@ -9,13 +9,12 @@ import (
 	"github.com/observiq/blitz/output"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
-	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 )
 
 // WriteMetric sends a metric record to the OTLP gRPC output for processing by workers.
 func (o *OTLPGrpc) WriteMetric(ctx context.Context, data output.MetricRecord) error {
-	item := hold(ctx, convertMetricRecord(data))
+	item := hold(ctx, convertMetricRecord(data), o.resources.of(data.Metadata.Resource))
 
 	select {
 	case o.metricChan <- item:
@@ -30,7 +29,7 @@ func (o *OTLPGrpc) WriteMetric(ctx context.Context, data output.MetricRecord) er
 
 // WriteTrace sends a trace record to the OTLP gRPC output for processing by workers.
 func (o *OTLPGrpc) WriteTrace(ctx context.Context, data output.TraceRecord) error {
-	item := hold(ctx, convertTraceRecord(data))
+	item := hold(ctx, convertTraceRecord(data), o.resources.of(data.Metadata.Resource))
 
 	select {
 	case o.traceChan <- item:
@@ -189,6 +188,8 @@ func anyMapToKeyValues(m map[string]any) []*commonpb.KeyValue {
 
 func toAnyValueSimple(v any) *commonpb.AnyValue {
 	switch x := v.(type) {
+	case nil:
+		return nil
 	case string:
 		return &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: x}}
 	case int:
@@ -234,49 +235,36 @@ func hexByte(c byte) byte {
 	}
 }
 
-// buildMetricRequest builds an OTLP ExportMetricsServiceRequest from prepared metrics.
-func buildMetricRequest(metrics []*metricspb.Metric, resource map[string]any) *metricspb.ResourceMetrics {
-	resourceAttrs := make([]*commonpb.KeyValue, 0, len(resource)+1)
-	resourceAttrs = append(resourceAttrs, &commonpb.KeyValue{
-		Key:   "service.name",
-		Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: "blitz"}},
-	})
-	resourceAttrs = append(resourceAttrs, anyMapToKeyValues(resource)...)
-
-	return &metricspb.ResourceMetrics{
-		Resource: &resourcepb.Resource{
-			Attributes: resourceAttrs,
-		},
-		ScopeMetrics: []*metricspb.ScopeMetrics{
-			{
-				Metrics: metrics,
-			},
-		},
+// buildMetricRequest builds one OTLP ResourceMetrics for each resource from prepared
+// metrics. from has the resource of each metric.
+func buildMetricRequest(metrics []*metricspb.Metric, from []*resource) []*metricspb.ResourceMetrics {
+	var entries []*metricspb.ResourceMetrics
+	for _, g := range groupByResource(metrics, from) {
+		entries = append(entries, &metricspb.ResourceMetrics{
+			Resource:     g.resource.pb,
+			ScopeMetrics: []*metricspb.ScopeMetrics{{Metrics: g.records}},
+		})
 	}
+	return entries
 }
 
-// buildTraceRequest builds an OTLP ResourceSpans from prepared spans.
-func buildTraceRequest(spans []*tracepb.Span) *tracepb.ResourceSpans {
-	return &tracepb.ResourceSpans{
-		Resource: &resourcepb.Resource{
-			Attributes: []*commonpb.KeyValue{
-				{
-					Key:   "service.name",
-					Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: "blitz"}},
-				},
-			},
-		},
-		ScopeSpans: []*tracepb.ScopeSpans{
-			{
-				Spans: spans,
-			},
-		},
+// buildTraceRequest builds one OTLP ResourceSpans for each resource from prepared spans.
+// from has the resource of each span.
+func buildTraceRequest(spans []*tracepb.Span, from []*resource) []*tracepb.ResourceSpans {
+	var entries []*tracepb.ResourceSpans
+	for _, g := range groupByResource(spans, from) {
+		entries = append(entries, &tracepb.ResourceSpans{
+			Resource:   g.resource.pb,
+			ScopeSpans: []*tracepb.ScopeSpans{{Spans: g.records}},
+		})
 	}
+	return entries
 }
 
 // metricBatch holds a batch of metrics to be sent
 type metricBatch struct {
 	metrics []*metricspb.Metric
+	from    []*resource // of each metric
 	sends   count.Sends
 	maxSize int
 	timer   *time.Timer
@@ -285,13 +273,15 @@ type metricBatch struct {
 func newMetricBatch(maxSize int, timeout time.Duration) *metricBatch {
 	return &metricBatch{
 		metrics: make([]*metricspb.Metric, 0, maxSize),
+		from:    make([]*resource, 0, maxSize),
 		maxSize: maxSize,
 		timer:   time.NewTimer(timeout),
 	}
 }
 
-func (b *metricBatch) add(m *metricspb.Metric, sent func(error)) {
+func (b *metricBatch) add(m *metricspb.Metric, res *resource, sent func(error)) {
 	b.metrics = append(b.metrics, m)
+	b.from = append(b.from, res)
 	if sent != nil {
 		b.sends = append(b.sends, sent)
 	}
@@ -299,22 +289,24 @@ func (b *metricBatch) add(m *metricspb.Metric, sent func(error)) {
 func (b *metricBatch) isFull() bool  { return len(b.metrics) >= b.maxSize }
 func (b *metricBatch) isEmpty() bool { return len(b.metrics) == 0 }
 
-func (b *metricBatch) getAndClear() ([]*metricspb.Metric, count.Sends) {
-	metrics, sends := b.metrics, b.sends
+func (b *metricBatch) getAndClear() ([]*metricspb.Metric, []*resource, count.Sends) {
+	metrics, from, sends := b.metrics, b.from, b.sends
 	b.metrics = make([]*metricspb.Metric, 0, b.maxSize)
+	b.from = make([]*resource, 0, b.maxSize)
 	b.sends = nil
-	return metrics, sends
+	return metrics, from, sends
 }
 
 // fail settles every record still in the batch as unsent.
 func (b *metricBatch) fail(err error) {
-	_, sends := b.getAndClear()
+	_, _, sends := b.getAndClear()
 	sends.Settle(err)
 }
 
 // traceBatch holds a batch of spans to be sent
 type traceBatch struct {
 	spans   []*tracepb.Span
+	from    []*resource // of each span
 	sends   count.Sends
 	maxSize int
 	timer   *time.Timer
@@ -323,13 +315,15 @@ type traceBatch struct {
 func newTraceBatch(maxSize int, timeout time.Duration) *traceBatch {
 	return &traceBatch{
 		spans:   make([]*tracepb.Span, 0, maxSize),
+		from:    make([]*resource, 0, maxSize),
 		maxSize: maxSize,
 		timer:   time.NewTimer(timeout),
 	}
 }
 
-func (b *traceBatch) add(s *tracepb.Span, sent func(error)) {
+func (b *traceBatch) add(s *tracepb.Span, res *resource, sent func(error)) {
 	b.spans = append(b.spans, s)
+	b.from = append(b.from, res)
 	if sent != nil {
 		b.sends = append(b.sends, sent)
 	}
@@ -337,15 +331,16 @@ func (b *traceBatch) add(s *tracepb.Span, sent func(error)) {
 func (b *traceBatch) isFull() bool  { return len(b.spans) >= b.maxSize }
 func (b *traceBatch) isEmpty() bool { return len(b.spans) == 0 }
 
-func (b *traceBatch) getAndClear() ([]*tracepb.Span, count.Sends) {
-	spans, sends := b.spans, b.sends
+func (b *traceBatch) getAndClear() ([]*tracepb.Span, []*resource, count.Sends) {
+	spans, from, sends := b.spans, b.from, b.sends
 	b.spans = make([]*tracepb.Span, 0, b.maxSize)
+	b.from = make([]*resource, 0, b.maxSize)
 	b.sends = nil
-	return spans, sends
+	return spans, from, sends
 }
 
 // fail settles every record still in the batch as unsent.
 func (b *traceBatch) fail(err error) {
-	_, sends := b.getAndClear()
+	_, _, sends := b.getAndClear()
 	sends.Settle(err)
 }

@@ -82,27 +82,27 @@ func TestOTLPGrpc_sendBatchesEmitSpans(t *testing.T) {
 	o := testOTLP(t)
 
 	lb := newLogBatch(10, time.Second)
-	lb.add(&logspb.LogRecord{}, func(error) {})
+	lb.add(&logspb.LogRecord{}, &resource{}, func(error) {})
 	require.NoError(t, o.sendBatch(mockLogsClient{}, lb))
 
 	lbErr := newLogBatch(10, time.Second)
-	lbErr.add(&logspb.LogRecord{}, func(error) {})
+	lbErr.add(&logspb.LogRecord{}, &resource{}, func(error) {})
 	require.Error(t, o.sendBatch(mockLogsClient{err: errors.New("boom")}, lbErr))
 
 	mb := newMetricBatch(10, time.Second)
-	mb.add(&metricspb.Metric{}, func(error) {})
+	mb.add(&metricspb.Metric{}, &resource{}, func(error) {})
 	require.NoError(t, o.sendMetricBatch(mockMetricsClient{}, mb))
 
 	mbErr := newMetricBatch(10, time.Second)
-	mbErr.add(&metricspb.Metric{}, func(error) {})
+	mbErr.add(&metricspb.Metric{}, &resource{}, func(error) {})
 	require.Error(t, o.sendMetricBatch(mockMetricsClient{err: errors.New("boom")}, mbErr))
 
 	tb := newTraceBatch(10, time.Second)
-	tb.add(&tracepb.Span{}, func(error) {})
+	tb.add(&tracepb.Span{}, &resource{}, func(error) {})
 	require.NoError(t, o.sendTraceBatch(mockTraceClient{}, tb))
 
 	tbErr := newTraceBatch(10, time.Second)
-	tbErr.add(&tracepb.Span{}, func(error) {})
+	tbErr.add(&tracepb.Span{}, &resource{}, func(error) {})
 	require.Error(t, o.sendTraceBatch(mockTraceClient{err: errors.New("boom")}, tbErr))
 }
 
@@ -140,13 +140,13 @@ func TestOTLPGrpc_ExportErrorRecordedOnSpan(t *testing.T) {
 	boom := errors.New("boom")
 
 	lb := newLogBatch(10, time.Second)
-	lb.add(&logspb.LogRecord{}, func(error) {})
+	lb.add(&logspb.LogRecord{}, &resource{}, func(error) {})
 	require.Error(t, o.sendBatch(mockLogsClient{err: boom}, lb))
 	mb := newMetricBatch(10, time.Second)
-	mb.add(&metricspb.Metric{}, func(error) {})
+	mb.add(&metricspb.Metric{}, &resource{}, func(error) {})
 	require.Error(t, o.sendMetricBatch(mockMetricsClient{err: boom}, mb))
 	tb := newTraceBatch(10, time.Second)
-	tb.add(&tracepb.Span{}, func(error) {})
+	tb.add(&tracepb.Span{}, &resource{}, func(error) {})
 	require.Error(t, o.sendTraceBatch(mockTraceClient{err: boom}, tb))
 
 	spans := rec.Ended()

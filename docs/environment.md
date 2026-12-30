@@ -758,8 +758,9 @@ Database and Samba get none, because Blitz knows no later release of them. A sys
 already runs the newest [build](os-releases.md) of its release gets none either.
 `service.version` of a deploy belongs to a made-up program such as `order-service`.
 
-> The `otlp-grpc` output does not send the generators' resource attributes yet, so
-> the versions do not show there. Gaps, rates, errors and latency do.
+> The versions are resource attributes, so they show only in the
+> [outputs that send those](embed.md#resource-attributes), such as `otlp-grpc`. Gaps,
+> rates, errors and latency show everywhere.
 
 **Time.** A fleet changes over weeks, and a run takes minutes. So `duration` stands
 for `period`: with the defaults, 10 minutes stand for 30 days, and a certificate

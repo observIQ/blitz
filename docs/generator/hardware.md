@@ -147,7 +147,7 @@ One scrape is one batch and takes one `generator.count` permit. The number of po
 | `hci_node` | up to about 350 |
 | `object_store` | 1440, since it reports all 12 of its nodes |
 
-**Outputs.** The `otlp-grpc` output does not send the resource of metrics yet, so the machines of several entries cannot be told apart there. The `stdout` output has it, and the Prometheus outputs label every series with its host.
+**Outputs.** The `otlp-grpc` and `stdout` outputs send the resource of each machine, and the Prometheus outputs label every series with its host.
 
 ## Example Configuration
 

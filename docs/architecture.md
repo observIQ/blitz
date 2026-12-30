@@ -451,9 +451,8 @@ Without that scraper `hostmetrics` has no uptime. Only the `network` scraper wit
 from one scrape to the next, and they start from zero at a reboot. Everything else shows
 a reboot as a gap only.
 
-The `otlp-grpc` output does not send the generators' resource attributes yet. What a
-state changes there, such as `service.version`, shows only in the
-[outputs that use them](embed.md#resource-attributes).
+What a state changes in the resource of a record, such as `service.version`, shows only
+in the [outputs that use the resource](embed.md#resource-attributes).
 
 How a wait and an outage meet:
 

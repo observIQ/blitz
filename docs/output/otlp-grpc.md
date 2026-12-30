@@ -1,6 +1,6 @@
 # OTLP gRPC Output
 
-The OTLP gRPC output sends telemetry to an OpenTelemetry collector via gRPC using the OTLP protocol. Logs, metrics, traces, and flows are batched and sent with resource and instrumentation scope information. Flows go out as OTLP logs shaped like the collector's `netflowreceiver` output; see [the flow generator's OTLP output](../generator/flow.md#otlp-output).
+The OTLP gRPC output sends telemetry to an OpenTelemetry collector via gRPC using the OTLP protocol. Logs, metrics, traces, and flows are batched and sent with the [resource](#resources) of their generator. Flows go out as OTLP logs shaped like the collector's `netflowreceiver` output; see [the flow generator's OTLP output](../generator/flow.md#otlp-output).
 
 ## Data Mutation
 
@@ -8,9 +8,20 @@ The OTLP gRPC output transforms log records into OTLP format. Each log record is
 - Timestamp from the log record metadata
 - Severity level mapped to OTLP severity levels
 - Body containing the log message
-- Attributes extracted from parsed log data (if available)
+- The attributes that the generator gave the record, if any
 
 Logs are batched together and sent in ExportLogsServiceRequest messages per the OTLP specification.
+
+### Resources
+
+Every log record, metric, span and flow goes out under the resource that its generator
+attached, with attributes such as `host.name` and `telemetry.source`. A batch with records
+of several resources is one request, with one `ResourceLogs`, `ResourceMetrics` or
+`ResourceSpans` for each distinct resource. `maxExportBatchSize` counts records, not
+resources.
+
+A resource without a `service.name` gets `service.name: blitz`. One that a generator sets
+stays as it is.
 
 ## Configuration
 

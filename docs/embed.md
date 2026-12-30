@@ -220,12 +220,13 @@ Every blitz record carries a per-record `Metadata.Resource` map describing the e
 Resource values are `any` so an attribute can be a scalar (`host.name`) or a list
 (`host.ip`, `host.mac` are `[]string`). What Blitz's own outputs do with it differs:
 
+- `otlp-grpc` sends all of it as the OTLP resource, and
+  [adds a `service.name`](output/otlp-grpc.md#resources) when there is none.
 - `stdout` writes all of it for metrics and traces, but of a log only the message.
 - `prometheus-remote-write` and `prometheus-scrape` make the labels `job` and
   `instance` from it, and put the other attributes in `target_info`.
 - `syslog` takes the hostname of the header from `host.name`, unless one is configured.
-- The other outputs do not send it. `otlp-grpc` sends a resource of its own, which only
-  has the `service.name` `blitz`.
+- The other outputs do not send it.
 
 Similarly for `Metadata.Attributes`:
 

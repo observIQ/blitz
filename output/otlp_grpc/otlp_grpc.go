@@ -23,7 +23,6 @@ import (
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
-	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -178,6 +177,7 @@ type OTLPGrpc struct {
 	cancel        context.CancelFunc
 	workerManager *workermanager.WorkerManager
 	metrics       *output.Metrics
+	resources     resources
 
 	// Configuration
 	batchTimeout       time.Duration
@@ -308,8 +308,6 @@ func (o *OTLPGrpc) WriteLog(ctx context.Context, data output.LogRecord) error {
 	timestamp := time.Now()
 	severityText := "INFO"
 	severityNumber := logspb.SeverityNumber_SEVERITY_NUMBER_INFO
-	environment := ""
-	location := ""
 
 	var body *commonpb.AnyValue
 	if data.ParseFunc != nil {
@@ -347,19 +345,10 @@ func (o *OTLPGrpc) WriteLog(ctx context.Context, data output.LogRecord) error {
 		SeverityNumber:       severityNumber,
 		SeverityText:         severityText,
 		Body:                 body,
-		Attributes: []*commonpb.KeyValue{
-			{
-				Key:   "environment",
-				Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: environment}},
-			},
-			{
-				Key:   "location",
-				Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: location}},
-			},
-		},
+		Attributes:           anyMapToKeyValues(data.Metadata.Attributes),
 	}
 
-	item := hold(ctx, record)
+	item := hold(ctx, record, o.resources.of(data.Metadata.Resource))
 	select {
 	case o.dataChan <- item:
 		o.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, "logs")
@@ -371,15 +360,17 @@ func (o *OTLPGrpc) WriteLog(ctx context.Context, data output.LogRecord) error {
 	}
 }
 
-// queued is one record waiting for a worker, with the settle function for
-// its count permit; sent is nil for a record a count run does not track.
+// queued is one record waiting for a worker, with its resource and the settle
+// function for its count permit; sent is nil for a record a count run does not
+// track.
 type queued[T any] struct {
-	v    T
-	sent func(error)
+	v        T
+	resource *resource
+	sent     func(error)
 }
 
-func hold[T any](ctx context.Context, v T) queued[T] {
-	q := queued[T]{v: v}
+func hold[T any](ctx context.Context, v T, res *resource) queued[T] {
+	q := queued[T]{v: v, resource: res}
 	if count.Counted(ctx) {
 		q.sent = count.Hold(ctx)
 	}
@@ -481,7 +472,7 @@ func (o *OTLPGrpc) otlpWorker(id int) {
 				o.shutdown(logsClient, metricsClient, traceClient, logBatch, mBatch, tBatch, id)
 				return
 			}
-			logBatch.add(rec.v, rec.sent)
+			logBatch.add(rec.v, rec.resource, rec.sent)
 			if logBatch.isFull() {
 				if err := o.sendBatch(logsClient, logBatch); err != nil {
 					o.logger.Error("Failed to send log batch", zap.Int("worker_id", id), zap.Error(err))
@@ -495,7 +486,7 @@ func (o *OTLPGrpc) otlpWorker(id int) {
 				o.shutdown(logsClient, metricsClient, traceClient, logBatch, mBatch, tBatch, id)
 				return
 			}
-			mBatch.add(rec.v, rec.sent)
+			mBatch.add(rec.v, rec.resource, rec.sent)
 			if mBatch.isFull() {
 				if err := o.sendMetricBatch(metricsClient, mBatch); err != nil {
 					o.logger.Error("Failed to send metric batch", zap.Int("worker_id", id), zap.Error(err))
@@ -509,7 +500,7 @@ func (o *OTLPGrpc) otlpWorker(id int) {
 				o.shutdown(logsClient, metricsClient, traceClient, logBatch, mBatch, tBatch, id)
 				return
 			}
-			tBatch.add(rec.v, rec.sent)
+			tBatch.add(rec.v, rec.resource, rec.sent)
 			if tBatch.isFull() {
 				if err := o.sendTraceBatch(traceClient, tBatch); err != nil {
 					o.logger.Error("Failed to send trace batch", zap.Int("worker_id", id), zap.Error(err))
@@ -574,7 +565,7 @@ func (o *OTLPGrpc) drainQueued(
 	logBatch *logBatch, mBatch *metricBatch, tBatch *traceBatch,
 ) error {
 	for rec := range o.dataChan {
-		logBatch.add(rec.v, rec.sent)
+		logBatch.add(rec.v, rec.resource, rec.sent)
 		if logBatch.isFull() {
 			if err := o.sendBatch(logsClient, logBatch); err != nil {
 				return err
@@ -582,7 +573,7 @@ func (o *OTLPGrpc) drainQueued(
 		}
 	}
 	for rec := range o.metricChan {
-		mBatch.add(rec.v, rec.sent)
+		mBatch.add(rec.v, rec.resource, rec.sent)
 		if mBatch.isFull() {
 			if err := o.sendMetricBatch(metricsClient, mBatch); err != nil {
 				return err
@@ -590,7 +581,7 @@ func (o *OTLPGrpc) drainQueued(
 		}
 	}
 	for rec := range o.traceChan {
-		tBatch.add(rec.v, rec.sent)
+		tBatch.add(rec.v, rec.resource, rec.sent)
 		if tBatch.isFull() {
 			if err := o.sendTraceBatch(traceClient, tBatch); err != nil {
 				return err
@@ -630,7 +621,7 @@ func (o *OTLPGrpc) flushAll(
 }
 
 func (o *OTLPGrpc) sendMetricBatch(client collectormetrics.MetricsServiceClient, batch *metricBatch) (err error) {
-	metrics, sends := batch.getAndClear()
+	metrics, from, sends := batch.getAndClear()
 	if len(metrics) == 0 {
 		return nil
 	}
@@ -641,9 +632,8 @@ func (o *OTLPGrpc) sendMetricBatch(client collectormetrics.MetricsServiceClient,
 	span.SetAttributes(attribute.Int("blitz.batch.size", len(metrics)), attribute.String("blitz.signal", "metrics"))
 	defer span.End()
 
-	rm := buildMetricRequest(metrics, nil)
 	request := &collectormetrics.ExportMetricsServiceRequest{
-		ResourceMetrics: []*metricspb.ResourceMetrics{rm},
+		ResourceMetrics: buildMetricRequest(metrics, from),
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), o.requestTimeout)
@@ -673,7 +663,7 @@ func (o *OTLPGrpc) sendMetricBatch(client collectormetrics.MetricsServiceClient,
 }
 
 func (o *OTLPGrpc) sendTraceBatch(client collectortrace.TraceServiceClient, batch *traceBatch) (err error) {
-	spans, sends := batch.getAndClear()
+	spans, from, sends := batch.getAndClear()
 	if len(spans) == 0 {
 		return nil
 	}
@@ -684,9 +674,8 @@ func (o *OTLPGrpc) sendTraceBatch(client collectortrace.TraceServiceClient, batc
 	span.SetAttributes(attribute.Int("blitz.batch.size", len(spans)), attribute.String("blitz.signal", "traces"))
 	defer span.End()
 
-	rs := buildTraceRequest(spans)
 	request := &collectortrace.ExportTraceServiceRequest{
-		ResourceSpans: []*tracepb.ResourceSpans{rs},
+		ResourceSpans: buildTraceRequest(spans, from),
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), o.requestTimeout)
@@ -754,6 +743,7 @@ func (o *OTLPGrpc) connect() (*grpc.ClientConn, error) {
 // logBatch holds a batch of logs to be sent
 type logBatch struct {
 	logs    []*logspb.LogRecord
+	from    []*resource // of each log
 	sends   count.Sends
 	maxSize int
 	timer   *time.Timer
@@ -764,17 +754,19 @@ type logBatch struct {
 func newLogBatch(maxSize int, timeout time.Duration) *logBatch {
 	return &logBatch{
 		logs:    make([]*logspb.LogRecord, 0, maxSize),
+		from:    make([]*resource, 0, maxSize),
 		maxSize: maxSize,
 		timer:   time.NewTimer(timeout),
 	}
 }
 
 // add adds a log to the batch
-func (b *logBatch) add(data *logspb.LogRecord, sent func(error)) {
+func (b *logBatch) add(data *logspb.LogRecord, res *resource, sent func(error)) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	b.logs = append(b.logs, data)
+	b.from = append(b.from, res)
 	if sent != nil {
 		b.sends = append(b.sends, sent)
 	}
@@ -794,19 +786,20 @@ func (b *logBatch) isEmpty() bool {
 	return len(b.logs) == 0
 }
 
-// getAndClear returns all logs and clears the batch
-func (b *logBatch) getAndClear() ([]*logspb.LogRecord, count.Sends) {
+// getAndClear returns all logs with their resources and clears the batch
+func (b *logBatch) getAndClear() ([]*logspb.LogRecord, []*resource, count.Sends) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	logs, sends := b.logs, b.sends
+	logs, from, sends := b.logs, b.from, b.sends
 	b.logs = make([]*logspb.LogRecord, 0, b.maxSize)
+	b.from = make([]*resource, 0, b.maxSize)
 	b.sends = nil
-	return logs, sends
+	return logs, from, sends
 }
 
 // fail settles every record still in the batch as unsent.
 func (b *logBatch) fail(err error) {
-	_, sends := b.getAndClear()
+	_, _, sends := b.getAndClear()
 	sends.Settle(err)
 }
 
@@ -814,7 +807,7 @@ func (b *logBatch) fail(err error) {
 func (o *OTLPGrpc) sendBatch(client collectorlogs.LogsServiceClient, batch *logBatch) (err error) {
 	startTime := time.Now()
 
-	logs, sends := batch.getAndClear()
+	logs, from, sends := batch.getAndClear()
 	if len(logs) == 0 {
 		return nil
 	}
@@ -829,7 +822,7 @@ func (o *OTLPGrpc) sendBatch(client collectorlogs.LogsServiceClient, batch *logB
 	defer span.End()
 
 	// Build OTLP request
-	request := o.buildOTLPRequest(logs)
+	request := buildOTLPRequest(logs, from)
 
 	// Send request
 	ctx, cancel := context.WithTimeout(context.Background(), o.requestTimeout)
@@ -859,38 +852,17 @@ func (o *OTLPGrpc) sendBatch(client collectorlogs.LogsServiceClient, batch *logB
 	return nil
 }
 
-// buildOTLPRequest builds an OTLP ExportLogsServiceRequest from prepared LogRecord entries
-func (o *OTLPGrpc) buildOTLPRequest(logs []*logspb.LogRecord) *collectorlogs.ExportLogsServiceRequest {
-	resourceLogs := &logspb.ResourceLogs{
-		Resource: &resourcepb.Resource{
-			Attributes: []*commonpb.KeyValue{
-				{
-					Key: "service.name",
-					Value: &commonpb.AnyValue{
-						Value: &commonpb.AnyValue_StringValue{
-							StringValue: "blitz",
-						},
-					},
-				},
-			},
-		},
-		ScopeLogs: []*logspb.ScopeLogs{
-			{
-				LogRecords: make([]*logspb.LogRecord, 0, len(logs)),
-			},
-		},
+// buildOTLPRequest builds an OTLP ExportLogsServiceRequest from prepared LogRecord
+// entries, with one ResourceLogs for each resource. from has the resource of each entry.
+func buildOTLPRequest(logs []*logspb.LogRecord, from []*resource) *collectorlogs.ExportLogsServiceRequest {
+	request := &collectorlogs.ExportLogsServiceRequest{}
+	for _, g := range groupByResource(logs, from) {
+		request.ResourceLogs = append(request.ResourceLogs, &logspb.ResourceLogs{
+			Resource:  g.resource.pb,
+			ScopeLogs: []*logspb.ScopeLogs{{LogRecords: g.records}},
+		})
 	}
-
-	for _, logRecord := range logs {
-		if logRecord == nil {
-			continue
-		}
-		resourceLogs.ScopeLogs[0].LogRecords = append(resourceLogs.ScopeLogs[0].LogRecords, logRecord)
-	}
-
-	return &collectorlogs.ExportLogsServiceRequest{
-		ResourceLogs: []*logspb.ResourceLogs{resourceLogs},
-	}
+	return request
 }
 
 // convertMapToAnyValue converts map[string]any to OTLP AnyValue (kvlist)

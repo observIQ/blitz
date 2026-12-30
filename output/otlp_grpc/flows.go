@@ -15,7 +15,7 @@ import (
 // destination for the flow signal, alongside logs/metrics/traces.
 func (o *OTLPGrpc) ConsumeFlows(ctx context.Context, records []embed.FlowRecord) error {
 	for i := range records {
-		item := hold(ctx, otelpdata.FlowToLogRecord(records[i], time.Now()))
+		item := hold(ctx, otelpdata.FlowToLogRecord(records[i], time.Now()), o.resources.of(records[i].Metadata.Resource))
 		select {
 		case o.dataChan <- item:
 			o.metrics.BlitzOutputEntriesReceivedCounter.Add(ctx, 1, outputType, "flows")

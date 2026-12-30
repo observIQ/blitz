@@ -64,7 +64,7 @@ generators:
 
 **Operating systems.** `linux`, `openstack-kvm`, `xen-dom0`, `nutanix-ahv`, `windows`, `macos`, `freebsd` and `aix`. The collector's scraper does not start on `esxi`, `solaris` and `openbsd`, so naming `process` for one of them is an error. As in the collector, there is no `process.disk.io` on macOS, no `process.open_file_descriptors` on FreeBSD, and no `wait` state on Windows.
 
-**Outputs.** Only the resource tells two processes of a host apart. The `stdout` output has it. The `otlp-grpc` output does not send the resource of metrics yet, and the Prometheus outputs label a series only with its host, as the collector does by default, so there the processes of a host cannot be told apart. `prometheus-scrape` also logs an error for every collision and exposes one of the processes.
+**Outputs.** Only the resource tells two processes of a host apart. The `otlp-grpc` and `stdout` outputs send it. The Prometheus outputs label a series only with its host, as the collector does by default, so there the processes of a host cannot be told apart. `prometheus-scrape` also logs an error for every collision and exposes one of the processes.
 
 ## Configuration
 
