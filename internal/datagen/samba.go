@@ -125,7 +125,7 @@ func (b *systemBuilder) sambaController(s *SystemIdentity) {
 	if s.Tier == TierProd {
 		lag = productionLag
 	}
-	s.OSInfo = b.releases.draw(r, osQuery{os: OSLinux, role: RoleDC, arch: s.Arch}, lag)
+	s.OSInfo = b.releases.draw(r, osQuery{os: OSLinux, role: RoleDC, arch: s.Arch, listed: b.listed}, lag)
 	s.HostID = GenerateHostID(r, OSLinux)
 	for i := range s.Interfaces {
 		s.Interfaces[i].Name = interfaceName(OSLinux)

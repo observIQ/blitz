@@ -43,6 +43,8 @@ type osFamily struct {
 	Order string `json:"order"`
 	// BuildUnknown says that the vendor does not publish build IDs.
 	BuildUnknown bool `json:"build_unknown"`
+	// ListedOnly marks a family that only environments with it in their OS mix have.
+	ListedOnly bool `json:"listed_only"`
 	// Lines are the major releases of a product whose minor ones replace each other.
 	Lines    []*osLine       `json:"lines"`
 	Releases []*osReleaseRow `json:"releases"` // oldest first

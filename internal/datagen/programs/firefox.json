@@ -142,6 +142,12 @@
       "package": "firefox",
       "versions": ["158.0.1", "162.0.2"],
       "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/x86_64/"]
+    },
+    {
+      "for": ["centos 8"],
+      "package": "firefox",
+      "versions": ["91.3.0", "91.4.0"],
+      "sources": ["https://vault.centos.org/8.5.2111/AppStream/x86_64/os/"]
     }
   ]
 }

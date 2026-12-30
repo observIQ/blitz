@@ -38,6 +38,14 @@
       "package": "temurin-17-jdk of packages.adoptium.net",
       "versions": ["17.0.21", "17.0.21.1"],
       "sources": ["https://packages.adoptium.net/artifactory/rpm/rhel/", "https://packages.adoptium.net/artifactory/rpm/fedora/"]
+    },
+    {
+      "for": ["centos 8"],
+      "package": "temurin-17-jdk of packages.adoptium.net, the last ones for CentOS 8",
+      "versions": ["17.0.1", "17.0.2", "17.0.3"],
+      "path": "/usr/lib/jvm/temurin-17-jdk/bin/java",
+      "install": "/usr/lib/jvm/temurin-17-jdk",
+      "sources": ["https://packages.adoptium.net/artifactory/rpm/centos/8/x86_64/"]
     }
   ]
 }

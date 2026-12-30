@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -22,6 +23,9 @@ type EnvironmentConfig struct {
 	// It asks for a domain. Empty = Windows Active Directory, when something else
 	// asks for one.
 	DomainType string `yaml:"domain_type,omitempty" mapstructure:"domain_type,omitempty"`
+	// OSMix lists the operating systems of the machines. Empty = Blitz decides. Like the
+	// other lists of the configuration, it has no flag or environment variable.
+	OSMix []EnvironmentOSShare `yaml:"os_mix,omitempty" mapstructure:"os_mix,omitempty"`
 	// SeedConfig controls per-identity-type determinism.
 	SeedConfig EnvironmentSeedConfig `yaml:"seed_config,omitempty" mapstructure:"seed_config,omitempty"`
 	// Counts controls how many of each identity type are generated.
@@ -32,6 +36,44 @@ type EnvironmentConfig struct {
 	Failures EnvironmentFailures `yaml:"failures,omitempty" mapstructure:"failures,omitempty"`
 	// Traffic lets the generators show the traffic between the machines.
 	Traffic EnvironmentTraffic `yaml:"traffic,omitempty" mapstructure:"traffic,omitempty"`
+}
+
+// EnvironmentOSShare is an operating system that machines of the environment run.
+type EnvironmentOSShare struct {
+	// OS is the ID of a system in docs/os-releases.md.
+	OS string `yaml:"os" mapstructure:"os"`
+	// Version is a release or a major version. Empty = the newest release. It keeps the type
+	// that YAML gives it, since 9.10 without quotes is the number 9.1.
+	Version any `yaml:"version,omitempty" mapstructure:"version,omitempty"`
+	// Percent is the share of counts.systems. Omitted in every entry = equal shares.
+	Percent *float64 `yaml:"percent,omitempty" mapstructure:"percent,omitempty"`
+	// Unknown has all other keys, which are mistakes.
+	Unknown map[string]any `yaml:",inline" mapstructure:",remain"`
+}
+
+// osMix returns the OS mix for datagen.
+func (e EnvironmentConfig) osMix() ([]datagen.OSShare, error) {
+	if e.OSMix != nil && len(e.OSMix) == 0 {
+		return nil, errors.New("environment.os_mix is empty: list the systems, or leave it out")
+	}
+	out := make([]datagen.OSShare, len(e.OSMix))
+	for i, s := range e.OSMix {
+		name := fmt.Sprintf("environment.os_mix[%d] (%s)", i, s.OS)
+		if len(s.Unknown) > 0 {
+			return nil, fmt.Errorf("%s: unknown key %q, want os, version and percent", name, slices.Min(slices.Collect(maps.Keys(s.Unknown))))
+		}
+		out[i] = datagen.OSShare{OS: s.OS, Percent: s.Percent}
+		switch v := s.Version.(type) {
+		case nil:
+		case string:
+			out[i].Version = v
+		case int, int64, uint64:
+			out[i].Version = fmt.Sprint(v)
+		default:
+			return nil, fmt.Errorf(`%s: version %v is not text: put it in quotes, such as version: "9.10"`, name, v)
+		}
+	}
+	return out, nil
 }
 
 // EnvironmentSeedConfig mirrors datagen.SeedConfig as optional YAML keys. An
@@ -178,8 +220,8 @@ type EnvironmentCounts struct {
 
 // Validate checks the environment configuration: counts must not be negative or too
 // high, the hyperconverged nodes must be enough for a cluster, the domain type must
-// exist, there must not be too many failures, and the change events must fit in their
-// time.
+// exist, there must not be too many failures, the change events must fit in their time,
+// and the OS mix must come to machines of each system.
 func (e EnvironmentConfig) Validate() error {
 	counts := map[string]int{
 		"systems":           e.Counts.Systems,
@@ -212,7 +254,11 @@ func (e EnvironmentConfig) Validate() error {
 	if _, err := e.RequestedDomain(nil); err != nil {
 		return fmt.Errorf("environment domain_type: %w", err)
 	}
-	return errors.Join(e.ChangeEvents.validate(e.ChangeEvents.Enabled || e.Failures.Enabled), e.Failures.validate())
+	mix, err := e.osMix()
+	if err == nil && len(mix) > 0 {
+		err = datagen.CheckOSMix(mix, e.Counts.Systems)
+	}
+	return errors.Join(err, e.ChangeEvents.validate(e.ChangeEvents.Enabled || e.Failures.Enabled), e.Failures.validate())
 }
 
 // RequestedDomain returns the type of the domain that the configuration asks for, or ""
@@ -259,6 +305,10 @@ func (e EnvironmentConfig) BuildFor(logger *zap.Logger, vendors []datagen.Applia
 	domainType, err := e.RequestedDomain(hosts)
 	if err != nil {
 		return nil, fmt.Errorf("environment domain_type: %w", err)
+	}
+	mix, err := e.osMix()
+	if err != nil {
+		return nil, err
 	}
 
 	seeds := datagen.NewSeedConfig()
@@ -326,6 +376,7 @@ func (e EnvironmentConfig) BuildFor(logger *zap.Logger, vendors []datagen.Applia
 		DomainType:           domainType,
 		DomainName:           e.DomainName,
 		SystemCount:          e.Counts.Systems,
+		OSMix:                mix,
 		UserCount:            e.Counts.Users,
 		GroupCount:           e.Counts.Groups,
 		NetworkCount:         e.Counts.Networks,

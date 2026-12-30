@@ -165,6 +165,12 @@
       "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/x86_64/"]
     },
     {
+      "for": ["centos 8"],
+      "package": "mysql-server, module stream 8.0, which is the default",
+      "versions": ["8.0.26"],
+      "sources": ["https://vault.centos.org/8.5.2111/AppStream/x86_64/os/"]
+    },
+    {
       "for": ["debian 11-13"],
       "arch": "arm64",
       "compiled": "Debian has MariaDB and no MySQL, and repo.mysql.com has packages for amd64 and i386 only. These are its values.",

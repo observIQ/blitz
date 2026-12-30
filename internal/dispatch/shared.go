@@ -126,7 +126,8 @@ func describePartition(logger *zap.Logger, env *datagen.Environment, coord confi
 // other instances run, which the provider cannot know: on top of what gens
 // need, it has one host or device for each kind a generator can require. With
 // partitions, each of them has all of these. A Windows domain controller is
-// among them only when this instance asks for a domain that has those.
+// among them only when this instance asks for a domain that has those. With an OS mix, only
+// what gens need has to be there.
 func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator, partitions ...string) (*datagen.Environment, error) {
 	placements, err := config.Placements(gens)
 	if err != nil {
@@ -147,6 +148,7 @@ func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig,
 	if err != nil {
 		return nil, err // safety net: the configuration was validated
 	}
+	own := len(hosts)
 	for _, h := range otherHosts {
 		if domain != datagen.DomainWindows && h.NeedsController() {
 			continue // what another instance might run asks for no domain, nor for another type
@@ -154,6 +156,10 @@ func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig,
 		if !slices.ContainsFunc(hosts, func(have datagen.HostRequirement) bool { return reflect.DeepEqual(have, h) }) {
 			hosts = append(hosts, h)
 		}
+	}
+	// With an OS mix, the environment has only what the listed systems can give.
+	for i := range hosts[own:] {
+		hosts[own+i].Optional = true
 	}
 	// So that a failure reaches what gens describe, on every instance that runs the same
 	// ones. Nobody knows here what the others run.

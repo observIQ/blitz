@@ -88,7 +88,10 @@ coordination:
   of instances: with the default settings, by about 20 to 30 machines for each
   after the first. An instance whose own list needs more, such as three domain
   controllers for three placed groups, exits with an error that names the generator
-  and the partition. List the same generators on the provider to avoid that.
+  and the partition. List the same generators on the provider to avoid that. With
+  [`environment.os_mix`](environment.md#choosing-the-operating-systems), nothing is added:
+  every partition gets its hosts from `environment.counts.systems`, and one more instance
+  can change other machines.
 - **An instance added at the end of the list moves little.** Every machine that was
   there stays what and where it was. The new instance takes over whole
   datacenters or its share of one, and the others keep the rest. A few machines
@@ -262,9 +265,13 @@ On a server with permissions, an instance publishes and subscribes to
   `environment.domain_name` on the provider when any instance runs `wel` with
   `role: dc`, and leave `environment.domain_type` at `windows`. That instance exits
   with an error otherwise. A coordinated environment is therefore larger
-  than the configured counts. An instance with several entries that need the same
-  kind of host may get the same host for two of them. Raise the provider's
-  `environment.counts` to avoid it.
+  than the configured counts. With
+  [`environment.os_mix`](environment.md#choosing-the-operating-systems) on the provider,
+  it is not: only the listed systems are there, within `environment.counts.systems`. The
+  hosts for the provider's own generators come first, then those for the others while there
+  are machines left. An instance that finds none exits with an error that names the host.
+  An instance with several entries that need the same kind of host may get the same host
+  for two of them. Raise the provider's `environment.counts` to avoid it.
 - **A `machine` group needs one host that suits all of it.** The provider makes
   sure of that for its own groups (see
   [Placing generators on one machine](environment.md#placing-generators-on-one-machine)),

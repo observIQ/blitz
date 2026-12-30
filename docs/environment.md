@@ -29,6 +29,12 @@ environment:
   # Software of the domain controllers: windows or samba. Default: windows
   domain_type: windows
 
+  # Operating systems of the machines. Blitz decides without it. See "Choosing the
+  # operating systems" below.
+  os_mix:
+    - {os: rhel, version: "9", percent: 70}
+    - {os: windows_server, version: "2022", percent: 30}
+
   # Per-identity-type determinism. Each field is optional; an omitted field
   # randomizes that identity type, while an explicit value — including 0 — is a
   # deterministic seed. Changing one seed only re-randomizes that slice of the
@@ -90,7 +96,60 @@ environment:
 
 Machines run the newest real release of their operating system, and differ in their patch
 level. All Linux machines of an environment run one distribution, which the seed chooses.
-[Operating System Releases](os-releases.md) has the rules and lists the releases.
+[Operating System Releases](os-releases.md) has the rules and lists the releases. To have
+other systems, or decide how many machines run each, list them in
+[`os_mix`](#choosing-the-operating-systems).
+
+### Choosing the operating systems
+
+`os_mix` lists the systems of the machines, and the percentage that runs each one:
+
+```yaml
+environment:
+  counts:
+    systems: 20
+  os_mix:
+    - {os: rhel, version: "9", percent: 70}
+    - {os: windows_server, version: "2022", percent: 30}
+```
+
+This gives 14 machines with Red Hat Enterprise Linux 9 and 6 with Windows Server 2022.
+Everything else about them stays random, such as names, hardware, roles and patch levels.
+Only listed systems are there. The list can have several versions of a system and several
+Linux distributions.
+
+| Key | Meaning |
+|-----|---------|
+| `os` | The name in brackets above each table of the [releases](os-releases.md#releases), such as `ubuntu`, `centos` or `windows_client` |
+| `version` | A release from that table, such as `"9.6"`. A major version, such as `"9"`, is its newest minor release. Without one, it is the newest release, by the [same rule](os-releases.md#how-a-machine-gets-its-release) as without `os_mix`. Put it in quotes, since YAML reads `9.10` as the number 9.1. A version with a decimal point and no quotes is an error |
+| `percent` | The share of `counts.systems`. All of them add up to 100. Leave it out everywhere to split the machines evenly |
+
+- **The numbers are exact.** Each system gets the whole part of its share. Machines that
+  are left go to the largest fractions, and of equal ones to the first in the list.
+- **What Blitz needs counts too.** A domain controller, the hosts that the generators
+  describe and those of each [partition](coordination.md#partitions) are among these
+  machines. Without `os_mix`, they can come on top of `counts.systems`. With it, there are
+  never more machines, so a small environment can have too few for its generators.
+- **Appliances are not affected**: storage, network devices, hyperconverged nodes and the
+  other machine types.
+- **An `openstack-kvm` host** is one of the listed Linux machines.
+- **Roles follow the system.** `windows_client` and `macos` are workstations, and all
+  others are servers. Some Linux machines are routers, and in a [domain](#domain), some
+  are domain controllers.
+- **Programs follow the release.** Ubuntu 22.04 has PostgreSQL 14, and CentOS Linux 8 has
+  PostgreSQL 10. [Programs](programs.md) says where the versions come from.
+- **CentOS Linux 8** is there only when it is listed. Its support ended in 2021, so every
+  machine has its last kernel.
+
+`os_mix` is a list, so it has no flag or environment variable. Blitz does not start when:
+
+- the percentages do not add up to 100, one is 0 or less, or only some entries have one,
+- a system or version is unknown, or two entries come to the same release,
+- a system would get no machine, such as 1% of 20,
+- a generator needs a system that is not listed, or more machines than there are,
+- a Windows domain has no `windows_server` in the list, or a
+  [Samba domain](#samba-domains) no Linux release that can be its controller,
+- the list is empty, or an entry has an unknown key.
 
 ### Limits and flags
 
@@ -127,7 +186,8 @@ that generator writes.
 **With a domain**, every machine is a member, and there is at least one domain
 controller. When none was drawn, the first Windows server takes the role, and keeps
 its hardware, address and host ID. A fleet without a Windows server gets one more
-machine, on top of `counts.systems`. The name is `domain_name`, or `blitz.local`.
+machine, on top of `counts.systems`. With [`os_mix`](#choosing-the-operating-systems), the
+controller is always one of `counts.systems`. The name is `domain_name`, or `blitz.local`.
 What the controllers run is up to `domain_type`: `windows`, which is the default, or
 `samba` for [Samba on Linux](#samba-domains).
 
@@ -177,7 +237,9 @@ MIT Kerberos experimental. These three and Fedora have one.
 
 The controllers run the [distribution](os-releases.md#how-a-machine-gets-its-release) of
 all Linux machines. The newest release of each one is in the table. When no controller
-was drawn, the first Linux server takes the role.
+was drawn, the first Linux server takes the role. With
+[`os_mix`](#choosing-the-operating-systems), they run the listed releases that are in the
+table.
 
 These things differ from a Windows domain:
 
@@ -243,7 +305,8 @@ fleet has fewer eligible hosts than the entries need (no domain controller for a
 `role: dc` entry, one macOS host for two `hostmetrics` `os: macos` entries),
 the environment adds the rest, deterministically per seed and after the drawn
 hosts, so the drawn fleet is unchanged and every entry describes a real
-environment host of its own. Every host's hostname is unique within the fleet.
+environment host of its own. With [`os_mix`](#choosing-the-operating-systems), such hosts
+take the place of drawn ones. Every host's hostname is unique within the fleet.
 
 A generator tied to an application works the same way: when no host (or not
 one for every entry) runs PostgreSQL, the environment adds a server with

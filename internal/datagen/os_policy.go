@@ -18,7 +18,7 @@ type osPolicy struct {
 func newOSPolicy(seed int64) osPolicy {
 	var ids []string
 	for _, f := range osReleases().Families {
-		if f.OS == OSLinux {
+		if f.OS == OSLinux && !f.ListedOnly {
 			ids = append(ids, f.ID)
 		}
 	}
@@ -33,6 +33,9 @@ type osQuery struct {
 	role SystemRole
 	arch Arch
 	apps []string // the applications that the machine has to run
+	// listed is the entry of the OS mix that the machine is one of. Then its releases
+	// count, and not what the policy allows.
+	listed *osMixEntry
 }
 
 // osCandidate is a release that a machine can have, with the builds that fit it.
@@ -45,18 +48,25 @@ type osCandidate struct {
 // newest returns the newest release of f for the architecture of q, or false if it does
 // not fit q. An older one never takes its place.
 func (q osQuery) newest(f *osFamily) (osCandidate, bool) {
-	asOf := osReleases().AsOf
 	for _, rel := range slices.Backward(f.Releases) {
-		if rel.Interim || rel.Released.After(asOf.Time) {
+		if rel.Interim {
 			continue
 		}
-		builds := slices.DeleteFunc(f.buildsFor(rel, q.arch), func(b *osBuild) bool { return b.Date.After(asOf.Time) })
-		if len(builds) == 0 {
-			continue
+		if c, out := q.of(f, rel); out {
+			return c, true
 		}
-		return osCandidate{f, rel, builds}, true
 	}
 	return osCandidate{}, false
+}
+
+// of returns a release of f, or false when no build for the architecture of q is out.
+func (q osQuery) of(f *osFamily, rel *osReleaseRow) (osCandidate, bool) {
+	asOf := osReleases().AsOf
+	if rel.Released.After(asOf.Time) {
+		return osCandidate{}, false
+	}
+	builds := slices.DeleteFunc(f.buildsFor(rel, q.arch), func(b *osBuild) bool { return b.Date.After(asOf.Time) })
+	return osCandidate{f, rel, builds}, len(builds) > 0
 }
 
 // familyWindowsClient has the releases of Windows for workstations. The other families of
@@ -77,6 +87,9 @@ func (p osPolicy) allows(q osQuery, f *osFamily) bool {
 // release returns the release that a machine runs, or false when its OS has none for its
 // architecture.
 func (p osPolicy) release(q osQuery) (osCandidate, bool) {
+	if q.listed != nil {
+		return q.listed.candidate(q)
+	}
 	for _, f := range osReleases().Families {
 		if p.allows(q, f) {
 			if c, ok := q.newest(f); ok {

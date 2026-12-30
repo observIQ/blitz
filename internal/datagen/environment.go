@@ -264,6 +264,12 @@ type EnvironmentOpts struct {
 	Failures FailureOpts
 	// Traffic turns the traffic between the machines on.
 	Traffic bool
+	// OSMix lists the operating systems of the machines, with the share of SystemCount
+	// that each has. The machines that RequiredHosts and the domain need are part of it, so
+	// there are never more than SystemCount. Empty means that the environment decides.
+	OSMix []OSShare
+	// mix is what OSMix comes to. GenerateEnvironment sets it.
+	mix *osMixPlan
 	// releases is what the machines may run. GenerateEnvironment sets it. Hyperconverged
 	// nodes have the release that their platform comes with.
 	releases osPolicy
@@ -281,6 +287,8 @@ type EnvironmentOpts struct {
 	Logger *zap.Logger // logger for datagen diagnostics; nil disables logging (no global-logger fallback).
 }
 
+const defaultSystemCount = 20
+
 // defaultOpts returns EnvironmentOpts with defaults applied.
 func defaultOpts(opts *EnvironmentOpts) *EnvironmentOpts {
 	if opts == nil {
@@ -290,7 +298,7 @@ func defaultOpts(opts *EnvironmentOpts) *EnvironmentOpts {
 		opts.DomainName = "blitz.local"
 	}
 	if opts.SystemCount <= 0 {
-		opts.SystemCount = 20
+		opts.SystemCount = defaultSystemCount
 	}
 	if opts.UserCount <= 0 {
 		opts.UserCount = 50
@@ -378,7 +386,13 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	}
 	opts.DomainType = kind
 	systemSeed := seeds.ResolveSeed(IdentitySystems)
-	opts.releases = newOSPolicy(systemSeed)
+	if len(opts.OSMix) > 0 {
+		if opts.mix, err = newOSMixPlan(systemSeed, opts); err != nil {
+			return nil, err
+		}
+	} else {
+		opts.releases = newOSPolicy(systemSeed)
+	}
 
 	// Generate the domain. Without a request it only serves the stages below, whose
 	// draws are then the same either way.
@@ -412,7 +426,13 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	if len(opts.Partitions) > 0 {
 		hosts, vendors, routers = nil, nil, 0 // addPartitions sees to them
 	}
-	systems, err := genSystems(systemSeed, servicesSeed, applicationsSeed, opts.SystemCount, hosts, kind, domain, networks, opts.releases, opts.Now, opts.Logger)
+	var systems []*SystemIdentity
+	if opts.mix != nil {
+		b := newSystemBuilder(systemSeed, servicesSeed, applicationsSeed, kind, domain, networks, opts.releases, opts.Now, opts.Logger)
+		systems, err = b.mixed(opts.mix, hosts)
+	} else {
+		systems, err = genSystems(systemSeed, servicesSeed, applicationsSeed, opts.SystemCount, hosts, kind, domain, networks, opts.releases, opts.Now, opts.Logger)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -718,6 +738,8 @@ type systemBuilder struct {
 	logger   *zap.Logger
 	used     map[string]bool // hostnames
 	apps     []string        // that the next machine has to run
+	// listed is the entry of the OS mix that the next machine is one of, if there is a mix.
+	listed *osMixEntry
 }
 
 func newSystemBuilder(systemSeed, servicesSeed, applicationsSeed int64, kind DomainType, domain *DomainIdentity, networks []*NetworkIdentity, releases osPolicy, now time.Time, logger *zap.Logger) *systemBuilder {
@@ -740,7 +762,7 @@ func newSystemBuilder(systemSeed, servicesSeed, applicationsSeed int64, kind Dom
 
 func (b *systemBuilder) build(spec osRoleSpec) (*SystemIdentity, error) {
 	r := b.r
-	sys, err := generateSystemIdentity(r, b.releases, osQuery{os: spec.os, role: spec.role, apps: b.apps}, b.domain, spec.pool, b.used, b.now)
+	sys, err := generateSystemIdentity(r, b.releases, osQuery{os: spec.os, role: spec.role, listed: b.listed, apps: b.apps}, b.domain, spec.pool, b.used, b.now)
 	if err != nil {
 		return nil, err
 	}
@@ -748,7 +770,7 @@ func (b *systemBuilder) build(spec osRoleSpec) (*SystemIdentity, error) {
 	sys.Tier = weightedSelect(r, DeploymentTiers, deploymentTierWeights)
 	if sys.Tier == TierProd {
 		// An RNG of its own keeps the draws that follow the same for every tier.
-		q := osQuery{os: spec.os, role: spec.role, arch: sys.Arch}
+		q := osQuery{os: spec.os, role: spec.role, arch: sys.Arch, listed: b.listed}
 		sys.OSInfo = b.releases.draw(seededRNG(b.systemSeed, "production release/"+sys.Hostname), q, productionLag)
 	}
 
@@ -773,11 +795,19 @@ func (b *systemBuilder) build(spec osRoleSpec) (*SystemIdentity, error) {
 	return sys, nil
 }
 
-// buildFor builds a host that meets req.
-func (b *systemBuilder) buildFor(req HostRequirement) (*SystemIdentity, error) {
-	b.apps = req.Applications
+// buildFor builds a host that meets req. With an OS mix, it is one of the machines of
+// listed.
+func (b *systemBuilder) buildFor(req HostRequirement, listed *osMixEntry) (*SystemIdentity, error) {
+	b.listed, b.apps = listed, req.Applications
 	defer func() { b.apps = nil }()
-	sys, err := b.build(specFor(b.r, req))
+	var spec osRoleSpec
+	if listed != nil {
+		specs, weights := listed.specs(req, b.kind)
+		spec = weightedSelect(b.r, specs, weights)
+	} else {
+		spec = specFor(b.r, req)
+	}
+	sys, err := b.build(spec)
 	if err != nil {
 		return nil, err
 	}
@@ -845,7 +875,7 @@ func generateSystems(systemSeed, servicesSeed, applicationsSeed int64, count int
 				}
 			}
 			for ; have < need; have++ {
-				sys, err := b.buildFor(req)
+				sys, err := b.buildFor(req, nil)
 				if err != nil {
 					return nil, err
 				}

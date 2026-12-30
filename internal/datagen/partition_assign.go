@@ -135,7 +135,11 @@ type machineNeed struct {
 	accepts func(identity any) bool
 	// add puts such a machine in the environment, for when there are too few. Some
 	// come with others that the instance does not need itself.
-	add func() (identity any, others []any, err error)
+	// With an OS mix, a host is one of the machines of listed.
+	add func(listed *osMixEntry) (identity any, others []any, err error)
+	// listed has the entry of the OS mix that the host of each instance comes from, or nil
+	// where there is none. The list is nil for all other needs.
+	listed []*osMixEntry
 }
 
 // stage keeps the draws for partitions apart from those of the fleet.
@@ -158,15 +162,16 @@ func machineNeeds(env *Environment, p *placer, networks []*NetworkIdentity, seed
 	for _, s := range env.Systems {
 		b.used[s.Hostname] = true
 	}
-	host := func(req HostRequirement) machineNeed {
+	host := func(at int, req HostRequirement) machineNeed {
 		return machineNeed{
+			listed: opts.mix.hostsAt(at),
 			accepts: func(identity any) bool {
 				s, ok := identity.(*SystemIdentity)
 				// SystemFor also passes over the hosts built for an application.
 				return ok && req.accepts(s) && (!s.BuiltForApps || len(req.Applications) > 0)
 			},
-			add: func() (any, []any, error) {
-				s, err := b.buildFor(req)
+			add: func(listed *osMixEntry) (any, []any, error) {
+				s, err := b.buildFor(req, listed)
 				if err != nil {
 					// Safety net: only a domain without a CA fails.
 					return nil, nil, err
@@ -179,9 +184,9 @@ func machineNeeds(env *Environment, p *placer, networks []*NetworkIdentity, seed
 		}
 	}
 	for _, named := range []bool{false, true} {
-		for _, req := range opts.RequiredHosts {
+		for at, req := range opts.RequiredHosts {
 			if len(req.Applications) > 0 == named {
-				needs = append(needs, host(req))
+				needs = append(needs, host(at, req))
 			}
 		}
 	}
@@ -194,7 +199,7 @@ func machineNeeds(env *Environment, p *placer, networks []*NetworkIdentity, seed
 				n, ok := identity.(*NetworkSystemIdentity)
 				return ok && accepts(n)
 			},
-			add: func() (any, []any, error) {
+			add: func(*osMixEntry) (any, []any, error) {
 				n := draw()
 				bindManagementInterface(r, n.ManagementInterface, managementNetwork(networks))
 				env.NetworkSystems = append(env.NetworkSystems, n)
@@ -294,7 +299,7 @@ func kindNeeds(env *Environment, p *placer, networks []*NetworkIdentity, seeds *
 func kindNeed[T any](add func() (identity any, others []any)) machineNeed {
 	return machineNeed{
 		accepts: func(identity any) bool { _, ok := identity.(T); return ok },
-		add: func() (any, []any, error) {
+		add: func(*osMixEntry) (any, []any, error) {
 			identity, others := add()
 			return identity, others, nil
 		},
@@ -314,7 +319,9 @@ func filter(machines []any, keep func(identity any) bool) []any {
 // addPartitions divides the machines of env, which p placed, among
 // opts.Partitions. Every instance gets the machines that opts requires, in its
 // own datacenter. What the fleet is short of is added at the end, instance by
-// instance, so one more instance changes no machine that was there without it.
+// instance, so one more instance changes no machine that was there without it. With an
+// OS mix, the number of machines is fixed, so what an instance needs takes the place of
+// drawn ones.
 func addPartitions(env *Environment, p *placer, book *addressBook, seeds *SeedConfig, opts *EnvironmentOpts, domain *DomainIdentity) error {
 	d := divide(env.Machines(), opts.Partitions)
 	needs := machineNeeds(env, p, book.planned, seeds, opts, domain)
@@ -336,10 +343,16 @@ func addPartitions(env *Environment, p *placer, book *addressBook, seeds *SeedCo
 		p.datacenter = d.areas[home]
 		before := len(supply[home])
 		for _, n := range needs {
-			if enough[home].assign(filter(supply[home], n.accepts)) {
+			var listed *osMixEntry
+			if n.listed != nil {
+				// The mix has a machine set aside for it, or none.
+				if listed = n.listed[i]; listed == nil {
+					continue
+				}
+			} else if enough[home].assign(filter(supply[home], n.accepts)) {
 				continue
 			}
-			added, others, err := n.add()
+			added, others, err := n.add(listed)
 			if err != nil {
 				return err // safety net, see machineNeeds
 			}

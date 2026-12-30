@@ -105,6 +105,12 @@
       "package": "moby-engine",
       "versions": ["29.7.2", "29.10.2"],
       "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/x86_64/"]
+    },
+    {
+      "for": ["centos 8"],
+      "package": "docker-ce of download.docker.com, the last ones for CentOS 8",
+      "versions": ["26.1.0", "26.1.1", "26.1.2", "26.1.3"],
+      "sources": ["https://download.docker.com/linux/centos/8/x86_64/stable/"]
     }
   ]
 }

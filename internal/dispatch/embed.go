@@ -445,7 +445,7 @@ func BindGenerators(env *datagen.Environment, gens []config.Generator) error {
 		}
 	}
 	if i := env.Place(groups); i >= 0 {
-		return fmt.Errorf("the environment has no host free for the generators placed on machine %q", placements[i].Machine)
+		return fmt.Errorf("the environment has no host free for the generators placed on machine %q, which need %s", placements[i].Machine, placements[i].Requirement.Describe())
 	}
 	for i, g := range gens {
 		workers, rate := g.Load()
@@ -469,7 +469,7 @@ func BindGenerators(env *datagen.Environment, gens []config.Generator) error {
 		if g.DescribesHost() {
 			h := hostIdentity(env, g, b.Ordinal)
 			if h == nil {
-				return fmt.Errorf("the environment has no host that a %s generator can describe", g.Type)
+				return fmt.Errorf("the environment has no host that a %s generator can describe, which needs %s: if the instance that provides the environment sets environment.os_mix, it has to list such a system and give it enough machines", g.Type, g.HostRequirement().Describe())
 			}
 			b.Application, b.Program, b.ShowsErrors = g.Application(), programOf(g, h), g.ShowsErrors()
 			env.Bind(datagen.Machine{Identity: h}, shared(g, b, f5catalog.HostNGINX))

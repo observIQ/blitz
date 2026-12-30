@@ -112,6 +112,22 @@
       "package": "libreoffice",
       "versions": ["26.8.1.1", "26.8.4.1"],
       "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/x86_64/"]
+    },
+    {
+      "for": ["centos 8"],
+      "package": "libreoffice",
+      "versions": ["6.4.7.2"],
+      "sources": ["https://vault.centos.org/8.5.2111/AppStream/x86_64/os/"]
+    },
+    {
+      "for": ["centos 8"],
+      "arch": "arm64",
+      "package": "flatpak org.libreoffice.LibreOffice of Flathub",
+      "versions": ["26.8.3.1", "26.8.4.1"],
+      "path": "/var/lib/flatpak/app/org.libreoffice.LibreOffice/current/active/files/libreoffice/program/soffice",
+      "install": "/var/lib/flatpak/app/org.libreoffice.LibreOffice",
+      "sources": ["https://vault.centos.org/8.5.2111/AppStream/aarch64/os/", "https://flathub.org/apps/org.libreoffice.LibreOffice"],
+      "note": "CentOS has the package for amd64 only."
     }
   ]
 }

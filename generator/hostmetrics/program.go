@@ -168,7 +168,7 @@ func pageSizeOf(id *datagen.SystemIdentity) int64 {
 		switch o := id.OSInfo; {
 		case o.Type == datagen.OSMacOS:
 			return 16 << 10
-		case isRedHat(o.Name) && strings.HasPrefix(o.Version, "8."):
+		case isRedHat(o.Name) && strings.HasPrefix(o.Version+".", "8."):
 			return 64 << 10
 		}
 	}
@@ -176,7 +176,7 @@ func pageSizeOf(id *datagen.SystemIdentity) int64 {
 }
 
 func isRedHat(name string) bool {
-	return name == "Red Hat Enterprise Linux" || name == "Rocky Linux" || name == "AlmaLinux"
+	return name == "Red Hat Enterprise Linux" || name == "Rocky Linux" || name == "AlmaLinux" || name == "CentOS Linux"
 }
 
 // program is a program in a table: it returns its processes on h under l.

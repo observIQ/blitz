@@ -23,6 +23,9 @@ type HostRequirement struct {
 	// Applications restricts selection to systems whose Applications include
 	// every one of these names.
 	Applications []string
+	// Optional marks a host that nobody is known to need. It is there like any other,
+	// except with an OS mix that lists no system for it or has no machine left.
+	Optional bool
 }
 
 // Merge returns the requirement a system must meet to satisfy both r and o, or
@@ -121,6 +124,25 @@ func (r HostRequirement) notRunnable() error {
 		apps = strings.Join(r.Applications, " and ")
 	}
 	return fmt.Errorf("no %s runs %s", host, apps)
+}
+
+// Describe returns what r asks for in words, such as "a linux server that runs nginx".
+func (r HostRequirement) Describe() string {
+	host := roleList(r.Roles)
+	if r.OS != "" {
+		host = string(r.OS) + " " + host
+	}
+	article := "a "
+	if strings.ContainsRune("aeiou", rune(host[0])) {
+		article = "an "
+	}
+	switch {
+	case len(r.Applications) > 0:
+		host += " that runs " + strings.Join(r.Applications, " and ")
+	case r.Apps:
+		host += " that runs applications"
+	}
+	return article + host
 }
 
 func roleList(roles []SystemRole) string {

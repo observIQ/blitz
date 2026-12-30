@@ -218,6 +218,12 @@
       "sources": ["https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/", "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/x86_64/"]
     },
     {
+      "for": ["centos 8"],
+      "package": "postgresql-server, module stream 10, which is the default",
+      "versions": ["10.17"],
+      "sources": ["https://vault.centos.org/8.5.2111/AppStream/x86_64/os/"]
+    },
+    {
       "for": ["openbsd 7.8-7.9"],
       "arch": "arm64",
       "compiled": "The first version is a package for arm64. OpenBSD updates its packages for amd64 and i386 only, so the later ones are built from ports.",

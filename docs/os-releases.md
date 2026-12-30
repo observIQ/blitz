@@ -10,6 +10,11 @@ the file of its day, so the machines keep up with the world when you update Blit
 
 ## How a machine gets its release
 
+These are the rules when the configuration does not name any system. To choose the systems,
+list them in [`environment.os_mix`](environment.md#choosing-the-operating-systems). The
+list then takes the place of the rules on the newest release and on the distribution, and
+all others stay.
+
 - **The newest release.** A machine runs the newest [release](#releases) of its system
   that was out on the date of the file and that has builds. Ubuntu is the newest one with
   long-term support, so 26.04 and not 26.10. For Windows Server, Windows 11 and the other
@@ -60,8 +65,9 @@ vendor of the program builds for the release. Where that is missing too, the pro
 as compiled, with the values of the closest release that has a package. No application of a
 workstation is compiled. [Programs](programs.md) describes the files with all of it.
 
-These are the versions on the newest release of each distribution. An older release has
-older ones: Ubuntu 22.04 has PostgreSQL 14.2, and Red Hat Enterprise Linux 9.6 has 13.20.
+These are the versions on the newest release of each distribution. An older release, which
+[`environment.os_mix`](environment.md#choosing-the-operating-systems) can list, has older
+ones: Ubuntu 22.04 has PostgreSQL 14.2, and Red Hat Enterprise Linux 9.6 has 13.20.
 
 | Program | Ubuntu | Debian | Red Hat, Rocky, Alma | Fedora |
 |---------|--------|--------|----------------------|--------|
@@ -212,6 +218,16 @@ The data is from 2026-12-25.
 - All of `10`: released 2025-05-27, support ends 2035-05-31. Sources: [1](https://endoflife.date/api/v1/products/almalinux/)
 - `9.9`: Support ends when the next minor release comes out, so no date is known.
 - `10.3`: Support ends when the next minor release comes out, so no date is known.
+
+### CentOS Linux (`centos`)
+
+| Version | Released | Support ends | Builds | Sources |
+|---------|----------|--------------|--------|---------|
+| `8.5.2111` | 2021-11-16 | 2021-12-31 | `4.18.0-348.7.1.el8_5.x86_64` | [1](https://vault.centos.org/8.5.2111/BaseOS/) [2](https://www.centos.org/centos-linux-eol/) [3](https://endoflife.date/api/v1/products/centos/) |
+
+- All of `8`: released 2019-09-24, support ends 2021-12-31. Sources: [1](https://endoflife.date/api/v1/products/centos/)
+- `8.5.2111`: The last release of CentOS Linux, which is not CentOS Stream. The build is its last kernel.
+- Machines run it only where [`environment.os_mix`](environment.md#choosing-the-operating-systems) lists it.
 
 ### Fedora Linux (`fedora`)
 
@@ -370,6 +386,7 @@ the end of this page.
 | Red Hat Enterprise Linux | [Advisories for the kernel](https://access.redhat.com/errata-search/), [releases](https://access.redhat.com/articles/red-hat-enterprise-linux-release-dates), [support of minor releases](https://access.redhat.com/support/policy/updates/errata_legacy) |
 | Rocky Linux | Packages of the [current](https://dl.rockylinux.org/pub/rocky/) and of [earlier](https://dl.rockylinux.org/vault/rocky/) minor releases, [news](https://rockylinux.org/news) |
 | AlmaLinux | Packages of the [current](https://repo.almalinux.org/almalinux/) and of [earlier](https://repo.almalinux.org/vault/) minor releases, [release notes](https://wiki.almalinux.org/release-notes/) |
+| CentOS Linux | Nothing changes there any more |
 | Fedora | [Kernels](https://bodhi.fedoraproject.org/updates/?packages=kernel), [releases](https://dl.fedoraproject.org/pub/fedora/linux/releases/) |
 | Windows Server | [Release information](https://learn.microsoft.com/en-us/windows-server/get-started/windows-server-release-info) |
 | Windows 11 | [Release information](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) |
@@ -429,7 +446,8 @@ These are easy to get wrong:
    and set [`files_build`](#updating-the-releases) if so.
 5. Machines run the new release from then on. For Linux,
    [record its Samba](#recording-samba-values), which a test asks for. For Windows Server,
-   check that `notEverywhere` in `domain_type.go` still has the right systems.
+   check that `notEverywhere` in `domain_type.go` still has the right systems. The
+   releases before it stay available through `environment.os_mix`.
 6. Go on with step 4 of [updating](#updating-the-releases).
 
 ### Recording Samba values
@@ -482,7 +500,8 @@ those of its release, but have to be among them.
 | `released`, `support_ends`, `paid_support_ends` | line, release | Dates such as `2026-12-25`. `support_ends` can be `""`, for a release only, when the vendor has not published it. With a `paid_support_ends`, it cannot. A line always needs a `support_ends`, see [adding a release](#adding-a-release) |
 | `lines`, `line` | family, release | Major versions whose minor ones replace each other |
 | `order` | family | `released` when versions do not sort by number |
-| `interim` | release | A release of Ubuntu between two with long-term support. No machine runs it |
+| `interim` | release | A release of Ubuntu between two with long-term support. It never counts as the newest one, so machines run it only when `environment.os_mix` names it |
+| `listed_only` | family | Machines run it only when `environment.os_mix` lists it |
 | `date`, `label` | build | When it came out, and its name in the `description` |
 | `build_unknown` | family | The vendor does not publish build numbers |
 | `sources` | line, release | Where the values come from |

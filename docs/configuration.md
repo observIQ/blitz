@@ -15,7 +15,7 @@
   - [Output Configuration](#output-configuration)
     - [Multiple Outputs (Fan-Out)](#multiple-outputs-fan-out)
   - [Environment Domain Configuration](#environment-domain-configuration)
-  - [Operating System Versions](#operating-system-versions)
+  - [Environment Operating Systems](#environment-operating-systems)
   - [Environment Seed Configuration](#environment-seed-configuration)
   - [Environment Change Events](#environment-change-events)
   - [Environment Failures](#environment-failures)
@@ -293,6 +293,31 @@ a setting asks for it.
 |-----------|-----------|---------------------|---------|-------------|
 | `environment.domain_name` | `--environment-domain-name` | `BLITZ_ENVIRONMENT_DOMAIN_NAME` | (empty) | DNS name of the domain, which also asks for one. A domain without a name is `blitz.local` |
 | `environment.domain_type` | `--environment-domain-type` | `BLITZ_ENVIRONMENT_DOMAIN_TYPE` | (empty) | Software of the domain controllers: `windows`, or `samba` for [Samba on Linux](environment.md#samba-domains). Setting it asks for a domain. Empty is `windows` when something else asks for one |
+
+### Environment Operating Systems
+
+Which operating systems the machines of the [simulated environment](environment.md) run,
+and how many run each. Without it, Blitz decides. `os_mix` is a list, so it has no flag or
+environment variable. See
+[Choosing the operating systems](environment.md#choosing-the-operating-systems) for the
+rules.
+
+| YAML Path | Default | Description |
+|-----------|---------|-------------|
+| `environment.os_mix[].os` | (required) | System, such as `rhel`, `ubuntu` or `windows_server`. [Operating System Releases](os-releases.md#releases) has all names |
+| `environment.os_mix[].version` | newest release | Release such as `"9.6"`, or a major version such as `"9"` for its newest minor release. Put it in quotes |
+| `environment.os_mix[].percent` | equal shares | Share of `environment.counts.systems`. Give one to every entry, 100 in all, or to none |
+
+This gives 14 machines with Red Hat Enterprise Linux 9 and 6 with Windows Server 2022:
+
+```yaml
+environment:
+  counts:
+    systems: 20
+  os_mix:
+    - {os: rhel, version: "9", percent: 70}
+    - {os: windows_server, version: "2022", percent: 30}
+```
 
 ### Environment Seed Configuration
 

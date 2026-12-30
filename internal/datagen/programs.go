@@ -83,7 +83,7 @@ const (
 // their packages.
 var distributionFamilies = map[string][]string{
 	debianFamily: {"ubuntu", "debian"},
-	redHatFamily: {"rhel", "rocky", "almalinux", "fedora"},
+	redHatFamily: {"rhel", "rocky", "almalinux", "centos", "fedora"},
 }
 
 // DebianFamily reports whether o is Debian or Ubuntu. Every other Linux here is of the Red
