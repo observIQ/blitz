@@ -39,7 +39,10 @@ type TelemetrySettings struct {
 	LoggerProvider log.LoggerProvider
 
 	// PerBatchSpans enables the higher-volume per-emit-cycle spans. Off by
-	// default; the always-on coarse spans do not depend on it.
+	// default; the always-on coarse spans do not depend on it. Only the output
+	// package and the outputs create these spans, from the bundle they are
+	// constructed with. The runner and the modules do not read this field, so it
+	// has no effect in Host.Telemetry or EmbedOpts.Telemetry.
 	PerBatchSpans bool
 }
 

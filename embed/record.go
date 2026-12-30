@@ -27,7 +27,7 @@ type LogRecord struct {
 //     Resource entries take precedence over `embed.Host.Resource` on key
 //     conflict; `embed.Host.Resource` provides host-process-wide ambient
 //     values that no individual generator should hardcode (deployment
-//     ID, environment name, etc.).
+//     ID, environment name, etc.). Config.Wire adds them.
 //   - Attributes are key-value pairs the generator knows about this
 //     specific record. Values are `any` to accommodate strings, ints,
 //     bools, slices, and other JSON-compatible types.

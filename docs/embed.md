@@ -95,13 +95,18 @@ func main() {
     }
 
     // 2. Host owns the consumers, ambient resources, and the SAME bundle.
+    //    Wire makes the consumers add the attributes in Resource. Call it before
+    //    you construct modules, and give them the consumers of host from then on.
+    //    Without Resource you don't need it. See "Resource attributes" below.
     host := embed.Host{
         Logs:      myLogConsumer,
         Metrics:   myMetricConsumer, // optional, required when a metric generator is wired
         Traces:    myTraceConsumer,  // optional, required when a trace generator is wired
+        Resource:  map[string]any{"deployment.id": "d-1"}, // optional
         Telemetry: tel,
-        // Resource also available.
     }
+    var cfg embed.Config
+    if err := cfg.Wire(&host); err != nil { /* ... */ }
 
     // 3. Bridge the logger once, then construct modules. Components do NOT
     //    re-bridge: a bridged zap logger propagates to the child loggers they
@@ -126,9 +131,8 @@ func main() {
     })
 
     // 4. Build the runner.
-    runner, err := embed.New(embed.Config{
-        Modules: []embed.ProducerModule{apacheGen, hmGen, tracesGen},
-    })
+    cfg.Modules = []embed.ProducerModule{apacheGen, hmGen, tracesGen}
+    runner, err := embed.New(cfg)
     if err != nil { /* ... */ }
 
     // 5. Start, run, stop.
@@ -152,6 +156,9 @@ NGINX hosts. `hardware` takes the whole machine, as the `Machine` field of its
 `Config`, and needs a simulated environment.
 The former `SetHostIdentity` setter was removed. Omit the identity to describe
 the running process's host.
+
+`embed.Host.Environment` does not change a generator's simulated host. Nothing
+reads that field.
 
 ## Lifecycle
 
@@ -195,9 +202,15 @@ type TelemetrySettings struct {
     MeterProvider  metric.MeterProvider // source of blitz's metric instruments
     TracerProvider trace.TracerProvider // source of blitz's spans
     LoggerProvider log.LoggerProvider   // receives blitz's logs as OTel records
-    PerBatchSpans  bool                 // opt-in higher-volume per-emit-cycle spans
+    PerBatchSpans  bool                 // per-emit-cycle spans, only from Blitz's own outputs
 }
 ```
+
+`PerBatchSpans` has no effect in `embed.Host.Telemetry` or `EmbedOpts.Telemetry`, and
+`LoadModules` does not read `telemetry.traces.perBatchSpans` from the YAML. Only Blitz's own
+outputs and the adapters in the `output` package, such as `output.WriterAsLogConsumer`,
+create these spans. They use the bundle they are constructed with. To trace batches that go to
+your own consumer, start a span in its `Consume*` method.
 
 **One bundle, three signals.** The host builds a single bundle and supplies the *same value* in two places: as `embed.Host.Telemetry` (used by the runner for the session-level runtime) and at generator construction (the `Telemetry` field on config-struct constructors, or the trailing `tel` argument on positional ones, and `EmbedOpts.Telemetry` when using `config.LoadModules`). Metrics and traces are built per component from that bundle at construction; the logger is bridged once and shared:
 
@@ -211,11 +224,12 @@ type TelemetrySettings struct {
 
 ## Resource attributes
 
-Every blitz record carries a per-record `Metadata.Resource` map describing the entity that emitted it (host, module, format, version). The three signal types are structured identically:
+Every blitz record carries a per-record `Metadata.Resource` map describing the entity that emitted it (host, module, format, version). The four signal types are structured identically:
 
 - `LogRecord.Metadata.Resource`: `map[string]any`
 - `MetricPoint.Metadata.Resource`: `map[string]any`
 - `Span.Metadata.Resource`: `map[string]any`
+- `FlowRecord.Metadata.Resource`: `map[string]any`
 
 Resource values are `any` so an attribute can be a scalar (`host.name`) or a list
 (`host.ip`, `host.mac` are `[]string`). What Blitz's own outputs do with it differs:
@@ -236,12 +250,51 @@ Similarly for `Metadata.Attributes`:
 
 ### Host base vs per-record Resource: merge semantics
 
-Two layers of Resource are in play at consumption time:
+A record that reaches a consumer has the attributes of two layers:
 
-1. **`embed.Host.Resource`**: host-wide ambient values that no individual module should hardcode (deployment ID, environment name, cluster identifier, etc.). The host populates this once at runner construction.
+1. **`embed.Host.Resource`**: host-wide ambient values that no individual module should hardcode (deployment ID, environment name, cluster identifier, etc.).
 2. **`Metadata.Resource`**: per-record values the generator knows internally at emit time (the hostname the log line semantically describes, the module identifier, format flavor, protocol version, etc.).
 
-Recommended merge: `embed.Host.Resource` is the base; per-record `Metadata.Resource` entries take precedence on key conflict. Hosts that want different semantics can override.
+When both have a key, the value of the generator stays. So `host.name` and `telemetry.source` in `embed.Host.Resource` never replace [those of the built-in generators](#resource-conventions-populated-by-built-in-producers).
+
+Modules get their consumer when they are constructed, so the attributes have to be in place before that. `Config.Wire` does it. It replaces each consumer in the `Host` with one that adds them:
+
+```go
+host := embed.Host{
+    Logs:     myLogConsumer,
+    Metrics:  myMetricConsumer,
+    Resource: map[string]any{"deployment.id": "d-1"},
+}
+var cfg embed.Config
+if err := cfg.Wire(&host); err != nil { /* ... */ }
+
+// From here on, use the consumers of host and not the original ones.
+modules, err := blitzconfig.LoadModules(yamlBytes, blitzconfig.EmbedOpts{
+    LogConsumer:    host.Logs,
+    MetricConsumer: host.Metrics,
+})
+if err != nil { /* ... */ }
+cfg.Modules = modules
+
+runner, err := embed.New(cfg)
+if err != nil { /* ... */ }
+if err := runner.Start(ctx, host); err != nil { /* ... */ }
+```
+
+A program that leaves `Resource` empty does not need `Wire`.
+
+- `Wire` copies the attributes, with the lists and maps in them. A change to your own map afterwards has no effect on the records. `host.Resource` is a copy too, which you should leave as it is. Emptying it does not take the attributes out of the consumers.
+- A second `Wire` on the same `Host` changes only consumers that you have set since. To change the attributes, start again with a new `Host` and the original consumers.
+- Several runners can use the same wired `Host`.
+- Records of a batch that share a resource map share the merged one too. Do not write to it, or to a list in it, in a consumer.
+
+Attributes that would not reach the records are an error:
+
+- `Wire` and `Start` refuse a `Host` that has `Resource` and no consumer.
+- `Wire` refuses a consumer that already adds other attributes, and a value that does not equal its copy, such as NaN or a function.
+- `Start` refuses a `Host` with `Resource` if one of its consumers does not come from `Wire` or adds other attributes, or if a module yields a signal for which the `Host` has no consumer.
+
+The runner cannot see which consumer a module was constructed with. If a module got the original one, its records miss the attributes. `Stop` logs a warning when no batch has gone through a consumer from `Wire` although a module yields that signal.
 
 ### Resource conventions populated by built-in Producers
 
@@ -333,6 +386,8 @@ Two supported paths:
       TraceConsumer: myTraceConsumer,
       Telemetry:     tel, // same bundle as embed.Host.Telemetry; see "Self-telemetry"
       // MetricConsumer also available.
+      // With embed.Host.Resource, pass the consumers of the Host after
+      // Config.Wire here; see "Resource attributes".
       // FileGenLibrary: embeddedlibrary.FS(), // optional; nil = ./data_library/ on disk
   })
   if err != nil { /* ... */ }

@@ -6,15 +6,17 @@ import (
 	"sync"
 
 	"github.com/observiq/blitz/internal/runtime"
+	"go.uber.org/zap"
 )
 
 // New constructs a Runner that operates the configured ProducerModules.
 //
 // Modules are expected to already have their consumers wired at
 // construction time (e.g. apachegen.New(..., host.Logs)). New does not
-// re-wire consumers; the Host passed to Runner.Start is used for the
-// runtime's internal logging and to expose resource attributes that
-// modules may consult.
+// re-wire consumers. Runner.Start uses the Host for the runtime's
+// self-telemetry, and returns an error if its consumers do not add the
+// attributes in Host.Resource. That takes Config.Wire before the modules are
+// constructed.
 //
 // Returns an error if Modules is empty.
 func New(cfg Config) (Runner, error) {
@@ -25,17 +27,18 @@ func New(cfg Config) (Runner, error) {
 }
 
 // runner is the concrete embed.Runner. The mu Mutex protects the joint
-// invariant on (started, rt, resource) — when started is true, rt must
-// be non-nil and resource holds the cloned host attributes. Locking
-// across Start and Stop also serializes a host that accidentally calls
-// them concurrently from different goroutines.
+// invariant on (started, rt, host, logger): when started is true, rt and
+// logger are non-nil and host is the one passed to Start. Locking across
+// Start and Stop also serializes a host that accidentally calls them
+// concurrently from different goroutines.
 type runner struct {
 	cfg Config
 
-	mu       sync.Mutex
-	rt       *runtime.Runtime
-	resource map[string]any // cloned from host.Resource at Start
-	started  bool
+	mu      sync.Mutex
+	rt      *runtime.Runtime
+	host    Host
+	logger  *zap.Logger
+	started bool
 }
 
 func (r *runner) Start(ctx context.Context, host Host) error {
@@ -44,6 +47,9 @@ func (r *runner) Start(ctx context.Context, host Host) error {
 
 	if r.started {
 		return errors.New("embed runner already started")
+	}
+	if err := checkResource(host, r.cfg.Modules); err != nil {
+		return err
 	}
 	// Bridge the runtime logger into the host's LoggerProvider the same way
 	// every generator does at construction, so session-level logs reach the
@@ -62,7 +68,8 @@ func (r *runner) Start(ctx context.Context, host Host) error {
 		return err
 	}
 	r.rt = rt
-	r.resource = cloneResource(host.Resource)
+	r.host = host
+	r.logger = logger
 	r.started = true
 	return nil
 }
@@ -74,9 +81,10 @@ func (r *runner) Stop(ctx context.Context) error {
 	if !r.started {
 		return nil
 	}
-	rt := r.rt
-	r.rt = nil
-	r.resource = nil
+	rt, host, logger := r.rt, r.host, r.logger
+	r.rt, r.host, r.logger = nil, Host{}, nil
 	r.started = false
-	return rt.Stop(ctx)
+	err := rt.Stop(ctx)
+	warnUnused(logger, host, r.cfg.Modules)
+	return err
 }

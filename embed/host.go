@@ -9,7 +9,8 @@ import (
 //
 // Each consumer field is optional: nil means the host does not want
 // records of that signal type. Modules that produce a signal the host
-// does not consume are still permitted; their output is dropped.
+// does not consume are still permitted; their output is dropped. Only when
+// Resource has entries is that an error, see there.
 type Host struct {
 	// Logs is the destination for log records. Nil means logs are dropped.
 	Logs LogConsumer
@@ -23,14 +24,14 @@ type Host struct {
 	// Flows is the destination for flow records. Nil means flows are dropped.
 	Flows FlowConsumer
 
-	// Resource is the per-session base resource attributes blitz applies
-	// to every emitted record before module-level overrides merge on top.
+	// Resource has attributes that every record gets in Metadata.Resource, such
+	// as a deployment ID. When a module sets the same key, its value stays.
 	//
-	// Read-only after Host is passed to Runner.Start. The runner clones
-	// this map internally so concurrent worker goroutines read a
-	// runtime-owned copy that no caller can race with; callers must still
-	// treat their own reference as frozen once they hand the Host off.
-	// See cloneResource in this package.
+	// It needs Config.Wire before the modules are constructed. Runner.Start
+	// returns an error if Resource has entries and a consumer above does not add
+	// them, or if a module yields a signal that has no consumer above. Wire copies
+	// the attributes, so the program can change its own map afterwards. Leave the
+	// copy that Wire puts here as it is.
 	Resource map[string]any
 
 	// Telemetry carries the OTel providers and logger blitz routes its own
@@ -45,33 +46,8 @@ type Host struct {
 	// were injectable. See TelemetrySettings.
 	Telemetry TelemetrySettings
 
-	// Environment is the simulated datagen.Environment that generators draw
-	// their host identities (host.name / os.type) from. Nil means
-	// generators fall back to the running host's os.Hostname().
-	//
-	// Read-only for the lifetime of a single Runner.Start: workers only read
-	// it, so they share the pointer without synchronization. It is not
-	// deep-copied the way Resource is; copying the whole identity graph would
-	// be costly and buys nothing, since the Environment is never mutated in
-	// place. Reconfiguration swaps it by rebuilding the runner with a fresh
-	// Host (Stop, New, Start), not by mutating the live value, so a caller
-	// replaces Environments across a rebuild rather than underneath running
-	// workers. Callers must treat their reference as read-only once they hand
-	// the Host off.
+	// Environment has no effect: neither the runner nor the modules read it. A
+	// module gets its simulated host when it is constructed, from
+	// config.LoadModules or from its own constructor.
 	Environment *datagen.Environment
-}
-
-// cloneResource returns a defensive copy of m. Runner.Start uses it so
-// worker goroutines reading the per-session resource attributes race
-// neither with each other nor with a caller that retains a reference
-// and later mutates its own copy.
-func cloneResource(m map[string]any) map[string]any {
-	if m == nil {
-		return nil
-	}
-	out := make(map[string]any, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
-	return out
 }
