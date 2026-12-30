@@ -50,6 +50,10 @@ func allGenerators() []config.Generator {
 	return gens
 }
 
+func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator, partitions ...string) (*datagen.Environment, error) {
+	return buildShared(context.Background(), logger, envCfg, gens, partitions...)
+}
+
 // TestSharedEnvironmentSuitsAnyInstance pins that the provider's environment
 // has a host or device for each kind of generator another instance may run,
 // however small the configured fleet and whatever the provider itself runs.
@@ -237,7 +241,8 @@ func TestBindGeneratorsNamesWhatIsMissing(t *testing.T) {
 	require.NoError(t, BindGenerators(empty, []config.Generator{{Type: config.GeneratorTypeNop}, {Type: config.GeneratorTypeWinevt}}))
 }
 
-func TestSharedEnvironment(t *testing.T) {
+func startNATS(t *testing.T) *server.Server {
+	t.Helper()
 	srv, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: server.RANDOM_PORT, NoLog: true, NoSigs: true})
 	require.NoError(t, err)
 	srv.Start()
@@ -246,6 +251,11 @@ func TestSharedEnvironment(t *testing.T) {
 		srv.WaitForShutdown()
 	})
 	require.True(t, srv.ReadyForConnections(10*time.Second))
+	return srv
+}
+
+func TestSharedEnvironment(t *testing.T) {
+	srv := startNATS(t)
 	load := func(instance string, envCfg config.EnvironmentConfig, gens []config.Generator, logger *zap.Logger) (*datagen.Environment, error) {
 		cfg := &config.Config{Environment: envCfg, Generators: gens, Coordination: config.Coordination{
 			Servers: []string{srv.ClientURL()}, Simulation: "sim", Instance: instance, EnvironmentProvider: "a",
