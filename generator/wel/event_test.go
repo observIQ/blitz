@@ -1,6 +1,7 @@
 package wel
 
 import (
+	"math/rand"
 	"strings"
 	"testing"
 	"time"
@@ -324,5 +325,60 @@ func TestStateTrackerEmpty(t *testing.T) {
 	_, ok = st.PickProcess()
 	if ok {
 		t.Error("expected no process from empty tracker")
+	}
+}
+
+// TestSystemTimeIsUTC pins the conversion: the Z in SystemTime stands for UTC, whatever
+// the time zone of the computer. Windows counts in steps of 100 ns, so the last two
+// digits are zeros.
+func TestSystemTimeIsUTC(t *testing.T) {
+	east := time.FixedZone("", 5*3600+1800)
+	rec := &EventRecord{TimeCreated: time.Date(2024, 3, 15, 2, 30, 0, 123456789, east)}
+	want := `<TimeCreated SystemTime="2024-03-14T21:00:00.123456700Z"/>`
+	if xml := rec.ToXML(); !strings.Contains(xml, want) {
+		t.Errorf("want %s in:\n%s", want, xml)
+	}
+}
+
+// TestTimesInTheDataFitTheEvent pins the times that some events have in their data: they
+// belong to the event, and are in UTC.
+func TestTimesInTheDataFitTheEvent(t *testing.T) {
+	layouts := map[string]string{
+		"UtcTime":         "2006-01-02 15:04:05.000",
+		"CreationUtcTime": "2006-01-02 15:04:05.000",
+		"PreviousTime":    "2006-01-02T15:04:05.000000000Z",
+		"NewTime":         "2006-01-02T15:04:05.000000000Z",
+	}
+	seen := map[string]int{}
+	opts := &catalog.GenerateOpts{Computer: "PC", State: catalog.NewStateTracker(10)}
+	// Enough picks to draw each event with a time.
+	r := rand.New(rand.NewSource(1))
+	events := catalog.DefaultRegistry(catalog.RoleDC)
+	for range 5000 {
+		def := events.RandomEvent(r)
+		rec := GenerateRecord(r, def, opts, 1)
+		for _, d := range rec.Data {
+			layout, ok := layouts[d.Name]
+			if !ok {
+				continue
+			}
+			seen[d.Name]++
+			at, err := time.Parse(layout, d.Value)
+			if err != nil {
+				t.Errorf("event %d: %v", def.EventID, err)
+			}
+			age := rec.TimeCreated.Sub(at)
+			if d.Name == "PreviousTime" {
+				age -= 1500 * time.Millisecond
+			}
+			if age < 0 || age >= time.Millisecond {
+				t.Errorf("event %d: %s is %s, and the event is of %s", def.EventID, d.Name, d.Value, rec.TimeCreated.UTC())
+			}
+		}
+	}
+	for name := range layouts {
+		if seen[name] == 0 {
+			t.Errorf("no event has %s", name)
+		}
 	}
 }

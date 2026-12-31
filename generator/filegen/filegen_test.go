@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -439,8 +442,7 @@ func TestReplaceEpochDirectives(t *testing.T) {
 }
 
 // TestReplaceEpochDirectives_LeavesSubSecondUntouched guards that the epoch
-// short-circuit does not touch the sub-second %s token (or %S), so their
-// existing ctime behavior is unchanged.
+// short-circuit does not touch %s (or %S), which are rendered later.
 func TestReplaceEpochDirectives_LeavesSubSecondUntouched(t *testing.T) {
 	ts := time.Unix(1723556400, 123456789)
 	require.Equal(t, "%H:%M:%S.%s", replaceEpochDirectives("%H:%M:%S.%s", ts))
@@ -448,7 +450,7 @@ func TestReplaceEpochDirectives_LeavesSubSecondUntouched(t *testing.T) {
 
 // TestReplaceEpochDirectives_NegativeCases asserts the epoch pass leaves
 // everything that is not an exact %EPOCH_<unit> token untouched: near-miss
-// spellings, unknown units, the sub-second sibling tokens, and a valid unit
+// spellings, unknown units, the other directives for parts of a second, and a valid unit
 // followed by more letters (which is not a token boundary).
 func TestReplaceEpochDirectives_NegativeCases(t *testing.T) {
 	ts := time.Unix(1723556400, 123456789)
@@ -460,7 +462,7 @@ func TestReplaceEpochDirectives_NegativeCases(t *testing.T) {
 		{"trailing underscore only", "%EPOCH_"},
 		{"unknown unit", "%EPOCH_X"},
 		{"lowercase is not our token", "%epoch_s"},
-		{"sub-second %s", "%s"},
+		{"seconds %s", "%s"},
 		{"seconds-of-minute %S", "%S"},
 		{"millis-of-second %L", "%L"},
 		{"micros-of-second %f", "%f"},
@@ -996,24 +998,293 @@ func TestFileLogGenerator_ReplayEndRecordsNoWorkers(t *testing.T) {
 		5*time.Second, time.Millisecond)
 }
 
-// TestCommonTimestampPatterns pins each whole pattern replaced before the
-// per-directive pass to its output, on a day that shows the padding.
+// TestCommonTimestampPatterns pins the most frequent times to their output, on a day that
+// shows the padding.
 func TestCommonTimestampPatterns(t *testing.T) {
 	at := time.Date(2026, time.January, 5, 3, 4, 5, 6_000_000, time.UTC)
-	want := map[string]string{
-		"%Y-%m-%dT%H:%M:%S.%3NZ": "2026-01-05T03:04:05.006Z",
-		"%Y-%m-%dT%H:%M:%SZ":     "2026-01-05T03:04:05Z",
-		"%Y-%m-%dT%H:%M:%S":      "2026-01-05T03:04:05",
-		"%Y/%m/%d %H:%M:%S":      "2026/01/05 03:04:05",
-		"%b %d %H:%M:%S":         "Jan 05 03:04:05",
-		"%b %e %T":               "Jan  5 03:04:05",
-	}
-	require.Len(t, commonTimestampPatterns, len(want))
 	g := &FileLogGenerator{logger: zaptest.NewLogger(t)}
-	for _, p := range commonTimestampPatterns {
-		assert.Equal(t, want[p.pattern], p.formatter(at), p.pattern)
-		assert.NotContains(t, g.processTimestamps(p.pattern), "%", p.pattern)
+	for in, want := range map[string]string{
+		"%Y-%m-%dT%H:%M:%S":    "2026-01-05T03:04:05",
+		"%Y/%m/%d %H:%M:%S":    "2026/01/05 03:04:05",
+		"%b %d %H:%M:%S":       "Jan 05 03:04:05",
+		"%b %e %T":             "Jan  5 03:04:05",
+		"%Y-%m-%dT%H:%M:%S.%s": "2026-01-05T03:04:05.006000000",
+		"%b %e %T.%s":          "Jan  5 03:04:05.006000000",
+	} {
+		assert.Equal(t, want, g.processTimestampsAt(in, at), in)
 	}
+}
+
+// TestDirectivePatternStartsWithPercent guards the speed for lines with few directives or
+// none: with one fixed first character, regexp skips the text in between.
+func TestDirectivePatternStartsWithPercent(t *testing.T) {
+	prefix, _ := directivePattern.LiteralPrefix()
+	assert.Equal(t, "%", prefix)
+}
+
+func BenchmarkProcessTimestamps(b *testing.B) {
+	g := &FileLogGenerator{logger: zap.NewNop()}
+	for name, line := range map[string]string{
+		"utc":   `10.1.2.3 - - [%d/%b/%Y:%H:%M:%S +0000] "GET / HTTP/1.1" 200 12`,
+		"iso":   `{"time":"%Y-%m-%dT%H:%M:%SZ","message":"started"}`,
+		"local": "<165>%b %e %T host proc[10]: started",
+		"none":  strings.Repeat("text without a directive, ", 160),
+	} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for range b.N {
+				g.processTimestamps(line)
+			}
+		})
+	}
+}
+
+// TestTimestampsThatSayUTCAreUTC pins that a time with a zone written as text that means UTC
+// is in UTC, and that other times stay local.
+func TestTimestampsThatSayUTCAreUTC(t *testing.T) {
+	at := time.Date(2026, time.January, 5, 2, 30, 5, 6_000_000, time.FixedZone("", 5*3600+1800))
+	g := &FileLogGenerator{logger: zaptest.NewLogger(t)}
+	for in, want := range map[string]string{
+		"a=%Y-%m-%dT%H:%M:%SZ b":        "a=2026-01-04T21:00:05Z b",
+		"a=%Y-%m-%dT%H:%M:%S.%3NZ b":    "a=2026-01-04T21:00:05.006Z b",
+		"a=%Y-%m-%dT%H:%M:%S.000Z b":    "a=2026-01-04T21:00:05.000Z b",
+		"a=%Y-%m-%dT%H:%M:%S.000000Z b": "a=2026-01-04T21:00:05.000000Z b",
+		"a=%Y-%m-%dT%H:%M:%S.000 b":     "a=2026-01-05T02:30:05.000 b",
+		"%Y-%m-%dT%H:%M:%S.0Z %H:%M":    "2026-01-04T21:00:05.0Z 02:30",
+		"a=%Y-%m-%dT%H:%M:%S.%6NZ b":    "a=2026-01-04T21:00:05.006000Z b",
+		"a=%Y-%m-%dT%H:%M:%S.%NZ b":     "a=2026-01-04T21:00:05.006000000Z b",
+		"a=%Y-%m-%dT%H:%M:%S.%LZ b":     "a=2026-01-04T21:00:05.006Z b",
+		"a=%Y-%m-%dT%H:%M:%S.%sZ b":     "a=2026-01-04T21:00:05.006000000Z b",
+		"%FT%TZ":                        "2026-01-04T21:00:05Z",
+		"%FT%T,%3NZ":                    "2026-01-04T21:00:05,006Z",
+		"%Y-%m-%d %H:%M:%SZ":            "2026-01-04 21:00:05Z",
+		"%Y%m%dT%H%M%SZ":                "20260104T210005Z",
+		"%Y-%m-%dT%H:%MZ":               "2026-01-04T21:00Z",
+		"%y%m%d%H%M%SZ":                 "260104210005Z",
+		"at %H:%M:%S UTC":               "at 21:00:05 UTC",
+		"[%d/%b/%Y:%H:%M:%S +0000]":     "[04/Jan/2026:21:00:05 +0000]",
+		"%Y-%m-%dT%H:%M:%S+00:00":       "2026-01-04T21:00:05+00:00",
+		"%b %e %Y %H:%M:%S.%3N UTC":     "Jan  4 2026 21:00:05.006 UTC",
+		"%a, %d %b %Y %H:%M:%S GMT":     "Sun, 04 Jan 2026 21:00:05 GMT",
+		"%Y %b %e %H:%M:%S GMTuno":      "2026 Jan  4 21:00:05 GMTuno",
+		"%m/%d/%Y %I:%M:%S %p UTC":      "01/04/2026 09:00:05 PM UTC",
+		"%a %b %e %T UTC %Y":            "Sun Jan  4 21:00:05 UTC 2026",
+		"%a %b %d %H:%M:%S %Y UTC":      "Sun Jan 04 21:00:05 2026 UTC",
+		"%c UTC":                        "Sun Jan 04 21:00:05 2026 UTC",
+		"%Y-%m-%d %H:%M:%S GMT+0000":    "2026-01-04 21:00:05 GMT+0000",
+		"%FT%T UTC+00:00":               "2026-01-04T21:00:05 UTC+00:00",
+		"%F %T UTC-0000":                "2026-01-04 21:00:05 UTC-0000",
+		"%F %T UTC+0":                   "2026-01-04 21:00:05 UTC+0",
+		"%F %T Z":                       "2026-01-04 21:00:05 Z",
+		"%F %T+00":                      "2026-01-04 21:00:05+00",
+		"%F %T (UTC)":                   "2026-01-04 21:00:05 (UTC)",
+		"%F %T [UTC]":                   "2026-01-04 21:00:05 [UTC]",
+		"%Y%m%dT%H%M%SZ_report":         "20260104T210005Z_report",
+		"%FT%TZ1":                       "2026-01-04T21:00:05Z1",
+		"%d.%m.%Y %H.%M.%S UTC":         "04.01.2026 21.00.05 UTC",
+		"%d-%b-%y %I.%M.%S.%6N %p UTC":  "04-Jan-26 09.00.05.006000 PM UTC",
+		"%F,%TZ":                        "2026-01-04,21:00:05Z",
+		"%F, %T UTC":                    "2026-01-04, 21:00:05 UTC",
+		"%F  %T UTC":                    "2026-01-04  21:00:05 UTC",
+		"%a,%d %b %Y %T GMT":            "Sun,04 Jan 2026 21:00:05 GMT",
+		"%d%H%MZ":                       "042100Z",
+		"%HZ-%d":                        "21Z-04",
+		"%T UTC %Y-%m-%d":               "21:00:05 UTC 2026-01-04",
+		"%T GMT %Y/%m/%d":               "21:00:05 GMT 2026/01/04",
+		"%T.%3N UTC %a %b %d %Y":        "21:00:05.006 UTC Sun Jan 04 2026",
+		"%T UTC %d %b %Y up":            "21:00:05 UTC 04 Jan 2026 up",
+		"%TZ %FT%TZ":                    "21:00:05Z 2026-01-04T21:00:05Z",
+		"%FT%X.%sZ":                     "2026-01-04T21:00:05.006000000Z",
+		"%FT%TZ/%FT%TZ":                 "2026-01-04T21:00:05Z/2026-01-04T21:00:05Z",
+		"%F %T UTC:10.0.0.1(5432):u@d":  "2026-01-04 21:00:05 UTC:10.0.0.1(5432):u@d",
+		"[%F %T UTC]ERROR":              "[2026-01-04 21:00:05 UTC]ERROR",
+		"[%F %T UTC]1234":               "[2026-01-04 21:00:05 UTC]1234",
+		"%F %T (UTC)INFO":               "2026-01-04 21:00:05 (UTC)INFO",
+		"[%F %T +0000]: x":              "[2026-01-04 21:00:05 +0000]: x",
+		"%F %T +0000: x":                "2026-01-04 21:00:05 +0000: x",
+		"%F %T UTC - x":                 "2026-01-04 21:00:05 UTC - x",
+		"%F %T GMT +0000":               "2026-01-04 21:00:05 GMT +0000",
+		"%F|%TZ|x":                      "2026-01-04|21:00:05Z|x",
+		"%F;%T UTC":                     "2026-01-04;21:00:05 UTC",
+		"[%F] [%TZ]":                    "[2026-01-04] [21:00:05Z]",
+		`"%F","%TZ"`:                    `"2026-01-04","21:00:05Z"`,
+		"%T UTC (%a %b %e %Y)":          "21:00:05 UTC (Sun Jan  4 2026)",
+		"%Y%m%dT%H%M%SZ-0-ABC.log":      "20260104T210005Z-0-ABC.log",
+		"%Y-%m-%dT%H:%M:%SZ-1-A":        "2026-01-04T21:00:05Z-1-A",
+		"%FT%TZ-07:00 x":                "2026-01-04T21:00:05Z-07:00 x",
+		"%F %T Z-Wave":                  "2026-01-05 02:30:05 Z-Wave",
+		`%F %T Z:\a`:                    `2026-01-05 02:30:05 Z:\a`,
+		"%F %T GMT +5:30":               "2026-01-05 02:30:05 GMT +5:30",
+		"%F %T (UTC +1)":                "2026-01-05 02:30:05 (UTC +1)",
+		"%F %T UTC +10:00":              "2026-01-05 02:30:05 UTC +10:00",
+		"%F %T UTC -5":                  "2026-01-05 02:30:05 UTC -5",
+		"%F %T UTC +0200":               "2026-01-05 02:30:05 UTC +0200",
+		// The time in front has no zone, and the rest names another one.
+		"%T UTC %F %T":                "21:00:05 UTC 2026-01-05 02:30:05",
+		"%F %T %TZ":                   "2026-01-05 02:30:05 21:00:05Z",
+		"%FT%TZ %d":                   "2026-01-04T21:00:05Z 05",
+		"%T GMT %z":                   "02:30:05 GMT +0530",
+		"%T GMT+0530":                 "02:30:05 GMT+0530",
+		"%T+00:30":                    "02:30:05+00:30",
+		"%Y%m%d%H%M%S-00-a":           "20260105023005-00-a",
+		"%s UTC":                      "1767560405 UTC",
+		"%b %e %T %Y-%m-%dT%H:%M:%SZ": "Jan  5 02:30:05 2026-01-04T21:00:05Z",
+		"%b %e %T host %FT%TZ":        "Jan  5 02:30:05 host 2026-01-04T21:00:05Z",
+		"%H:%M:%S UTC+5":              "02:30:05 UTC+5",
+		"%H:%M:%S GMT%:z":             "02:30:05 GMT+05:30",
+		"%H:%M:%S %z":                 "02:30:05 +0530",
+		"%H:%M:%S +00001":             "02:30:05 +00001",
+		"%H:%M:%SZone":                "02:30:05Zone",
+		"%H:%M:%S UTCP":               "02:30:05 UTCP",
+		"%Y-%m-%d Z":                  "2026-01-05 Z",
+	} {
+		assert.Equal(t, want, g.renderDirectives(in, at), in)
+	}
+}
+
+// TestFractionZoneAndEpochDirectives pins the directives that Go has no layout for, on a
+// time outside UTC with a fraction that needs zero padding.
+func TestFractionZoneAndEpochDirectives(t *testing.T) {
+	at := time.Date(2026, time.March, 5, 14, 7, 9, 12_345_678, time.FixedZone("EST", -5*3600))
+	g := &FileLogGenerator{logger: zaptest.NewLogger(t)}
+	for in, want := range map[string]string{
+		"%N":                   "012345678",
+		"%3N":                  "012",
+		"%6N":                  "012345",
+		"%L":                   "012",
+		"%f":                   "012345",
+		"%S,%3N":               "09,012",
+		"%S.%L":                "09.012",
+		"%S.%f":                "09.012345",
+		"%s":                   "1772737629",
+		"%s.%N":                "1772737629.012345678",
+		"t=%s.%6N d":           "t=1772737629.012345 d",
+		"%S.%s":                "09.012345678",
+		"%S,%s":                "09,012345678",
+		"%T.%s":                "14:07:09.012345678",
+		"%X,%s":                "14:07:09,012345678",
+		"a,%s,b":               "a,1772737629,b",
+		"v1.%s":                "v1.1772737629",
+		"%S%:z":                "09-05:00",
+		"TZ%:::z h":            "TZ-05 h",
+		"%S.%3N%z":             "09.012-0500",
+		"%Y %:z %Z":            "2026 -05:00 EST",
+		"%::z %9N":             "%::z %9N",
+		"50% of %svchost%":     "50% of %svchost%",
+		"%NUMBER% %Nodes %N_1": "%NUMBER% %Nodes %N_1",
+		"%Nx %3Nx":             "%Nx 012x",
+		"a.%svchost":           "a.%svchost",
+		"%%s %%3N %%:z":        "%s %3N %:z",
+	} {
+		assert.Equal(t, want, g.processTimestampsAt(in, at), in)
+	}
+
+	// The offset keeps the parts that are not zero.
+	for offset, want := range map[int]string{
+		0:                "+00 +00:00",
+		5*3600 + 1800:    "+05:30 +05:30",
+		-(3600*3 + 1800): "-03:30 -03:30",
+		3600 + 60 + 1:    "+01:01:01 +01:01",
+		-(9*3600 + 30):   "-09:00:30 -09:00",
+	} {
+		assert.Equal(t, want, g.renderDirectives("%:::z %:z", at.In(time.FixedZone("", offset))), "offset %d", offset)
+	}
+}
+
+// TestCiscoMnemonicsStay pins that a message ID, which starts with a percent sign and
+// often with a directive letter, is not read as a directive.
+func TestCiscoMnemonicsStay(t *testing.T) {
+	g := &FileLogGenerator{logger: zaptest.NewLogger(t)}
+	at := time.Date(2026, time.March, 5, 14, 7, 9, 0, time.UTC)
+	for _, id := range []string{
+		"%ASA-4-113008:", "%FTD-5-430001:", "%SEC_LOGIN-SW1-5-LOGIN_SUCCESS:", "%SYS-SW1-6-LOGOUT:",
+		"%ETHPORT-5-IF_UP:", "%HA_EM-6-LOG:", "%SFF8472-5-THRESHOLD_VIOLATION:", "%SYSLOG-3-X:",
+		"%AUTHPRIV-3-SYSTEM_MSG:", "%RADIUS-3-RADIUS_ERROR:", "%VSHA_SYSLOG_CONFIG_I:",
+		"%IP-4-DUPADDR:", "%PM-4-ERR_DISABLE:", "%IP-VRRP-6-STATECHANGE:", "%L2TP-3-CRITICAL:", "%L2-SPAN-6-SESSION_UP:",
+	} {
+		assert.Equal(t, "2026 "+id+" 14", g.renderDirectives("%Y "+id+" %H", at), id)
+	}
+}
+
+// TestDatesAreNoMnemonics pins that a date with dashes, digits and letters around its
+// directives is still rendered, and not taken for a message ID.
+func TestDatesAreNoMnemonics(t *testing.T) {
+	g := &FileLogGenerator{logger: zaptest.NewLogger(t)}
+	at := time.Date(2026, time.March, 5, 14, 7, 9, 0, time.UTC)
+	for format, want := range map[string]string{
+		"%Y-%m-%d":              "2026-03-05",
+		"%Y%m%d-%H%M%S":         "20260305-140709",
+		"%d-%b-%Y":              "05-Mar-2026",
+		"%YT%H-5-X":             "2026T14-5-X",
+		"%Y-1-X":                "2026-1-X",
+		"%YQ1-2026":             "2026Q1-2026",
+		"%dTH-%b":               "05TH-Mar",
+		"%Y-%m-%dT%H_%M_%S-0-A": "2026-03-05T14_07_09-0-A",
+		"%H00-%M":               "1400-07",
+		"%y%m%d-1-A":            "260305-1-A",
+	} {
+		assert.Equal(t, want, g.renderDirectives(format, at), format)
+	}
+}
+
+// TestLibraryKeepsItsPercentSigns pins the lines whose text has two percent signs in a row,
+// which filegen would make one: a message parameter of Windows, and an example of RFC 3164.
+func TestLibraryKeepsItsPercentSigns(t *testing.T) {
+	g := &FileLogGenerator{logger: zaptest.NewLogger(t)}
+	for path, want := range map[string]string{
+		"microsoft-windows/security_events.xml":   `<Data Name="FailureReason">%%2313</Data>`,
+		"syslog_generic/rfc3164.log":              `%% It's time to make the do-nuts.  %%  Ingredients`,
+		"syslog_generic/non_standard_formats.log": `%% It's time to make the do-nuts.  %%  Ingredients`,
+	} {
+		data, err := os.ReadFile(filepath.Join("embeddedlibrary", "data_library", path))
+		require.NoError(t, err)
+		assert.Contains(t, g.processTimestamps(string(data)), want, path)
+	}
+}
+
+// TestLibraryOctetCounts pins that a line with a length in front (RFC 6587) has that length
+// once its times are filled in.
+func TestLibraryOctetCounts(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("embeddedlibrary", "data_library", "syslog_generic", "rfc5424_octet.log"))
+	require.NoError(t, err)
+	g := &FileLogGenerator{logger: zaptest.NewLogger(t)}
+	for i, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		count, message, _ := strings.Cut(g.processTimestamps(line), " ")
+		assert.Equal(t, strconv.Itoa(len(message)), count, "line %d", i+1)
+	}
+}
+
+// TestLibraryLeavesNoDirective renders every line of the data library, so that a new
+// file cannot bring in a directive that filegen does not know.
+func TestLibraryLeavesNoDirective(t *testing.T) {
+	// Text in library files that has a percent sign and is no directive: Cisco message
+	// IDs, URL escapes and an SQL wildcard. Add to it only for such text.
+	literal := regexp.MustCompile(`%[A-Z][A-Z0-9_]+(?:-[A-Z0-9_]+)*-[0-7]-|%VSHA_SYSLOG|%3C|%3E|%2F|%svchost%`)
+	leftover := regexp.MustCompile(`%[-_0^#]*[0-9]*:*[A-Za-z]`)
+
+	g := &FileLogGenerator{logger: zap.NewNop()}
+	lines := 0
+	fsys := os.DirFS(filepath.Join("embeddedlibrary", "data_library"))
+	require.NoError(t, fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(fsys, path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			lines++
+			out := g.processTimestamps(line)
+			for _, text := range literal.FindAllString(line, -1) {
+				assert.Contains(t, out, text, "%s:%d", path, i+1)
+			}
+			rest := literal.ReplaceAllString(out, "")
+			assert.Empty(t, leftover.FindAllString(rest, -1), "%s:%d", path, i+1)
+		}
+		return nil
+	}))
+	require.Greater(t, lines, 1000, "the library was not read")
 }
 
 // TestWarnIfCollision pins that a bare-name source resolved to the library
