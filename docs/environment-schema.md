@@ -79,6 +79,15 @@ a writer always sets it. A reader follows two rules:
   tells. Domain controller replication, for example, follows from `directory`.
   In Go, `datagen.NewRelationshipGraph` adds the rest.
   [environment.md](environment.md#relationships) tells which are which.
+- **`user_programs` are as before the first event.** There is one for each runtime that
+  such programs run in, whether or not a machine has it or a `deploy` releases it. An
+  environment without change events has none.
+- **`change_events` are not applied.** The rest of the message is as it was before
+  the first one. Blitz refuses events that are not in order of time, outside the years
+  1970 to 2200, that happen to a machine or software that is not there, or that have a
+  `rate`, `latency` or `peer_rate` above 1000. When several hold at once, their combined
+  factors stop at 1000 too. A reader can meet a `kind` that it does not know, and still
+  apply its other fields.
 - **Vocabularies are open.** Values such as `role`, `arch` and `vendor` are
   strings, not enums, so a new operating system or vendor is not a schema
   change. Expect values you do not know. A few values have to be ones that Blitz knows,

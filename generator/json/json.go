@@ -294,6 +294,9 @@ func (g *JSONLogGenerator) applyState(data logtypes.LogData, r *rand.Rand) {
 		if v, ok := g.static.Record()["service.version"].(string); ok {
 			d.VersionVal = v
 		}
+		if v, ok := g.static.Record()["service.name"].(string); ok {
+			d.ServiceVal = v
+		}
 	case *logtypes.PIILogData:
 		if failed {
 			d.LevelVal = "ERROR"

@@ -442,6 +442,7 @@ func DefaultOverrides() []*Override {
 	}
 
 	overrides = append(overrides, environmentSeedOverrides()...)
+	overrides = append(overrides, environmentChangeOverrides()...)
 	overrides = append(overrides, tcpTLSOverrides()...)
 	overrides = append(overrides, syslogTLSOverrides()...)
 	overrides = append(overrides, otlpGrpcTLSOverrides()...)
@@ -466,6 +467,19 @@ func environmentSeedOverrides() []*Override {
 		o := NewOverride("environment.seed_config."+key, usage, (*int64)(nil))
 		o.Flag = strings.ReplaceAll(o.Flag, "_", "-")
 		overrides = append(overrides, o)
+	}
+	return overrides
+}
+
+// environmentChangeOverrides creates the overrides for the change events.
+func environmentChangeOverrides() []*Override {
+	overrides := []*Override{
+		NewOverride("environment.change_events.enabled", "simulate deploys, patches, incidents and other changes during the run", false),
+		NewOverride("environment.change_events.duration", "time in which all change events happen, from the start on (0 = 10m)", time.Duration(0)),
+		NewOverride("environment.change_events.period", "time that the change events would take in a real fleet (0 = 720h, or the duration when that is longer)", time.Duration(0)),
+	}
+	for _, o := range overrides {
+		o.Flag = strings.ReplaceAll(o.Flag, "_", "-")
 	}
 	return overrides
 }

@@ -145,16 +145,22 @@ func (s *SystemIdentity) runsService(name string) bool {
 	return slices.ContainsFunc(s.Services, func(v *ServiceIdentity) bool { return v.Name == name })
 }
 
-// Program returns the software on s that the user's own program runs in, which is what
-// a deploy restarts: the language runtime installed first, or IIS on a server without
-// one. It is "" when s has neither.
+// runtimes run a program. They are not a service themselves.
+var runtimes = map[string]bool{appDotNET: true, appNodeJS: true, appOpenJDK: true, appIBMJava: true}
+
+// IsRuntime reports whether the named application is a language runtime.
+func IsRuntime(app string) bool { return runtimes[app] }
+
+// Program returns the software on s that json, traces and fix speak for: the language
+// runtime installed first, or IIS on a server without one. It is "" when s has neither.
+// The user's own programs run in the others too, so a deploy can reach those as well.
 func (s *SystemIdentity) Program() string {
 	program := ""
 	for _, a := range s.Applications {
-		switch a.Name {
-		case appDotNET, appNodeJS, appOpenJDK, appIBMJava:
+		if IsRuntime(a.Name) {
 			return a.Name
-		case appIIS:
+		}
+		if a.Name == appIIS {
 			program = appIIS
 		}
 	}

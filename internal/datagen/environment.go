@@ -15,9 +15,9 @@ import (
 //
 // Determinism contract: given the same (SeedConfig, opts.Now) pair, two
 // calls to GenerateEnvironment produce an identical Environment. With
-// opts.Now unset, defaultOpts substitutes time.Now(): the validity windows of
-// the CA and the certificates and the times of the credentials still lie the
-// same way around "now", but their values differ across runs.
+// opts.Now unset, defaultOpts substitutes time.Now(): the times that count from
+// it, such as those of the certificates, the credentials and the change events,
+// still lie the same way around "now", but their values differ across runs.
 //
 // For fully reproducible tests/snapshots, set opts.Now to a fixed
 // timestamp; the rest of the Environment derives from the seeds.
@@ -61,6 +61,16 @@ type Environment struct {
 	// Relationships are the ones that nothing else in the environment tells. Use
 	// NewRelationshipGraph, which adds the rest.
 	Relationships []*Relationship
+
+	// ChangeEvents are what changes on the machines while Blitz runs, in order of
+	// time. The rest of the environment is as it was before the first one. Empty
+	// unless EnvironmentOpts.Changes is set.
+	ChangeEvents []*ChangeEvent
+	// UserPrograms are the user's own programs that change events release, one for
+	// each runtime, as they are before the first event. They are there whether or
+	// not a release of theirs fits into the run, and any system has the runtime.
+	// Empty unless EnvironmentOpts.Changes is set.
+	UserPrograms []*UserProgram
 
 	// graph is what RelationshipGraph returns, built on its first call.
 	graph sharedGraph
@@ -208,9 +218,11 @@ type EnvironmentOpts struct {
 	// configured generators describe, such as flow exporters; the environment
 	// holds at least that many.
 	RequiredRouters   int
-	DomainAdminsCount int         // exact Domain Admins membership; 0 (or negative) = use the user-count-scaled default in the datagen package.
-	Now               time.Time   // wall-clock anchor for time-dependent fields (the validity windows of the CA and the certificates, and the times of the credentials). Zero value = time.Now() at GenerateEnvironment call; see Environment docstring for determinism implications.
-	Logger            *zap.Logger // logger for datagen diagnostics; nil disables logging (no global-logger fallback).
+	DomainAdminsCount int       // exact Domain Admins membership; 0 (or negative) = use the user-count-scaled default in the datagen package.
+	Now               time.Time // wall-clock anchor for time-dependent fields (such as the validity windows of the certificates and the times of the credentials and the change events). Zero value = time.Now() at GenerateEnvironment call; see Environment docstring for determinism implications.
+	// Changes turns the change events on.
+	Changes ChangeOpts
+	Logger  *zap.Logger // logger for datagen diagnostics; nil disables logging (no global-logger fallback).
 }
 
 // defaultOpts returns EnvironmentOpts with defaults applied.
@@ -292,11 +304,12 @@ var (
 // hyperconverged nodes, mainframes and edge gateways, IdentityTime for the
 // time servers and every machine's clock, IdentityPhysicalLocations for where
 // every machine sits, IdentitySecurity for accounts, credentials, certificates
-// and access rights, and IdentityRelationships for which machines depend on,
-// talk to, replicate to and back up to which. Each stage uses a fresh RNG seeded
+// and access rights, IdentityRelationships for which machines depend on,
+// talk to, replicate to and back up to which, and IdentityChangeEvents for what
+// changes while Blitz runs. Each stage uses a fresh RNG seeded
 // from its own field, so changing one seed only re-randomizes that slice of the
 // output.
-// The security identities and the relationships also follow what the stages
+// The security identities, the relationships and the change events also follow what the stages
 // before them made, since they name its users, machines and software.
 func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment, error) {
 	opts = defaultOpts(opts)
@@ -360,6 +373,7 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	assignLocations(env, seeds.ResolveSeed(IdentityPhysicalLocations))
 	assignSecurity(env, seeds.ResolveSeed(IdentitySecurity), opts.Now)
 	assignRelationships(env, seeds.ResolveSeed(IdentityRelationships))
+	assignChangeEvents(env, seeds.ResolveSeed(IdentityChangeEvents), opts.Now, opts.Changes)
 	return env, nil
 }
 

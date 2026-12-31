@@ -76,6 +76,65 @@ message Environment {
   // How machines relate, as far as nothing else in this message tells. See
   // docs/environment-schema.md for what a reader adds.
   repeated Relationship relationships = 50;
+
+  // What changes on the machines while Blitz runs, in order of time. Everything
+  // else in this message is as it was before the first event. Empty unless the
+  // sender has change events turned on.
+  repeated ChangeEvent change_events = 55;
+  // The user's own programs that a "deploy" releases, as they are before the first
+  // event. Each is there whether or not it gets a release, or a machine has its
+  // runtime. Empty unless the sender has change events turned on.
+  repeated UserProgram user_programs = 56;
+}
+
+// UserProgram is one of the user's own programs. The same one runs on every system
+// that has the runtime.
+message UserProgram {
+  // The name of the Application that it runs in, such as "Node.js".
+  string runtime = 1;
+  // What it is called, which is its service.name.
+  string name = 2;
+  // Its version before the first change event.
+  string version = 3;
+}
+
+// ChangeEvent is a change to a machine, or to software on it, and what is
+// different about its telemetry from then on.
+message ChangeEvent {
+  // When it happens.
+  google.protobuf.Timestamp time = 1;
+  // "deploy", "config_change", "patch", "upgrade", "scale_in", "scale_out",
+  // "incident", "credential_rotation" or "certificate_renewal". A later minor
+  // version may add kinds. The other fields tell what to do with one you do not
+  // know.
+  string kind = 2;
+  // What it happens to.
+  RelationshipEndpoint target = 3;
+  // What changed: the program or product, the operating system, the load
+  // balancer's pool, the ID of a Credential, or the name on the certificate.
+  string subject = 4;
+  // The version before, or the size of the pool. Empty when there is none.
+  string from = 5;
+  // The version after, or the size of the pool. Empty when there is none.
+  string to = 6;
+  // The operating system after a "patch". Not set for other kinds.
+  OsInfo os = 7;
+  // Nanoseconds for which the target is down and sends nothing, from time on.
+  int64 outage = 8;
+  // Nanoseconds for which rate, error_share and latency hold, from the end of
+  // the outage on. 0 means for good.
+  int64 lasts = 9;
+  // Factor on how often the target sends records, at most 1000. 0 means unchanged.
+  double rate = 10;
+  // Share of its records, from 0 to 1, that report a failure on top of the usual
+  // ones.
+  double error_share = 11;
+  // Factor on how long its work takes, at most 1000. 0 means unchanged.
+  double latency = 12;
+  // Who takes over the target's work during the outage.
+  repeated RelationshipEndpoint peers = 13;
+  // Factor on how often each of the peers sends records meanwhile, at most 1000.
+  double peer_rate = 14;
 }
 
 // Relationship is a typed, directed relationship between two machines, or

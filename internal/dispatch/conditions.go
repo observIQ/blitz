@@ -33,11 +33,12 @@ func NewConditions(logger *zap.Logger, clock clockwork.Clock, env *datagen.Envir
 
 // EffectsOf returns what happens to the machines of env while Blitz runs. It is a
 // variable so that tests can make something happen.
-var EffectsOf = func(*datagen.Environment) []condition.Effect { return nil }
+var EffectsOf = changeEffects
 
-// ConditionsOf returns the conditions that EffectsOf causes in env. The CLI and
-// embedded use both get theirs here.
+// ConditionsOf returns the conditions that EffectsOf causes in env, and logs its
+// change events. The CLI and embedded use both get theirs here.
 func ConditionsOf(logger *zap.Logger, env *datagen.Environment) (*Conditions, error) {
+	logChanges(logger, env)
 	return NewConditions(logger, clockwork.NewRealClock(), env, EffectsOf(env))
 }
 

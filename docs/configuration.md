@@ -13,7 +13,9 @@
     - [File Logging Configuration](#file-logging-configuration)
   - [Generator Configuration](#generator-configuration)
   - [Output Configuration](#output-configuration)
+    - [Multiple Outputs (Fan-Out)](#multiple-outputs-fan-out)
   - [Environment Seed Configuration](#environment-seed-configuration)
+  - [Environment Change Events](#environment-change-events)
   - [Run Configuration](#run-configuration)
   - [Coordination Configuration](#coordination-configuration)
 - [Example Configurations](#example-configurations)
@@ -302,6 +304,18 @@ deterministic only within the same Blitz version, see the
 | `environment.seed_config.physical_locations` | `--environment-seed-config-physical-locations` | `BLITZ_ENVIRONMENT_SEED_CONFIG_PHYSICAL_LOCATIONS` | unset | Seed for the rack or other place every machine is in |
 | `environment.seed_config.security` | `--environment-seed-config-security` | `BLITZ_ENVIRONMENT_SEED_CONFIG_SECURITY` | unset | Seed for accounts, credentials, certificates and access rights |
 | `environment.seed_config.relationships` | `--environment-seed-config-relationships` | `BLITZ_ENVIRONMENT_SEED_CONFIG_RELATIONSHIPS` | unset | Seed for which machines depend on, talk to, replicate to and back up to which |
+| `environment.seed_config.change_events` | `--environment-seed-config-change-events` | `BLITZ_ENVIRONMENT_SEED_CONFIG_CHANGE_EVENTS` | unset | Seed for what changes during the run, and when |
+
+### Environment Change Events
+
+Deploys, patches, incidents and other changes during the run. See
+[Change events](environment.md#change-events).
+
+| YAML Path | Flag Name | Environment Variable | Default | Description |
+|-----------|-----------|---------------------|---------|-------------|
+| `environment.change_events.enabled` | `--environment-change-events-enabled` | `BLITZ_ENVIRONMENT_CHANGE_EVENTS_ENABLED` | `false` | Let the environment change during the run |
+| `environment.change_events.duration` | `--environment-change-events-duration` | `BLITZ_ENVIRONMENT_CHANGE_EVENTS_DURATION` | `10m` | Time in which all of them happen, from the start on. At least `1s` |
+| `environment.change_events.period` | `--environment-change-events-period` | `BLITZ_ENVIRONMENT_CHANGE_EVENTS_PERIOD` | `720h`, or `duration` when that is longer | Time that they would take in a real fleet. Not shorter than `duration` |
 
 ### Run Configuration
 
