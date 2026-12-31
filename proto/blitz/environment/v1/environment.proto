@@ -1,0 +1,466 @@
+// The wire form of a simulated Blitz environment: the fleet of domains, users,
+// machines and appliances that generated telemetry describes.
+//
+// docs/environment-schema.md explains the versioning rules and how to add a
+// field.
+syntax = "proto3";
+
+package blitz.environment.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/observiq/blitz/proto/blitz/environment/v1;environmentv1";
+
+// Environment is a complete snapshot of one simulated environment.
+//
+// List order is significant: Blitz picks the host a generator describes by its
+// position in the list, so a reader that reorders a list picks other hosts.
+message Environment {
+  // The version of this schema's meaning, currently 1. Always set. A reader
+  // rejects 0 (not set) and any version newer than the ones it knows, and
+  // ignores fields it does not know.
+  uint32 schema_version = 1;
+  // The trace the sender is working in. Not set when it is not tracing.
+  TraceContext trace_context = 2;
+
+  // The Active Directory domain the fleet belongs to.
+  Domain domain = 10;
+  // The subnets machines attach to.
+  repeated Network networks = 11;
+  // The domain's users.
+  repeated User users = 12;
+  // The domain's groups.
+  repeated Group groups = 13;
+  // Machines that run a general-purpose operating system.
+  repeated System systems = 14;
+  // Storage arrays.
+  repeated StorageSystem storage_systems = 15;
+  // Network devices.
+  repeated NetworkSystem network_systems = 16;
+}
+
+// TraceContext carries W3C Trace Context (https://www.w3.org/TR/trace-context/)
+// across a process boundary. Both values are the exact HTTP header values. As
+// that specification says, a reader ignores a value it cannot parse.
+message TraceContext {
+  // The traceparent header, such as
+  // "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01".
+  string traceparent = 1;
+  // The tracestate header, such as "vendor=value". May be empty.
+  string tracestate = 2;
+}
+
+// Domain is an Active Directory domain.
+message Domain {
+  // DNS name, such as "contoso.com".
+  string name = 1;
+  // NetBIOS (pre-Windows 2000) name, such as "CONTOSO".
+  string netbios_name = 2;
+  // DNS name of the forest the domain is in.
+  string forest_name = 3;
+  // Security identifier, such as "S-1-5-21-1-2-3".
+  string domain_sid = 4;
+  // Domain functional level, such as "2016".
+  string functional_level = 5;
+  // Active Directory site names.
+  repeated string sites = 6;
+  // The domain's enterprise root certificate authority.
+  CertAuthority ca = 7;
+}
+
+// CertAuthority describes a certificate authority. It carries no key material.
+message CertAuthority {
+  // Common name, such as "contoso-ROOT-CA".
+  string common_name = 1;
+  // SHA-1 thumbprint of the certificate, 40 hex digits.
+  string thumbprint = 2;
+  // Certificate serial number, in hex.
+  string serial_number = 3;
+  // Start of the certificate's validity.
+  google.protobuf.Timestamp valid_from = 4;
+  // End of the certificate's validity.
+  google.protobuf.Timestamp valid_to = 5;
+  // URL of the certificate revocation list.
+  string crl_dist_point = 6;
+}
+
+// Network is a subnet.
+message Network {
+  // Identifier other messages refer to, such as "net-01".
+  string id = 1;
+  // Display name, such as "Server-VLAN".
+  string name = 2;
+  // IPv4 range, such as "10.10.1.0/24".
+  string cidr = 3;
+  // IPv6 range. Empty for an IPv4-only subnet.
+  string ipv6_cidr = 4;
+  // IPv4 address of the default gateway.
+  string gateway = 5;
+  // VLAN number.
+  int64 vlan = 6;
+  // Addresses of the DNS servers. Empty when the network does not name any.
+  repeated string dns_servers = 7;
+  // Whether the subnet hands out addresses by DHCP.
+  bool dhcp_enabled = 8;
+  // Firewall zone: "trust", "untrust", "dmz" or "management".
+  string zone = 9;
+}
+
+// User is a domain user.
+message User {
+  // First name.
+  string first_name = 1;
+  // Last name.
+  string last_name = 2;
+  // Account name (sAMAccountName), such as "jsmith". Unique in the
+  // environment, so other messages refer to a user by it.
+  string username = 3;
+  // User principal name, such as "james.smith@contoso.com".
+  string upn = 4;
+  // Display name, such as "James Smith".
+  string display_name = 5;
+  // Email address.
+  string email = 6;
+  // Security identifier.
+  string sid = 7;
+  // Department, such as "Engineering".
+  string department = 8;
+  // Job title.
+  string title = 9;
+  // LDAP distinguished name.
+  string dn = 10;
+  // The sid of each Group the user is in.
+  repeated string group_sids = 11;
+}
+
+// Group is a domain group.
+message Group {
+  // Name, such as "Domain Admins".
+  string name = 1;
+  // Security identifier.
+  string sid = 2;
+  // LDAP distinguished name.
+  string dn = 3;
+  // "DomainLocal", "Global" or "Universal".
+  string scope = 4;
+  // "Security" or "Distribution".
+  string type = 5;
+  // The sid of each User in the group.
+  repeated string member_sids = 6;
+  // What the group is for.
+  string description = 7;
+}
+
+// System is a machine that runs a general-purpose operating system.
+message System {
+  // Host name, unique among the systems.
+  string hostname = 1;
+  // Fully qualified domain name.
+  string fqdn = 2;
+  // Operating system release.
+  OsInfo os_info = 3;
+  // Machine identifier in the form the operating system uses (host.id).
+  string host_id = 4;
+  // CPU architecture, an OpenTelemetry host.arch value such as "amd64".
+  string arch = 5;
+  // "server", "workstation", "dc" or "router".
+  string role = 6;
+  // Deployment tier: "production", "staging", "test" or "development".
+  string tier = 7;
+  // The name of the Domain the machine has joined. Empty for a workgroup
+  // machine.
+  string domain = 8;
+  // LDAP path of the organizational unit the machine is in.
+  string ou_path = 9;
+  // Number of CPU cores.
+  int64 cpu_cores = 10;
+  // Memory in MiB.
+  int64 memory_mb = 11;
+  // Disk size in GiB.
+  int64 disk_gb = 12;
+  // Network interfaces.
+  repeated NetworkInterface interfaces = 13;
+  // TLS certificate the domain's authority issued to the machine.
+  Certificate cert = 14;
+  // The image the machine was created from. Not set when unknown.
+  HostImage image = 15;
+  // Services on the machine.
+  repeated Service services = 16;
+  // Applications on the machine.
+  repeated Application applications = 17;
+}
+
+// OsInfo is an operating system release.
+message OsInfo {
+  // The operating system Blitz simulates, such as "linux", "windows" or
+  // "macos". Not always the OpenTelemetry os.type value: macOS is "macos" here
+  // and "darwin" there.
+  string type = 1;
+  // Product name, such as "Ubuntu" (os.name).
+  string name = 2;
+  // Version, such as "22.04.5" (os.version).
+  string version = 3;
+  // Build or kernel release, such as "20348" (os.build_id).
+  string build_id = 4;
+  // Full description, such as "Ubuntu 22.04.5 LTS" (os.description).
+  string description = 5;
+}
+
+// NetworkInterface is a network port of a machine or appliance.
+message NetworkInterface {
+  // Interface name, such as "eth0".
+  string name = 1;
+  // IPv4 address. Empty when it has none.
+  string ipv4 = 2;
+  // IPv6 address. Empty when it has none.
+  string ipv6 = 3;
+  // MAC address.
+  string mac_address = 4;
+  // The id of the Network the interface is on. Empty when it is on none.
+  string subnet_id = 5;
+  // VLAN number. 0 when the interface does not name one.
+  int64 vlan = 6;
+}
+
+// Certificate describes a TLS certificate. It carries no key material.
+message Certificate {
+  // Subject common name.
+  string subject_cn = 1;
+  // The common_name of the issuing CertAuthority.
+  string issuer = 2;
+  // Serial number, in hex.
+  string serial_number = 3;
+  // SHA-1 thumbprint, 40 hex digits.
+  string thumbprint = 4;
+  // Start of the validity.
+  google.protobuf.Timestamp valid_from = 5;
+  // End of the validity.
+  google.protobuf.Timestamp valid_to = 6;
+  // Subject alternative names.
+  repeated string sans = 7;
+}
+
+// HostImage is the VM or operating system image a machine was created from.
+message HostImage {
+  // Image identifier (host.image.id).
+  string id = 1;
+  // Image name (host.image.name).
+  string name = 2;
+  // Image version (host.image.version).
+  string version = 3;
+}
+
+// Service is a system service or daemon.
+message Service {
+  // Service name, such as "sshd".
+  string name = 1;
+  // Display name, such as "OpenSSH server daemon".
+  string display_name = 2;
+  // Path of the program, with any arguments.
+  string binary_path = 3;
+  // "Automatic", "Manual", "Disabled", "Boot" or "System".
+  string start_type = 4;
+  // Account the service runs as.
+  string account = 5;
+  // The hostname of the System the service is on.
+  string system_ref = 6;
+}
+
+// Application is installed software.
+message Application {
+  // Product name.
+  string name = 1;
+  // Product version.
+  string version = 2;
+  // Vendor name.
+  string vendor = 3;
+  // Directory or program path.
+  string install_path = 4;
+  // Date of installation, as YYYY-MM-DD.
+  string install_date = 5;
+  // The hostname of the System the application is on.
+  string system_ref = 6;
+}
+
+// ApplianceOs is the embedded operating system of an appliance.
+message ApplianceOs {
+  // Vendor as device telemetry spells it, such as "Palo Alto Networks".
+  string vendor = 1;
+  // Operating system family, such as "PAN-OS".
+  string family = 2;
+  // Version, such as "11.0.4".
+  string version = 3;
+}
+
+// StorageSystem is a storage array.
+message StorageSystem {
+  // Hardware vendor, such as "hpe".
+  string vendor = 1;
+  // Hardware model.
+  string model = 2;
+  // Serial number.
+  string serial = 3;
+  // Embedded operating system.
+  ApplianceOs os = 4;
+  // Node World Wide Name.
+  string wwn = 5;
+  // iSCSI qualified name.
+  string iqn = 6;
+  // World Wide Port Name of each Fibre Channel port.
+  repeated string wwpn = 7;
+  // NAA identifier of the array's volume namespace.
+  string naa = 8;
+  // Capacity totals.
+  StorageCapacity capacity = 9;
+  // Controller nodes.
+  repeated StorageController controllers = 10;
+  // Drive shelves.
+  repeated StorageShelf shelves = 11;
+  // Every drive in the array, across all shelves.
+  repeated StorageDrive drives = 12;
+  // The username of the User who administers the array. Empty when there is
+  // none.
+  string admin_username = 13;
+  // Management port.
+  NetworkInterface management_interface = 14;
+}
+
+// StorageCapacity is the capacity accounting of a storage array.
+message StorageCapacity {
+  // Raw capacity, in TB. The sizes of the drives need not add up to it.
+  double raw_capacity_tb = 1;
+  // Size after redundancy, in TB.
+  double usable_capacity_tb = 2;
+  // Usable size multiplied by the data reduction ratio, in TB.
+  double effective_capacity_tb = 3;
+  // Reduction from deduplication and compression, such as 3.5.
+  double data_reduction_ratio = 4;
+}
+
+// StorageController is a controller node of a storage array.
+message StorageController {
+  // Controller name, such as "ctrl-A".
+  string id = 1;
+  // Serial number.
+  string serial = 2;
+  // "active" or "standby".
+  string role = 3;
+  // Firmware version.
+  string firmware_version = 4;
+}
+
+// StorageShelf is an enclosure that holds drives.
+message StorageShelf {
+  // Shelf name, such as "shelf-01".
+  string id = 1;
+  // Hardware model.
+  string model = 2;
+  // Number of drive bays, filled or not.
+  int64 drive_bays = 3;
+  // The drives in this shelf.
+  repeated StorageDrive drives = 4;
+}
+
+// StorageDrive is a physical drive.
+message StorageDrive {
+  // Position, such as "shelf1-bay14".
+  string slot = 1;
+  // "ssd", "nvme-ssd" or "hdd".
+  string type = 2;
+  // Size in TB.
+  double capacity_tb = 3;
+  // Drive model.
+  string model = 4;
+  // Serial number.
+  string serial = 5;
+}
+
+// NetworkSystem is a network device. A capability message that is not set means
+// the device lacks that capability.
+message NetworkSystem {
+  // Host name, unique among the network devices.
+  string hostname = 1;
+  // Fully qualified domain name.
+  string fqdn = 2;
+  // Hardware vendor as device telemetry spells it, such as "Cisco".
+  string vendor = 3;
+  // Hardware model.
+  string model = 4;
+  // Serial number.
+  string serial = 5;
+  // Embedded operating system.
+  ApplianceOs os = 6;
+  // Data ports.
+  repeated NetworkInterface interfaces = 7;
+  // Management port.
+  NetworkInterface management_interface = 8;
+  // Layer 2 switching.
+  L2Switching l2_switching = 9;
+  // Layer 3 routing.
+  L3Routing l3_routing = 10;
+  // Firewalling.
+  Firewall firewall = 11;
+  // Load balancing.
+  LoadBalancing load_balancing = 12;
+  // Wireless LAN control.
+  Wireless wireless = 13;
+  // The username of the User who administers the device. Empty when there is
+  // none.
+  string admin_username = 14;
+}
+
+// L2Switching is a device's layer 2 switching capability.
+message L2Switching {
+  // Number of VLANs configured.
+  int64 vlan_count = 1;
+  // Number of entries the MAC address table holds.
+  int64 mac_table_size = 2;
+  // Spanning tree mode: "rstp", "mstp" or "pvst+".
+  string stp_mode = 3;
+}
+
+// L3Routing is a device's layer 3 routing capability.
+message L3Routing {
+  // Route sources in use, such as "static", "connected", "ospf" and "bgp".
+  repeated string protocols = 1;
+  // Number of entries the forwarding table holds.
+  int64 fib_size = 2;
+  // Whether BGP is on.
+  bool bgp_enabled = 3;
+  // Whether OSPF is on.
+  bool ospf_enabled = 4;
+}
+
+// Firewall is a device's firewall capability.
+message Firewall {
+  // Number of rules configured.
+  int64 rule_count = 1;
+  // Whether it translates addresses.
+  bool nat = 2;
+  // Whether it terminates VPN tunnels.
+  bool vpn_termination = 3;
+  // Whether it tracks connection state.
+  bool stateful_inspection = 4;
+}
+
+// LoadBalancing is a device's load balancing capability.
+message LoadBalancing {
+  // Number of virtual servers.
+  int64 virtual_servers = 1;
+  // Number of pool members.
+  int64 pool_members = 2;
+  // Session persistence: "source-addr", "cookie" or "ssl-sid".
+  string persistence = 3;
+  // Whether it terminates TLS for the servers behind it.
+  bool ssl_offload = 4;
+}
+
+// Wireless is a device's wireless LAN controller capability.
+message Wireless {
+  // Number of radios.
+  int64 radio_count = 1;
+  // "embedded" or "dedicated".
+  string controller_mode = 2;
+  // Number of access points it can manage.
+  int64 max_aps = 3;
+}

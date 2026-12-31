@@ -16,10 +16,9 @@ import (
 //
 // Determinism contract: given the same (SeedConfig, opts.Now) pair, two
 // calls to GenerateEnvironment produce an identical Environment. With
-// opts.Now unset, defaultOpts substitutes time.Now() — the resulting CA
-// validity window is still anchored to "now" in the same *relative* sense
-// (5 years before to 5 years after), but the absolute timestamps and the
-// CertAuthority's ValidFrom/ValidTo values will differ across runs.
+// opts.Now unset, defaultOpts substitutes time.Now(): the validity windows of
+// the CA and of the systems' certs still span the same time around "now", but
+// their ValidFrom/ValidTo values differ across runs.
 //
 // For fully reproducible tests/snapshots, set opts.Now to a fixed
 // timestamp; the rest of the Environment derives from the seeds.
@@ -203,7 +202,7 @@ type EnvironmentOpts struct {
 	// holds at least that many.
 	RequiredRouters   int
 	DomainAdminsCount int         // exact Domain Admins membership; 0 (or negative) = use the user-count-scaled default in the datagen package.
-	Now               time.Time   // wall-clock anchor for time-dependent fields (e.g. CertAuthority validity window). Zero value = time.Now() at GenerateEnvironment call; see Environment docstring for determinism implications.
+	Now               time.Time   // wall-clock anchor for time-dependent fields (the validity windows of the CA and the systems' certs). Zero value = time.Now() at GenerateEnvironment call; see Environment docstring for determinism implications.
 	Logger            *zap.Logger // logger for datagen diagnostics; nil disables logging (no global-logger fallback).
 }
 
@@ -299,7 +298,7 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	systemSeed := seeds.ResolveSeed(IdentitySystems)
 	servicesSeed := seeds.ResolveSeed(IdentityServices)
 	applicationsSeed := seeds.ResolveSeed(IdentityApplications)
-	systems, err := genSystems(systemSeed, servicesSeed, applicationsSeed, opts.SystemCount, opts.RequiredHosts, domain, networks, opts.Logger)
+	systems, err := genSystems(systemSeed, servicesSeed, applicationsSeed, opts.SystemCount, opts.RequiredHosts, domain, networks, opts.Now, opts.Logger)
 	if err != nil {
 		return nil, err
 	}
@@ -469,8 +468,8 @@ var (
 // systemSeed seeds the core identity RNG (OS choice, hostname, interface,
 // resource specs). servicesSeed and applicationsSeed seed independent RNGs
 // for service and application generation so changes to either seed only
-// re-randomize that slice.
-func generateSystems(systemSeed, servicesSeed, applicationsSeed int64, count int, required []HostRequirement, domain *DomainIdentity, networks []*NetworkIdentity, logger *zap.Logger) ([]*SystemIdentity, error) {
+// re-randomize that slice. now anchors the validity of the systems' TLS certs.
+func generateSystems(systemSeed, servicesSeed, applicationsSeed int64, count int, required []HostRequirement, domain *DomainIdentity, networks []*NetworkIdentity, now time.Time, logger *zap.Logger) ([]*SystemIdentity, error) {
 	r := rand.New(rand.NewSource(systemSeed))                   // #nosec G404
 	rServices := rand.New(rand.NewSource(servicesSeed))         // #nosec G404
 	rApplications := rand.New(rand.NewSource(applicationsSeed)) // #nosec G404
@@ -490,7 +489,7 @@ func generateSystems(systemSeed, servicesSeed, applicationsSeed int64, count int
 
 	usedHostnames := map[string]bool{}
 	build := func(spec osRoleSpec) (*SystemIdentity, error) {
-		sys, err := generateSystemIdentity(r, spec.os, spec.role, domain, spec.pool, usedHostnames)
+		sys, err := generateSystemIdentity(r, spec.os, spec.role, domain, spec.pool, usedHostnames, now)
 		if err != nil {
 			return nil, err
 		}

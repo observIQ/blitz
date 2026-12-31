@@ -217,14 +217,16 @@ type CertInfo struct {
 // unconditionally to construct the system's FQDN, OU path, and TLS cert.
 // Passing a nil domain or a domain with a nil CA returns an error rather than
 // panicking, so an embedding host handles bad input without crashing.
+// The cert's validity window is centered on the current time.
 func GenerateSystemIdentity(r *rand.Rand, os OSType, role SystemRole, domain *DomainIdentity, names *Pool[string]) (*SystemIdentity, error) {
-	return generateSystemIdentity(r, os, role, domain, names, nil)
+	return generateSystemIdentity(r, os, role, domain, names, nil, time.Now())
 }
 
 // generateSystemIdentity is GenerateSystemIdentity with a fleet's used
 // hostnames: a drawn hostname already in used gets the next free number
 // instead, and the result is added to used. A nil used skips the check.
-func generateSystemIdentity(r *rand.Rand, os OSType, role SystemRole, domain *DomainIdentity, names *Pool[string], used map[string]bool) (*SystemIdentity, error) {
+// now anchors the TLS cert's validity window.
+func generateSystemIdentity(r *rand.Rand, os OSType, role SystemRole, domain *DomainIdentity, names *Pool[string], used map[string]bool, now time.Time) (*SystemIdentity, error) {
 	if domain == nil {
 		return nil, fmt.Errorf("datagen: GenerateSystemIdentity: domain must not be nil")
 	}
@@ -267,7 +269,7 @@ func generateSystemIdentity(r *rand.Rand, os OSType, role SystemRole, domain *Do
 	ouPath := generateOUPath(role, domain.Name)
 
 	// Generate TLS cert
-	cert := generateCertInfo(r, fqdn, hostname, domain.CA)
+	cert := generateCertInfo(r, fqdn, hostname, domain.CA, now)
 
 	return &SystemIdentity{
 		Hostname: hostname,
@@ -342,9 +344,9 @@ func generateOUPath(role SystemRole, domainName string) string {
 	return fmt.Sprintf("%s,%s", ou, dcSuffix)
 }
 
-// generateCertInfo creates a TLS cert for a system.
-func generateCertInfo(r *rand.Rand, fqdn, hostname string, ca *CertAuthority) *CertInfo {
-	now := time.Now()
+// generateCertInfo creates a TLS cert for a system, valid from a year before
+// now to a year after it.
+func generateCertInfo(r *rand.Rand, fqdn, hostname string, ca *CertAuthority, now time.Time) *CertInfo {
 	return &CertInfo{
 		SubjectCN:    fqdn,
 		Issuer:       ca.CommonName,

@@ -6,7 +6,7 @@ Before contributing to blitz, we recommend reading the [Architecture Overview](a
 
 ## Requirements
 
-You should have Go 1.25+ installed.
+You need Go, at least the version that `go.mod` names.
 
 ## Local Build
 
@@ -18,6 +18,16 @@ make build
 
 ```bash
 make test
+```
+
+## Changing the Environment Schema
+
+A new field on a `datagen` identity also goes in the protobuf schema that carries
+environments between processes. [Adding a field](environment-schema.md#adding-a-field)
+lists the steps. After editing a `.proto` file, regenerate the Go code:
+
+```bash
+make proto
 ```
 
 ## Adding a Data Library

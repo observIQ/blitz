@@ -1,8 +1,15 @@
 SHELL := /bin/bash
 
-.PHONY: tools test lint lint-global-logger security all man man-check release release-test generate-o11y generate-o11y-check test-embedded
+.PHONY: tools test lint lint-global-logger security all man man-check release release-test generate-o11y generate-o11y-check test-embedded proto proto-check proto-breaking
 
 WEAVER_IMAGE ?= otel/weaver:v0.19.0
+
+# Run by version, not as a go.mod tool, so buf's dependencies stay out of
+# go.mod. buf.gen.yaml pins protoc-gen-go.
+BUF ?= go run github.com/bufbuild/buf/cmd/buf@v1.76.0
+# The commit proto-breaking compares the schema with: where this branch left
+# main, so a schema change that landed there since does not count.
+PROTO_BASE ?= $(shell git merge-base origin/main HEAD)
 
 TOOLS := \
     github.com/securego/gosec/v2/cmd/gosec@latest \
@@ -36,8 +43,10 @@ lint:
 lint-global-logger:
 	bash ./scripts/check-no-global-logger.sh
 
+# G103 is off for generated protobuf code, which reads its descriptor through
+# package unsafe.
 security:
-	go tool gosec ./...
+	go tool gosec --exclude-rules='proto/.*\.pb\.go$$:G103' ./...
 
 build:
 	go build -o blitz ./cmd/blitz
@@ -92,6 +101,27 @@ generate-o11y:
 		echo "✓ Generated $$registry_path/monitoring.go and $$registry_path/monitoring.md"; \
 	done
 	@go fmt ./...
+
+# Lint the .proto files and regenerate the Go code beside them.
+proto:
+	$(BUF) lint
+	$(BUF) generate
+
+# CI helper: regenerate the protobuf code and fail if it differs from what is
+# committed, or if a generated file was never added.
+proto-check: proto
+	@echo "Verifying generated protobuf code is up to date..."
+	@(git diff --quiet -- proto && test -z "$$(git ls-files --others --exclude-standard -- proto)") || (echo "Generated protobuf code is out of date. Run 'make proto' and commit the changes." && git --no-pager status --porcelain -- proto && exit 1)
+
+# Fail if the schema breaks a reader or writer built from PROTO_BASE. The base
+# goes through a tar stream because buf cannot read a git worktree.
+proto-breaking:
+	@git rev-parse --verify --quiet "$(PROTO_BASE)^{commit}" >/dev/null || (echo "PROTO_BASE '$(PROTO_BASE)' is not a commit in this clone. Fetch origin/main, or set PROTO_BASE." && exit 1)
+	@if git cat-file -e "$(PROTO_BASE):buf.yaml" 2>/dev/null; then \
+		set -o pipefail; git archive "$(PROTO_BASE)" buf.yaml proto | $(BUF) breaking --against '-#format=tar'; \
+	else \
+		echo "$(PROTO_BASE) has no schema to compare with."; \
+	fi
 
 release-test:
 	@source ./scripts/set-build-host.sh && goreleaser release --clean --skip=publish --parallelism=2 --skip=sign --snapshot

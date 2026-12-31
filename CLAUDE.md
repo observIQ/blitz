@@ -109,6 +109,9 @@ make man
 
 # Generate shell completions
 make completion
+
+# Lint the protobuf schema and regenerate its Go code
+make proto
 ```
 
 ## Code Style

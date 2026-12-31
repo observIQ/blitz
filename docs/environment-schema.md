@@ -1,0 +1,120 @@
+# Environment Wire Schema
+
+When a [simulated environment](environment.md) leaves the Blitz process, it
+travels as one protobuf message: `blitz.environment.v1.Environment`, defined in
+[`environment.proto`](../proto/blitz/environment/v1/environment.proto). Every
+process boundary uses this message, so there is one shape to learn and one to
+keep stable. The comments in the `.proto` file describe each field.
+
+- **Go**: import `github.com/observiq/blitz/proto/blitz/environment/v1`. The
+  generated code is committed.
+- **Other languages**: generate from the `.proto` file. It imports only
+  `google/protobuf/timestamp.proto`, which protobuf toolchains include.
+
+Inside Blitz, `internal/envwire` converts to and from `datagen.Environment`:
+
+```go
+pb, err := envwire.ToProto(env)  // the wire message, to embed in another one
+b, err := envwire.Marshal(pb)    // or its bytes
+
+pb, err = envwire.Unmarshal(b)
+env, err = envwire.FromProto(pb)
+```
+
+## Versions
+
+`schema_version` is the version of what the message means. It is `1` today, and
+a writer always sets it. A reader follows two rules:
+
+- **Unknown version**: reject the message when `schema_version` is `0` (not set)
+  or newer than the newest version the reader knows. The fields may still parse,
+  but the reader would misunderstand them. In Go this is
+  `envwire.ErrUnsupportedVersion`.
+- **Unknown field**: ignore it and use the rest. A newer writer may add fields
+  at any time without changing the version. A process that passes the message on
+  forwards the message it received, because converting it to a
+  `datagen.Environment` and back drops the fields it does not know.
+
+| Change | What to do |
+|--------|------------|
+| Add a field or message | Keep the version. |
+| Change what an existing field means | Raise `SchemaVersion` in `internal/envwire`, and read both meanings. |
+| Remove, renumber, rename or retype a field | Not allowed in `v1`. It needs a new `blitz.environment.v2` package. |
+
+`make proto-breaking` fails on the changes in the last row.
+
+## What a reader can rely on
+
+- **List order is significant.** Blitz picks the host a generator describes by
+  its position in the list. A decoded environment therefore gives the same
+  hosts as the original, as long as the lookups happen in the same order.
+- **References are names.** `username` refers to a `User`, `sid` to a `User` or
+  `Group`, `subnet_id` to a `Network`, and `system_ref` to a `System` by
+  hostname. The field's comment says which. Blitz refuses to encode or decode an
+  `admin_username` that names no user in the message.
+- **Vocabularies are open.** Values such as `role`, `arch` and `vendor` are
+  strings, not enums, so a new operating system or vendor is not a schema
+  change. Expect values you do not know.
+- **Empty and missing lists are the same.** Both read back as `nil` in Go. A
+  message that is not set does differ from an empty one: a network device
+  without `firewall` has no firewall.
+- **Times are UTC instants** with nanosecond precision. A time that is not set
+  reads back as Go's zero time.
+- **Integers are 64-bit.** On a 32-bit platform, Blitz rejects a value that does
+  not fit rather than truncate it.
+
+The same environment always encodes to the same bytes in one build of Blitz.
+With a fixed seed and a fixed `EnvironmentOpts.Now`, so does a regenerated one.
+Protobuf does not promise the same bytes across library versions or languages,
+so compare decoded messages, not bytes, between processes.
+
+A default environment is about 65 KB. One with 1,000 systems and 5,000 users is
+about 3.4 MB. Check that against the message size limit of the transport: by
+default 1 MB for NATS and 4 MB for a gRPC receiver.
+
+## Trace context
+
+`trace_context` carries the W3C `traceparent` and `tracestate` header values, so
+Blitz's own spans can continue on the other side of the boundary. The schema
+only carries them. `ToProto` leaves the field unset, and a sender that is tracing
+fills it in. A reader ignores a value it cannot parse.
+
+## What stays off the wire
+
+Everything reachable from `datagen.Environment` is on the wire, except:
+
+| Field | Reason |
+|-------|--------|
+| `Environment.picksMu` | A lock, meaningless in another process. |
+| `Environment.picks` | A cache of host selections. The reader's own lookups rebuild it. |
+
+A field may stay off the wire for one of two reasons: it only means something
+inside the process (a lock, a cache, a file handle), or it is a real secret, one
+that grants access to something outside the simulation. The certificate messages
+describe certificates and hold no key material.
+
+## Adding a field
+
+1. Add the field to the datagen struct.
+2. Add it to the matching message in `environment.proto`, with an unused number
+   and a comment. Name it as the Go field in snake_case (`OUPath` is `ou_path`).
+   Use plain protobuf types: `int64` for a Go `int`, `string` for a string type,
+   `google.protobuf.Timestamp` for a time, and a repeated message instead of a
+   `map`, since map order is not stable across languages.
+3. Run `make proto`, which lints the schema and regenerates the Go code.
+4. Copy the field in both `encode.go` and `decode.go` in `internal/envwire`.
+
+`TestEveryFieldIsOnTheWire` walks the datagen structs and fails until the field
+is converted in both directions. If the field must stay off the wire, add it to
+`excluded` in that test and to the table above, with the reason. A new pointer
+to a user goes in `references`, next to it.
+
+| Command | What it does |
+|---------|--------------|
+| `make proto` | Lints the schema and regenerates the Go code. |
+| `make proto-check` | Also fails when the committed code is out of date. CI runs it. |
+| `make proto-breaking` | Fails when the schema breaks existing readers or writers, compared with where the branch left `main`, or with the commit in `PROTO_BASE`. CI compares a pull request with its base branch. |
+
+The tools run at pinned versions through `go run`, so there is nothing to
+install. The first run compiles [buf](https://buf.build), which takes a few
+minutes.
