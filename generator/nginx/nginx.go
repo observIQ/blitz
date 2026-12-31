@@ -96,12 +96,13 @@ func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.Log
 		return nil, fmt.Errorf("build generator metrics: %w", err)
 	}
 
+	o := generator.NewOptions(opts...)
 	return &Generator{
 		logger:   logger,
 		workers:  workers,
 		rate:     rate,
 		consumer: consumer,
-		static:   resource.FromIdentity(generator.NewOptions(opts...).Identity, componentName),
+		static:   resource.FromIdentity(o.Identity, componentName).Under(o.Hook),
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
 	}, nil
@@ -159,7 +160,7 @@ func (g *Generator) worker(workerID int) {
 	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 1, componentName)
 	defer g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 0, componentName)
 
-	backoffConfig := pacing.NewWriteBackoff(g.rate)
+	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -173,6 +174,9 @@ func (g *Generator) worker(workerID int) {
 			g.logger.Debug("Worker stopping", zap.Int("worker_id", workerID))
 			return
 		case <-timer.C:
+			if backoffConfig.Hold(timer) {
+				continue
+			}
 			permit, wait, ok := g.tracker.Acquire()
 			if !ok {
 				if !pacing.AwaitWake(g.stopCh, wait, backoffConfig, timer) {
@@ -240,10 +244,14 @@ func (g *Generator) generateNginxLogData() (*nginxLogData, error) {
 	data.remoteUser = remoteUsers[r.Intn(len(remoteUsers))] // #nosec G404
 	data.request = generateRequest(r)
 	data.statusCode, data.severity = generateStatusAndSeverity(r)
+	state := g.static.Hook().Now()
+	if state.Fails(r) {
+		data.statusCode, data.severity = datagen.Status5xx.Random(r), severityError
+	}
 	data.bodyBytes = r.Intn(10000000) + 100 // #nosec G404
 	data.referer = generateReferer(r)
 	data.userAgent = useragent.RandomUserAgent(r)
-	data.requestTime = float64(r.Intn(5000)+1) / 1000.0 // #nosec G404
+	data.requestTime = float64(r.Intn(5000)+1) / 1000.0 * state.Latency // #nosec G404
 	data.xForwardedFor = generateXForwardedFor(r)
 
 	return data, nil

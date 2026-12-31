@@ -91,6 +91,8 @@ type GenerateOpts struct {
 	State      *StateTracker
 	// Time is the time of the event, for the data that repeats it.
 	Time time.Time
+	// Uptime tells how long the host has been up. Nil means that it has just booted.
+	Uptime func() time.Duration
 }
 
 // SystemTime writes a time as Windows does in SystemTime: in UTC, and in steps of 100 ns.
@@ -228,7 +230,12 @@ type TrackedProcess struct {
 // For example, logon events (4624) create sessions, and logoff events (4634)
 // pick from active sessions. Thread-safe with bounded memory.
 type StateTracker struct {
+	// Rebooted returns when the machine last rebooted, or zero when it has not. That
+	// ends every session and process. Nil means never. Set it before the first use.
+	Rebooted func() time.Time
+
 	mu         sync.Mutex
+	ended      time.Time // the last reboot that has ended them
 	rng        *rand.Rand
 	maxEntries int
 
@@ -246,10 +253,24 @@ func NewStateTracker(maxEntries int) *StateTracker {
 	}
 }
 
+// lock locks s, and forgets what a reboot has ended. Every method looks at the reboot
+// while it has the lock, so none can bring something back from before it.
+func (s *StateTracker) lock() {
+	s.mu.Lock()
+	if s.Rebooted == nil {
+		return
+	}
+	if at := s.Rebooted(); at.After(s.ended) {
+		s.ended = at
+		clear(s.logonSessions)
+		clear(s.processes)
+	}
+}
+
 // AddLogonSession records a new active logon session.
 // If the tracker is at capacity, an existing session is evicted.
 func (s *StateTracker) AddLogonSession(logonID, username, domain string) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 
 	if len(s.logonSessions) >= s.maxEntries {
@@ -265,7 +286,7 @@ func (s *StateTracker) AddLogonSession(logonID, username, domain string) {
 // PickLogonSession returns a random active logon session without removing it.
 // Returns false if no sessions are active.
 func (s *StateTracker) PickLogonSession() (LogonSession, bool) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 
 	if len(s.logonSessions) == 0 {
@@ -285,14 +306,14 @@ func (s *StateTracker) PickLogonSession() (LogonSession, bool) {
 
 // RemoveLogonSession removes a logon session by ID.
 func (s *StateTracker) RemoveLogonSession(logonID string) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	delete(s.logonSessions, logonID)
 }
 
 // LogonSessionCount returns the number of active logon sessions.
 func (s *StateTracker) LogonSessionCount() int {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	return len(s.logonSessions)
 }
@@ -300,7 +321,7 @@ func (s *StateTracker) LogonSessionCount() int {
 // AddProcess records a new running process.
 // If the tracker is at capacity, an existing process is evicted.
 func (s *StateTracker) AddProcess(processID, processName, username string) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 
 	if len(s.processes) >= s.maxEntries {
@@ -316,7 +337,7 @@ func (s *StateTracker) AddProcess(processID, processName, username string) {
 // PickProcess returns a random running process without removing it.
 // Returns false if no processes are tracked.
 func (s *StateTracker) PickProcess() (TrackedProcess, bool) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 
 	if len(s.processes) == 0 {
@@ -336,7 +357,7 @@ func (s *StateTracker) PickProcess() (TrackedProcess, bool) {
 
 // RemoveProcess removes a tracked process by ID.
 func (s *StateTracker) RemoveProcess(processID string) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	delete(s.processes, processID)
 }

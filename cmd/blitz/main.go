@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/coordination"
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator/count"
@@ -277,7 +278,16 @@ func run(cmd *cobra.Command, args []string) error {
 		logger.Error("Failed to build simulated environment", zap.Error(err))
 		return err
 	}
-	env.SetLaunched(launched)
+	dispatch.SetLaunched(env, node != nil, launched)
+	if out, ok := outputInstance.(interface{ SetLaunched(time.Time) }); ok {
+		out.SetLaunched(env.Booted())
+	}
+
+	conds, err := dispatch.ConditionsOf(logger, env)
+	if err != nil { // safety net: building the environment checks the same
+		logger.Error("Failed to follow the simulated machines", zap.Error(err))
+		return err
+	}
 
 	// Configure generators
 	effectiveGens := cfg.EffectiveGenerators()
@@ -294,8 +304,9 @@ func run(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("signal compatibility: %w", err)
 	}
 
-	var generators []any
+	var generators []embed.ProducerModule
 	var trackers countTrackers
+	var sources count.Sources
 	// generator.count is run-level: next to a generators: list it bounds the
 	// whole run and takes precedence over entry counts.
 	if len(cfg.Generators) > 0 && cfg.Generator.Count > 0 {
@@ -308,7 +319,8 @@ func run(cmd *cobra.Command, args []string) error {
 	ordinals := map[config.GeneratorType]int{}
 	for _, genCfg := range effectiveGens {
 		// Same-type entries take successive ordinals so each describes its own host.
-		gen, genErr := createGenerator(logger, genCfg, ordinals[genCfg.Type], outputInstance, env, tel)
+		gen, genErr := createGenerator(logger, genCfg, ordinals[genCfg.Type], outputInstance, env, conds, tel)
+		ordinal := ordinals[genCfg.Type]
 		ordinals[genCfg.Type]++
 		if genErr != nil {
 			logger.Error("Failed to create generator",
@@ -347,6 +359,7 @@ func run(cmd *cobra.Command, args []string) error {
 			}
 			if s, ok := gen.(interface{ SetCountTracker(*count.Tracker) }); ok {
 				s.SetCountTracker(t)
+				sources.Join("every machine is down for good", conds.CanGoOn(genCfg, ordinal))
 			}
 		}
 
@@ -376,7 +389,7 @@ func run(cmd *cobra.Command, args []string) error {
 		lifecycleMetrics.BlitzStartupDurationHistogram.Record(ctx, runtime.DurationMillis(time.Since(startTime)))
 	}
 
-	waitForFinish(ctx, logger, tracker, cfg.OnFinish, nil)
+	lost := waitForFinish(ctx, logger, clockwork.NewRealClock(), tracker, &sources, cfg.OnFinish, nil)
 
 	if err := svc.Stop(); err != nil {
 		logger.Error("Failed to stop service", zap.Error(err))
@@ -390,7 +403,7 @@ func run(cmd *cobra.Command, args []string) error {
 	}
 
 	logger.Info("blitz shutdown complete")
-	return nil
+	return lost
 }
 
 func stopCoordination(logger *zap.Logger, node *coordination.Node) {
@@ -401,7 +414,8 @@ func stopCoordination(logger *zap.Logger, node *coordination.Node) {
 	}
 }
 
-func createGenerator(logger *zap.Logger, genCfg config.Generator, ordinal int, out output.Output, env *datagen.Environment, tel embed.TelemetrySettings) (any, error) {
+func createGenerator(logger *zap.Logger, genCfg config.Generator, ordinal int, out output.Output, env *datagen.Environment, conds *dispatch.Conditions, tel embed.TelemetrySettings) (embed.ProducerModule, error) {
+	consumers := consumersFor(out, tel)
 	// Standalone-CLI-only generator types that dispatch.ForEmbed does not
 	// construct (winevt is deprecated for embed; nop yields no records).
 	// All other generators delegate to dispatch.ForEmbed so the
@@ -411,26 +425,21 @@ func createGenerator(logger *zap.Logger, genCfg config.Generator, ordinal int, o
 		gen, err := gennop.New(logger)
 		return nilOnError(gen, err)
 	case config.GeneratorTypeWinevt:
-		gen, err := winevt.New(logger, genCfg.Winevt.Workers, genCfg.Winevt.Rate, tel)
+		gen, err := winevt.New(logger, genCfg.Winevt.Workers, genCfg.Winevt.Rate, consumers.LogConsumer, tel)
 		return nilOnError(gen, err)
 	}
 
 	// All remaining (embed-eligible) types go through the canonical
 	// dispatch.ForEmbed path; ForEmbed rejects with a clear message when an
 	// output doesn't support a signal the configured generator needs.
-	consumers := consumersFor(out, tel)
 	// Pass the embedded library so an embed_library build resolves package
 	// sources; without the tag FS() is empty and resolution uses disk.
-	mod, err := dispatch.ForEmbedAt(logger, genCfg, ordinal, consumers, embeddedlibrary.FS(), env, tel)
-	if err != nil {
-		return nil, err
-	}
-	return mod, nil
+	return dispatch.ForEmbedAt(logger, genCfg, ordinal, consumers, embeddedlibrary.FS(), env, conds, tel)
 }
 
 // nilOnError returns a just-constructed generator, or nil on error, so that a nil
 // pointer never looks like a generator.
-func nilOnError[T any](gen T, err error) (any, error) {
+func nilOnError[T embed.ProducerModule](gen T, err error) (embed.ProducerModule, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -807,11 +816,17 @@ func loadConfig(v *viper.Viper, path string) (*config.Config, error) {
 // before the count is reached would strand the wait on a channel that never
 // closes. waiting, if set, runs each time the wait has taken the channels,
 // so a test can land a reset strictly after the capture.
-func waitForFinish(ctx context.Context, logger *zap.Logger, tracker *count.Tracker, onFinish string, waiting func()) {
+//
+// When no source can go on, the count can never be reached. In exit mode that
+// ends the wait with an error. In idle mode the error is logged.
+func waitForFinish(ctx context.Context, logger *zap.Logger, clock clockwork.Clock, tracker *count.Tracker, sources *count.Sources, onFinish string, waiting func()) error {
 	if tracker == nil {
 		<-ctx.Done()
-		return
+		return nil
 	}
+	look := clock.NewTicker(time.Second)
+	defer look.Stop()
+	reported := false
 	for {
 		resume := tracker.ResumeC()
 		done := tracker.Done()
@@ -820,21 +835,34 @@ func waitForFinish(ctx context.Context, logger *zap.Logger, tracker *count.Track
 		}
 		select {
 		case <-ctx.Done():
-			return
+			return nil
 		case <-resume:
+			reported = false
+			continue
+		case <-look.Chan():
+			err := sources.Lost(tracker)
+			switch {
+			case err == nil || reported:
+			case onFinish != "idle":
+				return err
+			default:
+				logger.Error("Generation count can never be reached, idling", zap.Error(err))
+				reported = true
+			}
 			continue
 		case <-done:
 		}
 		if onFinish != "idle" {
 			logger.Info("Generation count reached, exiting")
-			return
+			return nil
 		}
 		logger.Info("Generation count reached, idling (SIGUSR1 to restart)")
 		select {
 		case <-ctx.Done():
-			return
+			return nil
 		case <-resume:
 			logger.Info("Generation restarted")
+			reported = false
 		}
 	}
 }

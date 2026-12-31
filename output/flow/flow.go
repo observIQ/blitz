@@ -14,7 +14,6 @@ import (
 	"github.com/observiq/blitz/flow/ipfix"
 	"github.com/observiq/blitz/flow/netflow"
 	"github.com/observiq/blitz/flow/sflow"
-	"github.com/observiq/blitz/flow/wire"
 	"github.com/observiq/blitz/output"
 	"github.com/observiq/blitz/telemetry"
 	"go.uber.org/zap"
@@ -62,6 +61,8 @@ type Output struct {
 	mu     sync.Mutex
 	enc    encoder
 	stream streamer
+	// restart starts the encoder anew for an exporter that booted at a time.
+	restart func(boot time.Time)
 }
 
 // ipfixVendors maps a vendor flavor to the enterprise IE that marks its IPFIX
@@ -97,28 +98,32 @@ func New(logger *zap.Logger, host, port string, protocol Protocol, vendor, agent
 		return nil, fmt.Errorf("flow output: build metrics: %w", err)
 	}
 
-	boot := wire.Boot(time.Now())
-	var enc encoder
-	var stream streamer
-	if protocol == "" {
-		protocol = ProtocolNetFlowV9
-	}
+	o := &Output{logger: logger, conn: conn, metrics: m}
 	switch protocol {
 	case ProtocolNetFlowV5:
-		enc = v5enc{netflow.NewV5Encoder(boot)}
-	case ProtocolNetFlowV9:
-		enc = v9enc{netflow.NewV9Encoder(boot, 0)}
+		o.restart = func(boot time.Time) { o.enc = v5enc{netflow.NewV5Encoder(boot)} }
+	case ProtocolNetFlowV9, "":
+		o.restart = func(boot time.Time) { o.enc = v9enc{netflow.NewV9Encoder(boot, 0)} }
 	case ProtocolIPFIX:
-		enc = ipfixenc{ipfix.NewEncoder(0, ipfixVendors[vendor])}
+		// Its header has the time and no uptime, and so have its records.
+		o.restart = func(time.Time) { o.enc = ipfixenc{ipfix.NewEncoder(0, ipfixVendors[vendor])} }
 	case ProtocolSFlow:
 		// An unset agentIP (nil) reports each record's exporter.
-		stream = sflowenc{sflow.NewEncoder(net.ParseIP(agentIP), 0, boot)}
+		o.restart = func(boot time.Time) { o.stream = sflowenc{sflow.NewEncoder(net.ParseIP(agentIP), 0, boot)} }
 	default:
 		_ = conn.Close()
 		return nil, fmt.Errorf("flow output: unknown protocol %q", protocol)
 	}
+	o.restart(time.Now())
+	return o, nil
+}
 
-	return &Output{logger: logger, conn: conn, enc: enc, stream: stream, metrics: m}, nil
+// SetLaunched says when Blitz was launched, which is when the exporter booted. Call
+// it before the first flow. Without it, that was when the output was made.
+func (o *Output) SetLaunched(t time.Time) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.restart(t)
 }
 
 // ConsumeFlows encodes the batch and sends each packet over UDP.

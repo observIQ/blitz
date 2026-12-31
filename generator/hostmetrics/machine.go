@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/datagen"
 )
 
@@ -36,7 +37,7 @@ type machine struct {
 	r       *rand.Rand
 	now     func() time.Time
 
-	launched time.Time // when it booted
+	launched time.Time // when it booted, unless its state says otherwise
 
 	boot   time.Time
 	at     time.Time     // of the current scrape, or zero before the first
@@ -53,6 +54,12 @@ type machine struct {
 	weight []float64
 	busy   float64 // share of the processors in use over the last interval
 
+	// hook tells what happens to the machine, and programs what happens to the
+	// software on it. Nil and empty when nothing ever does.
+	hook     *condition.Hook
+	programs []*watched
+	state    *condition.State // at the current scrape
+
 	mu      sync.Mutex
 	pending map[string]softwareState
 }
@@ -61,11 +68,18 @@ type machine struct {
 type software struct {
 	// members are the names it answers to in setState: its own, or those of the
 	// services that share a service host.
-	members   []string
-	build     func() []processSpec
-	load      load
-	states    map[string]softwareState
-	slowdown  float64
+	members  []string
+	build    func() []processSpec
+	load     load
+	asked    []float64 // events per second of each member
+	states   map[string]softwareState
+	slowdown float64
+	// attributes are what its state adds to the resource of its processes.
+	attributes map[string]any
+	// replaced means that new processes have to take the place of the present
+	// ones, and restart is since when, if that is known.
+	replaced  bool
+	restart   time.Time
 	processes []*process
 }
 
@@ -73,8 +87,9 @@ type software struct {
 type process struct {
 	spec     *processSpec
 	pid      int64
-	parent   int64         // the ID of the process that started it, or that took it over
-	start    time.Duration // after the machine's boot
+	parent   int64          // the ID of the process that started it, or that took it over
+	start    time.Duration  // after the machine's boot
+	own      map[string]any // its resource, without what the hook adds
 	resource map[string]any
 
 	rate     work // per second
@@ -91,7 +106,7 @@ type process struct {
 // newMachine returns the machine of id, which is known to env as identity. base
 // is the host's resource, which it copies. It has no processes before the first
 // advance.
-func newMachine(id, identity *datagen.SystemIdentity, env *datagen.Environment, base map[string]any, launched time.Time, seed int64) (*machine, error) {
+func newMachine(id, identity *datagen.SystemIdentity, env *datagen.Environment, base map[string]any, hook *condition.Hook, launched time.Time, seed int64) (*machine, error) {
 	c := catalogFor(id.OSInfo.Type)
 	if c == nil {
 		return nil, fmt.Errorf("the process scraper does not support %s, as in the collector", id.OSInfo.Type)
@@ -100,7 +115,7 @@ func newMachine(id, identity *datagen.SystemIdentity, env *datagen.Environment, 
 	m := &machine{
 		host: newHost(id, cmp.Or(id.CPUCores, defaultCores), r.Intn), catalog: c,
 		memory: float64(cmp.Or(id.MemoryMB, defaultMemoryMB)) * mebibyte, base: base,
-		r: r, now: time.Now, launched: launched, pending: map[string]softwareState{},
+		r: r, now: hook.Time, launched: launched, hook: hook, pending: map[string]softwareState{},
 	}
 	if launched.IsZero() {
 		m.launched = m.now()
@@ -110,6 +125,7 @@ func newMachine(id, identity *datagen.SystemIdentity, env *datagen.Environment, 
 		return nil, err
 	}
 	m.install(loads, env == nil)
+	m.watch()
 
 	m.weight = weights(r, m.host.cores)
 	return m, nil
@@ -121,8 +137,19 @@ func (m *machine) startAll() {
 	m.pid, m.taken = 0, nil
 	at := time.Duration(0)
 	for _, s := range m.software {
-		// Right after a boot, what would take longer to start is there already.
-		m.start(s, min(at, m.uptime))
+		s.processes = nil
+		if !s.stopped() {
+			began := at
+			if t := s.started(); !t.IsZero() {
+				began = m.sinceBoot(t)
+				if !m.state.StartedAt.IsZero() { // which starts it as well, but not all at once
+					began = max(began, at)
+				}
+			}
+			// Right after a boot, what would take longer to start is there already.
+			m.start(s, min(began, m.uptime))
+		}
+		s.replaced, s.restart = false, time.Time{}
 		at += 200*time.Millisecond + time.Duration(m.r.Int63n(int64(time.Second)))
 	}
 	m.startLate()
@@ -130,18 +157,45 @@ func (m *machine) startAll() {
 	for p := range m.all {
 		p.used = work{}.add(p.rate, (0.9+0.2*m.r.Float64())*(m.uptime-p.start).Seconds())
 	}
+	m.dress()
 }
 
-// reboot lets the machine begin at the given time.
+// reboot lets the machine begin again, at the given time. Nothing of what it has
+// counted is left.
 func (m *machine) reboot(at time.Time, interval time.Duration) {
-	// The milliseconds that Blitz took to start would change the values of a seed.
-	m.boot, m.uptime = at, m.at.Sub(at).Truncate(min(interval, time.Second))
+	m.boot, m.uptime, m.behind = at, m.at.Sub(at), 0
+	if at.Equal(m.launched) && !slices.ContainsFunc(m.software, func(s *software) bool { return !s.started().IsZero() }) {
+		// The milliseconds that Blitz took to start would change the values of a seed.
+		m.uptime = m.uptime.Truncate(min(interval, time.Second))
+	}
+	m.ended = work{}
 	m.startAll()
 	m.busy = kernelShare
 	for p := range m.all {
 		m.busy += (p.rate.user + p.rate.system) / float64(m.host.cores)
 	}
 }
+
+// knownBoot returns when the machine booted: as its state says, or else at the
+// launch. A program that runs since before that means that the machine did too.
+func (m *machine) knownBoot() time.Time {
+	if !m.state.StartedAt.IsZero() {
+		return m.state.StartedAt
+	}
+	boot := m.launched
+	if boot.After(m.at) { // the clocks of two instances differ
+		boot = m.at
+	}
+	for _, s := range m.software {
+		if t := s.started(); !t.IsZero() && t.Before(boot) {
+			boot = t
+		}
+	}
+	return boot
+}
+
+// sinceBoot is how long after the boot t was, or zero when it was before.
+func (m *machine) sinceBoot(t time.Time) time.Duration { return max(0, t.Sub(m.boot)) }
 
 // weights returns nearly equal parts of 1.
 func weights(r *rand.Rand, n int) []float64 {
@@ -191,6 +245,9 @@ func (m *machine) loads(identity *datagen.SystemIdentity, env *datagen.Environme
 			runtime = name
 			break
 		}
+	}
+	if runtime == "" {
+		runtime = m.member(identity.Program()) // IIS, on a server without one
 	}
 	for _, b := range env.GeneratorsOn(datagen.Machine{Identity: identity}) {
 		if b.Type == generatorType {
@@ -281,9 +338,10 @@ func (m *machine) install(loads map[string]*load, standalone bool) {
 		if s := hosts[group]; s != nil {
 			s.members = append(s.members, name)
 			s.load.events += l.events
+			s.asked = append(s.asked, l.events)
 			continue
 		}
-		s := &software{members: []string{name}, load: l, states: map[string]softwareState{}, slowdown: 1}
+		s := &software{members: []string{name}, load: l, asked: []float64{l.events}, states: map[string]softwareState{}, slowdown: 1}
 		if grouped {
 			s.build = func() []processSpec { return []processSpec{svchost(m.host, group, name)} }
 			if !m.host.splitsServices() {
@@ -393,7 +451,7 @@ func (m *machine) identify(s *software, p *process) {
 	case spec.parent > 0:
 		p.parent = s.processes[spec.parent-1].pid
 	default:
-		p.parent = m.managerPID(spec.under)
+		p.parent = m.managerPID(spec.under, p.start)
 	}
 	p.pid = m.nextPID()
 
@@ -419,18 +477,18 @@ func (m *machine) identify(s *software, p *process) {
 			res["process.cgroup"] = "0::/system.slice/" + spec.unit
 		}
 	}
-	p.resource = res
+	p.own, p.resource = res, res
 }
 
 // managerPID returns the process that starts the programs: the first process of
-// the named program, the service manager, or process 1. It is 0 for process 1
-// itself.
-func (m *machine) managerPID(program string) int64 {
+// the named program, the service manager, or process 1. That one has also taken over
+// what started before the named program did. It is 0 for process 1 itself.
+func (m *machine) managerPID(program string, start time.Duration) int64 {
 	if m.pid == 0 {
 		return 0
 	}
 	for _, s := range m.software {
-		if program != "" && s.members[0] == program && len(s.processes) > 0 {
+		if program != "" && s.members[0] == program && len(s.processes) > 0 && s.processes[0].start <= start {
 			return s.processes[0].pid
 		}
 	}
@@ -477,13 +535,16 @@ func (m *machine) balance() {
 			p.rate, p.open = spec.idle, spec.files
 			p.resident = p.size * (spec.residentMiB*mebibyte + spec.share*m.memory)
 			if p.busy {
-				events := s.load.events / s.slowdown / alike[kind{spec.executable(), spec.parent}]
+				events := s.events(m.state.Rate) / s.slowdown / alike[kind{spec.executable(), spec.parent}]
 				p.rate = p.rate.add(spec.each, events)
 				p.resident *= 1 + 0.5*events/(events+500)
 				// Requests in progress hold a descriptor, and longer when the
 				// program is slow.
 				p.open += int(min(0.02*events*s.slowdown*s.slowdown, 1000))
 			}
+			// On a machine under strain, the same work takes more of a processor.
+			p.rate.user *= m.state.Latency
+			p.rate.system *= m.state.Latency
 			switch {
 			case spec.late: // it is a connection
 			case p.busy:
@@ -534,24 +595,25 @@ const (
 	waitShare   = 0.002
 )
 
-// advance lets one scrape interval pass. Every scraper of the scrape reads what
-// it leaves.
+// advance lets the time since the last scrape pass. Every scraper of the scrape
+// reads what it leaves.
 func (m *machine) advance(interval time.Duration) {
-	first, last := m.at.IsZero(), m.at
+	first, last, before := m.at.IsZero(), m.at, m.state
+	// The state first, so that nothing in it is later than the scrape.
+	m.follow()
 	m.at = m.now()
-	if !first {
+	if !first && m.state.StartedAt.Equal(before.StartedAt) {
 		// The time without scrapes counts too. What is left of a whole number of intervals
 		// counts the next time.
 		m.behind = max(m.behind, -interval) + m.at.Sub(last)
 		d := interval * max(1, (m.behind+interval/2)/interval)
 		m.behind -= d
 		m.pass(d)
-	} else if m.launched.After(m.at) { // the clocks of two instances differ
-		m.reboot(m.at, interval)
+		m.applyStates(m.state != before)
 	} else {
-		m.reboot(m.launched, interval)
+		m.takeStates()
+		m.reboot(m.knownBoot(), interval)
 	}
-	m.applyStates()
 	for p := range m.all {
 		p.memory = int64(p.resident*(0.99+0.01*m.r.Float64())) / m.host.pageSize * m.host.pageSize
 		p.files = int64(p.open)
@@ -613,6 +675,14 @@ type softwareState struct {
 	// Version is what runs now. A change replaces the processes. Empty keeps
 	// the version.
 	Version string
+	// Started is when it last began to run. A change replaces the processes, so
+	// a restart between two scrapes is not lost. Zero means that it is not known.
+	Started time.Time
+	// Pace is a factor on how much work comes in, on top of the machine's rate. Zero
+	// counts as 1.
+	Pace float64
+	// Attributes are resource attributes that its processes have.
+	Attributes map[string]any
 }
 
 // setState is the one place where something outside changes what runs on the
@@ -633,14 +703,15 @@ func (m *machine) disown(s *software) {
 	for p := range m.all {
 		if p.spec.under == s.members[0] {
 			p.parent = 1
-			p.resource = maps.Clone(p.resource)
-			p.resource["process.parent_pid"] = p.parent
+			p.own = maps.Clone(p.own)
+			p.own["process.parent_pid"] = p.parent
 		}
 	}
 }
 
-// applyStates carries out what setState asked for.
-func (m *machine) applyStates() {
+// takeStates updates the software with what setState asked for, and reports
+// whether there was anything.
+func (m *machine) takeStates() bool {
 	m.mu.Lock()
 	pending := m.pending
 	if len(pending) > 0 {
@@ -648,34 +719,96 @@ func (m *machine) applyStates() {
 	}
 	m.mu.Unlock()
 	if len(pending) == 0 {
-		return
+		return false
 	}
 	for i, s := range m.software {
-		if i == 0 {
-			continue // the operating system itself
+		if i > 0 { // the first is the operating system itself
+			s.take(pending)
 		}
-		replaced, changed := false, false
-		for _, name := range s.members {
-			state, ok := pending[name]
-			if !ok {
-				continue
-			}
-			changed = true
-			old := s.states[name]
-			state.Version = cmp.Or(state.Version, old.Version)
-			replaced = replaced || state.Version != old.Version
-			s.states[name] = state
-		}
-		if !changed {
+	}
+	return true
+}
+
+// take updates s with the states of its members.
+func (s *software) take(pending map[string]softwareState) {
+	restarted := 0
+	for _, name := range s.members {
+		state, ok := pending[name]
+		if !ok {
 			continue
 		}
-		stopped := true
-		s.slowdown = 1
-		for _, name := range s.members {
-			stopped = stopped && s.states[name].Stopped
-			s.slowdown = max(s.slowdown, s.states[name].Slowdown)
+		old := s.states[name]
+		state.Version = cmp.Or(state.Version, old.Version)
+		if state.Version != old.Version {
+			s.replaced = true
 		}
-		if stopped || replaced {
+		if state.Started.IsZero() {
+			state.Started = old.Started
+		} else if !state.Started.Equal(old.Started) {
+			restarted++
+			s.restart = state.Started
+		}
+		s.states[name] = state
+	}
+	// A shared service host runs on while one of its services restarts.
+	s.replaced = s.replaced || restarted == len(s.members)
+
+	s.slowdown, s.attributes = 1, map[string]any{}
+	for _, name := range s.members {
+		state := s.states[name]
+		s.slowdown = max(s.slowdown, state.Slowdown)
+		maps.Copy(s.attributes, state.Attributes)
+	}
+}
+
+// events is how many events per second s has to handle on a machine with the given
+// rate. Each member has its own part in them.
+func (s *software) events(rate float64) float64 {
+	sum := 0.0
+	for i, name := range s.members {
+		sum += s.asked[i] * cmp.Or(s.states[name].Pace, 1)
+	}
+	return sum * rate
+}
+
+// started returns when s last began to run, or zero when that was with the
+// machine. A shared service host did when all of its services did at once.
+func (s *software) started() time.Time {
+	at := s.states[s.members[0]].Started
+	for _, name := range s.members[1:] {
+		if !s.states[name].Started.Equal(at) {
+			return time.Time{}
+		}
+	}
+	return at
+}
+
+// stopped reports whether nothing of s runs.
+func (s *software) stopped() bool {
+	for _, name := range s.members {
+		if !s.states[name].Stopped {
+			return false
+		}
+	}
+	return true
+}
+
+// applyStates carries out what setState asked for. strained says that the state
+// of the machine as a whole is another one too.
+func (m *machine) applyStates(strained bool) {
+	if !m.takeStates() && !strained {
+		return
+	}
+	if slices.ContainsFunc(m.software, func(s *software) bool { return !s.restart.IsZero() }) {
+		// The uptime can be a little behind the clock. A program could then start
+		// before its own restart.
+		if d := m.sinceBoot(m.at) - m.uptime; d > 0 {
+			m.pass(d)
+		}
+	}
+	for _, s := range m.software {
+		stopped := s.stopped()
+		if stopped || s.replaced {
 			for _, p := range s.processes {
 				m.ended = m.ended.add(p.used, 1)
 			}
@@ -683,9 +816,111 @@ func (m *machine) applyStates() {
 			m.disown(s)
 		}
 		if !stopped && s.processes == nil {
-			m.start(s, m.uptime)
+			at := m.uptime
+			if !s.restart.IsZero() {
+				at = min(at, m.sinceBoot(s.restart))
+			}
+			m.start(s, at)
 		}
+		s.replaced, s.restart = false, time.Time{}
 	}
 	m.startLate()
 	m.balance()
+	m.dress()
+}
+
+// watched is software that the hook tells about.
+type watched struct {
+	name  string            // for setState
+	hooks []*condition.Hook // of the service and the application that it is
+	last  []*condition.State
+}
+
+// watch finds the software that the hook can tell about, and takes its state
+// from the start.
+func (m *machine) watch() {
+	m.state = m.hook.Now()
+	if m.hook == nil {
+		return
+	}
+	byName := map[string]*watched{}
+	add := func(software string) {
+		name := m.member(software)
+		if name == "" {
+			return // nothing that has a process
+		}
+		w := byName[name]
+		if w == nil {
+			w = &watched{name: name}
+			byName[name] = w
+			m.programs = append(m.programs, w)
+		}
+		w.hooks, w.last = append(w.hooks, m.hook.Program(software)), append(w.last, nil)
+	}
+	for _, s := range m.host.id.Services {
+		add(s.Name)
+	}
+	for _, a := range m.host.id.Applications {
+		add(a.Name)
+	}
+	m.follow()
+	m.takeStates()
+}
+
+// follow reads the present state of the machine and its software, and passes on
+// what is new.
+func (m *machine) follow() {
+	if m.hook == nil {
+		return
+	}
+	m.state = m.hook.Now()
+	for _, w := range m.programs {
+		changed := false
+		for i, h := range w.hooks {
+			state := h.Now()
+			changed = changed || state != w.last[i]
+			w.last[i] = state
+		}
+		if changed {
+			m.setState(w.name, w.combine(m.state))
+		}
+	}
+}
+
+// combine returns the state of software on a machine in the given state. That
+// one slows down everything, so it is no slowdown of the software. Its rate is no pace
+// of the software either.
+func (w *watched) combine(machine *condition.State) softwareState {
+	out := softwareState{Attributes: map[string]any{}}
+	for _, s := range w.last {
+		out.Stopped = out.Stopped || s.Stopped
+		out.Slowdown = max(out.Slowdown, s.Latency/machine.Latency)
+		if s.Rate != machine.Rate {
+			out.Pace = s.Rate / machine.Rate
+		}
+		if s.StartedAt.After(out.Started) {
+			out.Started = s.StartedAt
+		}
+		maps.Copy(out.Attributes, s.Attributes)
+		for _, key := range []string{"service.version", "process.runtime.version"} {
+			version, _ := s.Attributes[key].(string)
+			out.Version += version
+		}
+	}
+	return out
+}
+
+// dress puts the attributes of the machine's state, and those of each program's,
+// on the processes. Records that were sent keep the maps they have.
+func (m *machine) dress() {
+	for _, s := range m.software {
+		for _, p := range s.processes {
+			p.resource = p.own
+			if len(m.state.Attributes)+len(s.attributes) > 0 {
+				p.resource = maps.Clone(p.own)
+				maps.Copy(p.resource, m.state.Attributes)
+				maps.Copy(p.resource, s.attributes)
+			}
+		}
+	}
 }

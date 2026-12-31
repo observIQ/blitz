@@ -62,7 +62,7 @@ func build(r *rand.Rand, c *catalog.Ctx) string {
 	if len(s.events) == 0 {
 		*open = append((*open)[:i], (*open)[i+1:]...)
 	}
-	return render(c.Now, c.Hostname, c.Device.PID("audit-service"), e.info, s.user, e.cmd)
+	return render(c.Now, c.Hostname, c.PID("audit-service"), e.info, s.user, e.cmd)
 }
 
 // newSession scripts a CLI or REST session from login to termination.

@@ -16,11 +16,14 @@ func (s *cpuScraper) Name() string { return "cpu" }
 func (s *cpuScraper) Scrape(r *rand.Rand, hostname string, resource map[string]any) []output.MetricRecord {
 	var times [][5]float64
 	var utilization float64
+	now := time.Now()
+	var counting time.Time // since when, which is known only of a machine
 	if m := s.machine; m != nil {
 		for _, t := range m.processorTimes() {
 			times = append(times, [5]float64{t.user, t.system, t.idle, t.iowait, 0})
 		}
 		utilization = m.busy
+		now, counting = m.at, m.boot
 	} else {
 		times = make([][5]float64, r.Intn(16)+1) // #nosec G404
 		for cpu := range times {
@@ -35,7 +38,6 @@ func (s *cpuScraper) Scrape(r *rand.Rand, hostname string, resource map[string]a
 		utilization = (20.0 + r.Float64()*60.0) / 100.0 // 20-80% #nosec G404
 	}
 
-	now := time.Now()
 	records := make([]output.MetricRecord, 0, len(times)*len(cpuStates)+1)
 	for cpu := range times {
 		for i, state := range cpuStates {
@@ -47,6 +49,7 @@ func (s *cpuScraper) Scrape(r *rand.Rand, hostname string, resource map[string]a
 				DoubleValue: float64Ptr(times[cpu][i]),
 				Metadata: output.MetricPointMetadata{
 					Timestamp:  now,
+					StartTime:  counting,
 					Attributes: map[string]string{"cpu": cpuID(cpu), "state": state},
 					Resource:   resource,
 				},

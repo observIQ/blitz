@@ -39,7 +39,9 @@ import (
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/generator/f5/catalog"
 	"github.com/observiq/blitz/generator/resource"
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/datagen"
+	"github.com/observiq/blitz/internal/generator/pacing"
 	"github.com/observiq/blitz/telemetry"
 
 	// Register every F5 product.
@@ -104,11 +106,17 @@ type Generator struct {
 	products  []catalog.Product
 	cumWeight []float64 // cumulative weights, parallel to products
 	total     float64
+	// sources are the products as parts of the generator's rate. hooked means
+	// that something can happen to a product's host.
+	sources []condition.Source
+	hooked  bool
 
 	// device is the simulated unit, shared read-only by every worker.
 	device *catalog.Device
 	// now is the clock stamped on each line; tests replace it.
 	now func() time.Time
+	// launched is when the hosts booted that have not rebooted since.
+	launched time.Time
 	// tracker, when set, caps the total number of lines (generator.count).
 	tracker *count.Tracker
 
@@ -172,6 +180,7 @@ func New(logger *zap.Logger, cfg Config, consumer embed.LogConsumer, tel embed.T
 		products: products,
 		device:   device,
 		now:      time.Now,
+		launched: o.Launched,
 		stopCh:   make(chan struct{}),
 	}
 	g.buildWeights()
@@ -240,17 +249,50 @@ func (g *Generator) buildWeights() {
 		g.cumWeight[i] = acc
 	}
 	g.total = acc
+
+	before := 0.0
+	for i, p := range g.products {
+		hook := g.hosts[p.Host].static.Hook()
+		g.hooked = g.hooked || hook != nil
+		g.sources = append(g.sources, condition.Source{Hook: hook, Share: (g.cumWeight[i] - before) / acc})
+		before = g.cumWeight[i]
+	}
 }
 
-// pickProduct selects a product by weighted random draw from r.
-func (g *Generator) pickProduct(r *rand.Rand) catalog.Product {
-	x := r.Float64() * g.total
-	for i, cum := range g.cumWeight {
-		if x < cum {
-			return g.products[i]
+// pickProduct selects a product by weighted random draw from r. A product counts
+// for as much as its host sends at present, and it returns false when no host
+// sends anything.
+func (g *Generator) pickProduct(r *rand.Rand) (catalog.Product, bool) {
+	cumWeight, total := g.cumWeight, g.total
+	if g.hooked {
+		cumWeight, total = g.presentWeights()
+		if total == 0 {
+			return catalog.Product{}, false
 		}
 	}
-	return g.products[len(g.products)-1]
+	x := r.Float64() * total
+	for i, cum := range cumWeight {
+		if x < cum {
+			return g.products[i], true
+		}
+	}
+	return g.products[len(g.products)-1], true
+}
+
+// presentWeights is the cumulative-weight table for the present state of the
+// product hosts.
+func (g *Generator) presentWeights() ([]float64, float64) {
+	cum := make([]float64, len(g.products))
+	var acc, before float64
+	for i, p := range g.products {
+		weight := g.cumWeight[i] - before
+		before = g.cumWeight[i]
+		if state := g.hosts[p.Host].static.Hook().Now(); !state.Absent {
+			acc += weight * state.Rate
+		}
+		cum[i] = acc
+	}
+	return cum, acc
 }
 
 // Name returns the module identifier.
@@ -302,7 +344,7 @@ func (g *Generator) runWorker(workerIdx int) {
 	r := rand.New(rand.NewSource(g.cfg.Seed + int64(workerIdx))) // #nosec G404 -- seeded for determinism contract
 	c := &catalog.Ctx{Device: g.device}
 
-	ticker := time.NewTicker(g.cfg.Rate)
+	ticker := pacing.NewTicker(g.cfg.Rate, g.sources...)
 	defer ticker.Stop()
 
 	for {
@@ -310,6 +352,9 @@ func (g *Generator) runWorker(workerIdx int) {
 		case <-g.stopCh:
 			return
 		case <-ticker.C:
+			if ticker.Hold() {
+				continue
+			}
 			permit, wait, ok := g.tracker.Acquire()
 			if !ok {
 				g.logger.Debug("F5 worker at the count limit, waiting", zap.Int("worker_id", workerIdx))
@@ -321,7 +366,11 @@ func (g *Generator) runWorker(workerIdx int) {
 				}
 			}
 			c.Now = g.now()
-			line, static := g.build(r, c)
+			line, static, ok := g.build(r, c)
+			if !ok { // safety net: everything went down since Hold
+				permit.Release()
+				continue
+			}
 			if err := g.emit(count.WithPermit(context.Background(), permit), line, static); err != nil {
 				permit.Release()
 				continue
@@ -365,11 +414,17 @@ func (g *Generator) emit(ctx context.Context, line string, static *resource.Stat
 
 // build picks a weighted product and builds one line from it on the
 // product's host, returning the line and that host's resource.
-func (g *Generator) build(r *rand.Rand, c *catalog.Ctx) (string, *resource.StaticResources) {
-	p := g.pickProduct(r)
+// It returns false when every product's host is down.
+func (g *Generator) build(r *rand.Rand, c *catalog.Ctx) (string, *resource.StaticResources, bool) {
+	p, ok := g.pickProduct(r)
+	if !ok {
+		return "", nil, false
+	}
 	h := g.hosts[p.Host]
 	c.Hostname, c.FQDN = h.name, h.fqdn
-	return p.Build(r, c), h.static
+	c.Booted = h.static.Hook().Booted(c.Now, g.launched)
+	c.Rebooted = h.static.Hook().Booted(c.Now, time.Time{})
+	return p.Build(r, c), h.static, true
 }
 
 // SupportedTelemetry reports the telemetry types this generator emits.
@@ -420,6 +475,8 @@ func resolveHosts(hostname string, explicit bool, o generator.Options) map[catal
 	}
 	nginx := resource.FromIdentity(id, componentName)
 	platform := &datagen.NetworkSystemIdentity{Hostname: platformHostname, Vendor: datagen.VendorF5}
+	bigipHost.static.Under(o.ApplianceHook)
+	nginx.Under(o.Hook)
 	return map[catalog.Host]host{
 		catalog.HostBIGIP:    bigipHost,
 		catalog.HostNGINX:    {name: nginx.Record()["host.name"].(string), static: nginx},

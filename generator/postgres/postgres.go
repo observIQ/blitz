@@ -12,6 +12,7 @@ import (
 	"github.com/observiq/blitz/generator"
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/generator/resource"
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/generator/pacing"
 	"github.com/observiq/blitz/telemetry"
 	"go.opentelemetry.io/otel/attribute"
@@ -62,10 +63,16 @@ type Generator struct {
 	rate     time.Duration
 	consumer embed.LogConsumer
 	static   *resource.StaticResources
+	launched time.Time // when the host booted, unless its hook says otherwise
 	wg       sync.WaitGroup
 	stopCh   chan struct{}
 	tracker  *count.Tracker
 	metrics  *generator.Metrics
+}
+
+type logMessage struct {
+	severity string
+	message  string
 }
 
 // Predefined lists for fast random generation
@@ -106,10 +113,7 @@ var (
 		"-", // empty application name
 	}
 
-	logMessages = []struct {
-		severity string
-		message  string
-	}{
+	logMessages = []logMessage{
 		// Normal operations
 		{severityLog, "statement: SELECT * FROM users WHERE id = $1"},
 		{severityLog, "statement: INSERT INTO orders (user_id, total) VALUES ($1, $2)"},
@@ -128,7 +132,7 @@ var (
 		{severityLog, "duration: 1.234 ms"},
 		{severityLog, "connection received: host=127.0.0.1 port=54321"},
 		{severityLog, "connection authorized: user=postgres database=postgres"},
-		{severityLog, "disconnection: session time: 0:05:23.123"},
+		{severityLog, madeUpEnd},
 		{severityLog, "checkpoint starting: time"},
 		{severityLog, "checkpoint complete: wrote 1024 buffers (6.3%); 0 WAL file(s) added, 0 removed, 1 recycled; write=12.345 s, sync=0.123 s, total=12.468 s; sync files=10, longest=0.045 s, average=0.012 s; distance=16384 kB, estimate=24576 kB"},
 		{severityNotice, "relation \"public.users\" already exists, skipping"},
@@ -248,12 +252,14 @@ func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.Log
 		return nil, fmt.Errorf("build generator metrics: %w", err)
 	}
 
+	o := generator.NewOptions(opts...)
 	return &Generator{
 		logger:   logger,
 		workers:  workers,
 		rate:     rate,
 		consumer: consumer,
-		static:   resource.FromIdentity(generator.NewOptions(opts...).Identity, componentName),
+		static:   resource.FromIdentity(o.Identity, componentName).Under(o.Hook),
+		launched: o.Launched,
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
 	}, nil
@@ -311,7 +317,7 @@ func (g *Generator) worker(workerID int) {
 	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 1, componentName)
 	defer g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 0, componentName)
 
-	backoffConfig := pacing.NewWriteBackoff(g.rate)
+	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -325,6 +331,9 @@ func (g *Generator) worker(workerID int) {
 			g.logger.Debug("Worker stopping", zap.Int("worker_id", workerID))
 			return
 		case <-timer.C:
+			if backoffConfig.Hold(timer) {
+				continue
+			}
 			permit, wait, ok := g.tracker.Acquire()
 			if !ok {
 				if !pacing.AwaitWake(g.stopCh, wait, backoffConfig, timer) {
@@ -397,11 +406,30 @@ func (g *Generator) generatePostgresLogData() (*postgresLogData, error) {
 	}
 
 	// Select a random log message
-	logEntry := logMessages[r.Intn(len(logMessages))] // #nosec G404
+	logEntry := condition.Draw(g.static.Hook().Now(), r,
+		func() logMessage { return logMessages[r.Intn(len(logMessages))] }, // #nosec G404
+		func(m logMessage) bool { return m.severity == severityError || m.severity == severityFatal })
 	data.severity = logEntry.severity
 	data.message = logEntry.message
 
+	if logEntry.message == madeUpEnd {
+		now := g.static.Hook().Time()
+		data.message = sessionEnd(min(madeUpSession, now.Sub(g.static.Hook().Booted(now, g.launched)))) // no longer than the server runs
+	}
+
 	return data, nil
+}
+
+// madeUpSession is how long a session takes that is not one of the environment, and
+// madeUpEnd the message at its end.
+const madeUpSession = 5*time.Minute + 23*time.Second + 123*time.Millisecond
+
+var madeUpEnd = sessionEnd(madeUpSession)
+
+// sessionEnd is what log_disconnections writes about a session.
+func sessionEnd(lasted time.Duration) string {
+	t := lasted.Milliseconds()
+	return fmt.Sprintf("disconnection: session time: %d:%02d:%02d.%03d", t/3600000, t/60000%60, t/1000%60, t%1000)
 }
 
 // generateRandomIP generates a random IP address

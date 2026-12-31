@@ -78,7 +78,7 @@ func build(r *rand.Rand, c *catalog.Ctx) string {
 		e.SrcPort = strconv.Itoa(1024 + r.Intn(64512))
 		e.DestPort = strconv.Itoa([]int{80, 443, 22, 53, 3389}[r.Intn(5)])
 	}
-	return render(c.Now, c.Device.PID("tmm"), e)
+	return render(c.Now, c.PID("tmm"), e)
 }
 
 // render emits the event as quoted CSV behind tmm's header.

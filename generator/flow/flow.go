@@ -43,6 +43,10 @@ type Generator struct {
 	// from: the appliance's management address, or drawn at Start from the
 	// resolved seed. Workers only read it.
 	exporter net.IP
+	// simulated is whether that is a machine of the simulated environment.
+	simulated bool
+	// launched is when the exporter booted, unless its hook says otherwise.
+	launched time.Time
 	// victim is the ddos-target scenario's destination, drawn at Start.
 	victim host
 
@@ -83,23 +87,26 @@ func New(logger *zap.Logger, workers int, rate time.Duration, scenario Scenario,
 	if scenario == "" {
 		scenario = ScenarioDefault
 	}
-	dev := generator.NewOptions(opts...).Appliance
+	o := generator.NewOptions(opts...)
+	dev := o.Appliance
 	var exporter net.IP
 	if dev != nil && dev.ManagementInterface != nil {
 		exporter = net.ParseIP(dev.ManagementInterface.IPv4)
 	}
 	return &Generator{
-		logger:   logger,
-		workers:  workers,
-		rate:     rate,
-		scenario: scenario,
-		seed:     seed,
-		consumer: consumer,
-		metrics:  metrics,
-		static:   resource.FromAppliance(dev, componentName),
-		exporter: exporter,
-		stopCh:   make(chan struct{}),
-		clock:    clockwork.NewRealClock(),
+		logger:    logger,
+		workers:   workers,
+		rate:      rate,
+		scenario:  scenario,
+		seed:      seed,
+		consumer:  consumer,
+		metrics:   metrics,
+		static:    resource.FromAppliance(dev, componentName).Under(o.ApplianceHook),
+		exporter:  exporter,
+		simulated: dev != nil,
+		launched:  o.Launched,
+		stopCh:    make(chan struct{}),
+		clock:     clockwork.NewRealClock(),
 	}, nil
 }
 
@@ -163,7 +170,7 @@ func (g *Generator) worker(workerID int) {
 	// Failed writes back off exponentially, as in the log generators. The
 	// timer is driven from this goroutine only: ExponentialBackOff is not safe
 	// for concurrent use.
-	bo := newWriteBackoff(g.rate)
+	bo := pacing.Follow(newWriteBackoff(g.rate), g.static.Hook())
 	timer := g.clock.NewTimer(bo.NextBackOff())
 	defer timer.Stop()
 	for {
@@ -171,6 +178,9 @@ func (g *Generator) worker(workerID int) {
 		case <-g.stopCh:
 			return
 		case <-timer.Chan():
+			if bo.Hold(timer) {
+				continue
+			}
 			permit, wait, ok := g.tracker.Acquire()
 			if !ok {
 				g.logger.Debug("Flow worker at the count limit, waiting", zap.Int("worker_id", workerID))
@@ -193,7 +203,7 @@ func (g *Generator) worker(workerID int) {
 }
 
 func (g *Generator) generateAndWrite(ctx context.Context, r *rand.Rand) error {
-	rec := generateFlow(r, g.scenario, g.clock.Now(), g.victim)
+	rec := g.next(r)
 	rec.ExporterIP = g.exporter
 	rec.Metadata.Resource = g.static.Record()
 	g.metrics.BlitzGeneratorEntriesCounter.Add(context.Background(), 1, componentName)
@@ -204,6 +214,27 @@ func (g *Generator) generateAndWrite(ctx context.Context, r *rand.Rand) error {
 		return err
 	}
 	return nil
+}
+
+// next returns a made-up flow. None began before the exporter booted.
+func (g *Generator) next(r *rand.Rand) embed.FlowRecord {
+	now := g.clock.Now()
+	booted := g.static.Hook().Booted(now, g.launched)
+	return g.since(booted, generateFlow(r, g.scenario, now, g.victim))
+}
+
+// since makes rec one of an exporter that has booted.
+func (g *Generator) since(booted time.Time, rec embed.FlowRecord) embed.FlowRecord {
+	if rec.StartTime.Before(booted) {
+		rec.StartTime = booted
+	}
+	if g.simulated {
+		rec.ExporterBootTime = booted
+		if g.launched.After(booted) {
+			rec.ExporterBootTime = g.launched // by the clock of another instance, which is ahead
+		}
+	}
+	return rec
 }
 
 // newWriteBackoff paces a worker: rate between sends, growing exponentially

@@ -1,0 +1,112 @@
+package dispatch
+
+import (
+	"github.com/jonboulle/clockwork"
+	"github.com/observiq/blitz/internal/condition"
+	"github.com/observiq/blitz/internal/config"
+	"github.com/observiq/blitz/internal/datagen"
+	"go.uber.org/zap"
+)
+
+// Conditions gives every generator the hooks into the state of what it
+// describes: its host or the program there that it speaks for, its device, and
+// the servers its program uses. A nil Conditions says that nothing ever happens.
+type Conditions struct {
+	set   *condition.Set
+	env   *datagen.Environment
+	graph *datagen.RelationshipGraph
+}
+
+// NewConditions returns the conditions that effects cause in env, or nil when
+// there are none. The clock decides when they begin and end.
+func NewConditions(logger *zap.Logger, clock clockwork.Clock, env *datagen.Environment, effects []condition.Effect) (*Conditions, error) {
+	set := condition.NewSet(logger, clock, effects)
+	if set == nil {
+		return nil, nil
+	}
+	graph, err := env.RelationshipGraph()
+	if err != nil {
+		return nil, err
+	}
+	return &Conditions{set: set, env: env, graph: graph}, nil
+}
+
+// EffectsOf returns what happens to the machines of env while Blitz runs. It is a
+// variable so that tests can make something happen.
+var EffectsOf = func(*datagen.Environment) []condition.Effect { return nil }
+
+// ConditionsOf returns the conditions that EffectsOf causes in env. The CLI and
+// embedded use both get theirs here.
+func ConditionsOf(logger *zap.Logger, env *datagen.Environment) (*Conditions, error) {
+	return NewConditions(logger, clockwork.NewRealClock(), env, EffectsOf(env))
+}
+
+// host is the hook for the host that a generator describes. A generator that
+// speaks for one application follows that one as well as the machine. One that
+// speaks for a program of the user's own follows the runtime it runs in.
+func (c *Conditions) host(g config.Generator, ordinal int) *condition.Hook {
+	if c == nil || !g.DescribesHost() {
+		return nil
+	}
+	h := hostIdentity(c.env, g, ordinal)
+	if h == nil {
+		return nil // safety net: BindGenerators has found a host for each
+	}
+	software := g.Application()
+	if software == "" && g.OwnProgram() {
+		software = h.Program()
+	}
+	return c.set.Hook(datagen.Endpoint{MachineID: c.graph.MachineID(h), Software: software})
+}
+
+// device is the hook for the network device that a generator describes.
+func (c *Conditions) device(g config.Generator, ordinal int) *condition.Hook {
+	if c == nil || !describesDevice(g) {
+		return nil
+	}
+	d := deviceFor(c.env, g, ordinal)
+	if d == nil {
+		return nil // safety net: as in host
+	}
+	return c.set.Hook(datagen.Endpoint{MachineID: c.graph.MachineID(d)})
+}
+
+// peers are the hooks for the servers that meet a requirement of the generator's
+// program, such as its database and the standby of that.
+func (c *Conditions) peers(g config.Generator, ordinal int, requirement string) condition.Peers {
+	if c == nil {
+		return nil
+	}
+	h := hostIdentity(c.env, g, ordinal)
+	if h == nil {
+		return nil // safety net: as in host
+	}
+	from := datagen.Endpoint{MachineID: c.graph.MachineID(h), Software: h.Program()}
+	var active, standby condition.Peers
+	for r := range c.graph.From(from.MachineID, datagen.DependsOn) {
+		switch {
+		case r.From != from || r.Requirement != requirement:
+		case r.Standby:
+			standby = append(standby, c.set.Hook(r.To))
+		default:
+			active = append(active, c.set.Hook(r.To))
+		}
+	}
+	return append(active, standby...)
+}
+
+// CanGoOn returns a function that reports whether a generator can still send
+// records, now or later. It cannot when everything it describes is down for good.
+func (c *Conditions) CanGoOn(g config.Generator, ordinal int) func() bool {
+	host, device := c.host(g, ordinal), c.device(g, ordinal)
+	return func() bool {
+		switch {
+		case host != nil && !host.DownForGood(), device != nil && !device.DownForGood():
+			return true
+		case host == nil && device == nil:
+			return true
+		default:
+			return g.DescribesPlatform()
+		}
+	}
+}

@@ -165,13 +165,14 @@ func New(logger *zap.Logger, workers int, rate time.Duration, source string, cac
 		return nil, fmt.Errorf("build generator metrics: %w", err)
 	}
 
+	o := generator.NewOptions(opts...)
 	return &FileLogGenerator{
 		logger:      logger,
 		workers:     workers,
 		rate:        rate,
 		source:      source,
 		consumer:    consumer,
-		static:      resource.FromIdentity(generator.NewOptions(opts...).Identity, "filegen", "filegen.source", source),
+		static:      resource.FromIdentity(o.Identity, "filegen", "filegen.source", source).Under(o.Hook),
 		dataLibrary: dataLibrary,
 		stopCh:      make(chan struct{}),
 		cache:       cache,
@@ -539,7 +540,7 @@ func (g *FileLogGenerator) worker(id int, files []string) {
 	fileIdx := id
 
 	// Use exponential backoff with configured rate as initial interval
-	backoffConfig := pacing.NewWriteBackoff(g.rate)
+	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -553,6 +554,9 @@ func (g *FileLogGenerator) worker(id int, files []string) {
 			g.logger.Debug("Worker received stop signal", zap.Int("id", id))
 			return
 		case <-timer.C:
+			if backoffConfig.Hold(timer) {
+				continue
+			}
 			// Wrap rather than restart at file 0, so the workers together
 			// keep covering every file.
 			fileIdx %= len(files)
@@ -602,7 +606,7 @@ func (g *FileLogGenerator) worker(id int, files []string) {
 func (g *FileLogGenerator) replayWorker(lines []string) {
 	defer g.wg.Done()
 
-	backoffConfig := pacing.NewWriteBackoff(g.rate)
+	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
 
 	timer := time.NewTimer(backoffConfig.NextBackOff())
 	defer timer.Stop()
@@ -620,6 +624,9 @@ func (g *FileLogGenerator) replayWorker(lines []string) {
 		case <-g.stopCh:
 			return
 		case <-timer.C:
+			if backoffConfig.Hold(timer) {
+				continue
+			}
 			if idx >= len(lines) && len(retries) == 0 {
 				if g.tracker == nil {
 					g.logger.Info("Replay complete", zap.Int("lines", len(lines)))

@@ -64,7 +64,8 @@ func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.Log
 	// The environment appliance names the device; without one the generator
 	// still describes a single firewall for its lifetime. A hand-built
 	// appliance missing a name or serial takes the fallback's.
-	appliance := generator.NewOptions(opts...).Appliance
+	o := generator.NewOptions(opts...)
+	appliance := o.Appliance
 	dev := fallbackDevice()
 	static := resource.NewStaticResources(resource.WithHost(dev.name, componentName))
 	if appliance != nil {
@@ -76,12 +77,13 @@ func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.Log
 		named.Hostname = dev.name // host.name matches the line's device name
 		static = resource.FromAppliance(&named, componentName)
 	}
+	dev.launched, dev.hook = o.Launched, o.ApplianceHook
 	return &Generator{
 		logger:   logger,
 		workers:  workers,
 		rate:     rate,
 		consumer: consumer,
-		static:   static,
+		static:   static.Under(o.ApplianceHook),
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
 		dev:      dev,
@@ -140,7 +142,7 @@ func (g *Generator) worker(workerID int) {
 	defer g.wg.Done()
 	g.logger.Debug("Starting worker", zap.Int("worker_id", workerID))
 
-	backoffConfig := pacing.NewWriteBackoff(g.rate)
+	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -154,6 +156,9 @@ func (g *Generator) worker(workerID int) {
 			g.logger.Debug("Worker stopping", zap.Int("worker_id", workerID))
 			return
 		case <-timer.C:
+			if backoffConfig.Hold(timer) {
+				continue
+			}
 			permit, wait, ok := g.tracker.Acquire()
 			if !ok {
 				if !pacing.AwaitWake(g.stopCh, wait, backoffConfig, timer) {

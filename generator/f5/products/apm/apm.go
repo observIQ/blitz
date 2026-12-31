@@ -96,10 +96,10 @@ func (s *session) done() bool { return s.step >= s.steps() }
 // text, then advances it.
 func (s *session) next(r *rand.Rand, c *catalog.Ctx) (string, int, string, string) {
 	tmm := func(code, msg string) (string, int, string, string) {
-		return catalog.TmmTag(r), c.Device.PID("tmm"), code, msg
+		return catalog.TmmTag(r), c.PID("tmm"), code, msg
 	}
 	apmd := func(code, msg string) (string, int, string, string) {
-		return "apmd", c.Device.PID("apmd"), code, msg
+		return "apmd", c.PID("apmd"), code, msg
 	}
 	step := s.step
 	s.step++

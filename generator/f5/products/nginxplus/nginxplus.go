@@ -81,7 +81,7 @@ func build(r *rand.Rand, c *catalog.Ctx) string {
 		}
 		// Linux NGINX builds --with-threads log the thread id after the PID;
 		// for a worker's main thread it is the PID.
-		pid := c.Device.PID("nginx")
+		pid := c.PID("nginx")
 		return renderError(c.Now, c.Hostname, errEvent{
 			Level: m.level, PID: pid, TID: pid, Conn: 1 + r.Intn(1000000), Msg: m.msg,
 			Client: datagen.RandomPublicIPv4(r), Server: "app.example.com",

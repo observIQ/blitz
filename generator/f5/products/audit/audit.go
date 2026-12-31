@@ -48,7 +48,7 @@ func build(r *rand.Rand, c *catalog.Ctx) string {
 	case 0: // a GUI or unattributed configuration change
 		client := []string{"tmui", "Unknown"}[r.Intn(2)]
 		body := fmt.Sprintf(bodies[r.Intn(len(bodies))], vss[r.Intn(len(vss))])
-		return renderMCPD(c.Now, c.Hostname, c.Device.PID("mcpd"), client, user,
+		return renderMCPD(c.Now, c.Hostname, c.PID("mcpd"), client, user,
 			10000+r.Intn(900000), 2+r.Intn(4), []string{"create", "modify"}[r.Intn(2)], body)
 	case 1: // tmsh loading a template: the tmsh command record, or mcpd's view of it
 		pid := 10000 + r.Intn(30000) // tmsh is a per-session CLI process, so its PID varies
@@ -57,7 +57,7 @@ func build(r *rand.Rand, c *catalog.Ctx) string {
 			return renderTmsh(c.Now, c.Hostname, pid, user, "/Common",
 				"load sys application template /var/config/rest/downloads/"+tmpl)
 		}
-		return renderMCPD(c.Now, c.Hostname, c.Device.PID("mcpd"), fmt.Sprintf("tmsh, tmsh-pid-%d", pid), user,
+		return renderMCPD(c.Now, c.Hostname, c.PID("mcpd"), fmt.Sprintf("tmsh, tmsh-pid-%d", pid), user,
 			10000+r.Intn(900000), 3, "create",
 			fmt.Sprintf(`app_template { app_template_name "/Common/%s" app_template_config_source 0 }`, tmpl))
 	default: // a login
@@ -68,9 +68,13 @@ func build(r *rand.Rand, c *catalog.Ctx) string {
 		}
 		pid := 10000 + r.Intn(30000)
 		if daemon == "httpd" {
-			pid = c.Device.PID("httpd")
+			pid = c.PID("httpd")
 		}
-		return renderPAM(c.Now, c.Hostname, daemon, pid, user, from, c.Now.Add(-time.Duration(r.Intn(3600))*time.Second))
+		start := c.Now.Add(-time.Duration(r.Intn(3600)) * time.Second)
+		if start.Before(c.Booted) {
+			start = c.Booted
+		}
+		return renderPAM(c.Now, c.Hostname, daemon, pid, user, from, start)
 	}
 }
 

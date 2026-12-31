@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,12 +70,13 @@ func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.Log
 		return nil, fmt.Errorf("build generator metrics: %w", err)
 	}
 
+	o := generator.NewOptions(opts...)
 	return &ApacheErrorLogGenerator{
 		logger:   logger,
 		workers:  workers,
 		rate:     rate,
 		consumer: consumer,
-		static:   resource.FromIdentity(generator.NewOptions(opts...).Identity, "apache", "apache.format", "error"),
+		static:   resource.FromIdentity(o.Identity, "apache", "apache.format", "error").Under(o.Hook),
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
 	}, nil
@@ -132,7 +134,7 @@ func (g *ApacheErrorLogGenerator) worker(workerID int) {
 	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 1, componentName)
 	defer g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 0, componentName)
 
-	backoffConfig := pacing.NewWriteBackoff(g.rate)
+	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -146,6 +148,9 @@ func (g *ApacheErrorLogGenerator) worker(workerID int) {
 			g.logger.Debug("Worker stopping", zap.Int("worker_id", workerID))
 			return
 		case <-timer.C:
+			if backoffConfig.Hold(timer) {
+				continue
+			}
 			permit, wait, ok := g.tracker.Acquire()
 			if !ok {
 				if !pacing.AwaitWake(g.stopCh, wait, backoffConfig, timer) {
@@ -232,6 +237,9 @@ func (g *ApacheErrorLogGenerator) generateApacheErrorLogData() (*apacheErrorLogD
 	}
 
 	roll := r.Float64() // #nosec G404
+	if g.static.Hook().Now().Fails(r) {
+		roll = 0 // the first level, error
+	}
 	cumulative := 0.0
 	for _, l := range levels {
 		cumulative += l.weight
@@ -259,108 +267,89 @@ func (g *ApacheErrorLogGenerator) generateApacheErrorLogData() (*apacheErrorLogD
 	return data, nil
 }
 
+// errorMessage is a text with a %s for each blank, and the values that httpd can put
+// there. Blanks of one text get different values.
+type errorMessage struct {
+	text   string
+	values []string
+}
+
+var (
+	files       = []string{"/var/www/html/index.php", "/export/home/live/ap/htdocs/test", "/usr/local/apache2/htdocs/config.php", "/home/user/public_html/.htaccess", "/var/www/example.com/public/index.html"}
+	backends    = []string{"192.168.1.100:8080", "10.0.0.1:443", "example.com:80"}
+	startFailed = []errorMessage{
+		{text: "AH00016: Configuration Failed"},
+		{text: "AH00017: Pre-configuration failed, exiting"},
+		{text: "AH00018: Unable to open logs"},
+		{text: "AH00019: Couldn't create pchild mutex"},
+	}
+
+	// errorMessages has the messages of each log level.
+	errorMessages = map[string][]errorMessage{
+		"error": {
+			{"File does not exist: %s", files},
+			{"Permission denied: %s", files},
+			{"AH00111: Config variable %s is not defined", []string{"${APACHE_RUN_DIR}", "${APACHE_LOCK_DIR}", "${APACHE_LOG_DIR}", "${APACHE_PID_FILE}"}},
+			{text: "AH00558: httpd: Could not reliably determine the server's fully qualified domain name"},
+			{"AH00098: pid file %s overwritten -- Unclean shutdown", []string{"/run/httpd/httpd.pid", "/var/run/apache2/apache2.pid", "/usr/local/apache2/logs/httpd.pid"}},
+			{"client denied by server configuration: %s", files},
+			// The first bytes of a TLS handshake, and methods that httpd does not know.
+			{"Invalid method in request %s", []string{`\x16\x03\x01`, "TRACK / HTTP/1.1", "DEBUG / HTTP/1.1"}},
+			{text: "Request exceeded the limit of 10 internal redirects"},
+		},
+		"warn": {
+			{"Hostname %s provided via SNI and hostname %s provided via HTTP are different", []string{"example.com", "www.example.com", "api.example.com", "shop.example.com"}},
+			{text: "mod_rewrite: maximum number of internal redirects reached"},
+			{"Long running script detected: %s", []string{"/var/www/html/report.php", "/var/www/example.com/public/export.php", "/usr/local/apache2/cgi-bin/backup.cgi"}},
+			{text: "Request header exceeds server limit"},
+			// A path has to start with a slash.
+			{"Invalid URI in request %s", []string{"GET index.html HTTP/1.1", "GET ../../etc/passwd HTTP/1.1", "GET api/v1/users HTTP/1.1"}},
+		},
+		"crit": {
+			{text: "Server ran out of threads to serve requests"},
+			{text: "Fatal error: Out of memory"},
+			{text: "AH00052: child pid %d exit signal Segmentation fault (11)"},
+			{"AH00020: ConfigDirectory %s/.htaccess cannot be accessed", []string{"/var/www", "/etc/apache2", "/usr/local/apache2"}},
+		},
+		"alert": startFailed,
+		"emerg": startFailed,
+		"notice": {
+			{text: "Graceful restart requested, doing restart"},
+			{text: "Resuming normal operations"},
+			{text: "Server configured -- resuming normal operations"},
+			{text: "caught SIGTERM, shutting down"},
+		},
+		"info": {
+			{"Server built: %s", []string{"Jan 15 2024 10:30:00", "Jul 18 2024 08:12:45", "2024-07-17T18:57:26"}},
+			{"AH00094: Command line: '%s'", []string{"/usr/sbin/httpd -D FOREGROUND", "httpd -D FOREGROUND", "/usr/sbin/apache2"}},
+			{"AH00012: httpd: Could not open error log file %s", []string{"/var/log/apache2/error.log", "/var/log/httpd/error_log", "/usr/local/apache2/logs/error_log"}},
+		},
+		"debug": {
+			{"proxy: HTTP: connection established with %s", backends},
+			{"proxy: HTTP: connection closed to %s", backends},
+			{"proxy: HTTP: connection established with %s", backends},
+		},
+	}
+)
+
 // generateErrorMessage generates a random error message based on log level
 func generateErrorMessage(r *rand.Rand, level string) string {
-	switch level {
-	case "error":
-		messages := []string{
-			"File does not exist: %s",
-			"Permission denied: %s",
-			"AH00111: Config variable %s is not defined",
-			"AH00558: httpd: Could not reliably determine the server's fully qualified domain name",
-			"AH00098: pid file %s overwritten -- Unclean shutdown",
-			"client denied by server configuration: %s",
-			"Invalid method in request %s",
-			"Request exceeded the limit of 10 internal redirects",
-		}
-		msg := messages[r.Intn(len(messages))] // #nosec G404
-		paths := []string{
-			"/var/www/html/index.php",
-			"/export/home/live/ap/htdocs/test",
-			"/usr/local/apache2/htdocs/config.php",
-			"/home/user/public_html/.htaccess",
-			"/var/www/example.com/public/index.html",
-		}
-		return fmt.Sprintf(msg, paths[r.Intn(len(paths))]) // #nosec G404
-
-	case "warn":
-		messages := []string{
-			"Hostname %s provided via SNI and hostname %s provided via HTTP are different",
-			"mod_rewrite: maximum number of internal redirects reached",
-			"Long running script detected: %s",
-			"Request header exceeds server limit",
-			"Invalid URI in request %s",
-		}
-		msg := messages[r.Intn(len(messages))] // #nosec G404
-		values := []string{
-			"example.com",
-			"www.example.com",
-			"/api/v1/users",
-			"/index.php",
-			"GET /test HTTP/1.1",
-		}
-		return fmt.Sprintf(msg, values[r.Intn(len(values))]) // #nosec G404
-
-	case "crit":
-		messages := []string{
-			"Server ran out of threads to serve requests",
-			"Fatal error: Out of memory",
-			"AH00052: child pid %d exit signal Segmentation fault (11)",
-			"AH00020: ConfigDirectory %s/.htaccess cannot be accessed",
-		}
-		msg := messages[r.Intn(len(messages))] // #nosec G404
-		if strings.Contains(msg, "%d") {
-			return fmt.Sprintf(msg, r.Intn(10000)+1000) // #nosec G404
-		}
-		paths := []string{"/var/www", "/etc/apache2", "/usr/local/apache2"}
-		return fmt.Sprintf(msg, paths[r.Intn(len(paths))]) // #nosec G404
-
-	case "alert", "emerg":
-		messages := []string{
-			"AH00016: Configuration Failed",
-			"AH00017: Pre-configuration failed, exiting",
-			"AH00018: Unable to open logs",
-			"AH00019: Couldn't create pchild mutex",
-		}
-		return messages[r.Intn(len(messages))] // #nosec G404
-
-	case "notice":
-		messages := []string{
-			"Graceful restart requested, doing restart",
-			"Resuming normal operations",
-			"Server configured -- resuming normal operations",
-			"caught SIGTERM, shutting down",
-		}
-		return messages[r.Intn(len(messages))] // #nosec G404
-
-	case "info":
-		messages := []string{
-			"Server built: %s",
-			"AH00094: Command line: '%s'",
-			"AH00012: httpd: Could not open error log file %s",
-		}
-		msg := messages[r.Intn(len(messages))] // #nosec G404
-		values := []string{
-			"2024-01-15 10:30:00",
-			"/usr/sbin/httpd -D FOREGROUND",
-			"/var/log/apache2/error.log",
-		}
-		return fmt.Sprintf(msg, values[r.Intn(len(values))]) // #nosec G404
-
-	default: // debug
-		messages := []string{
-			"proxy: HTTP: connection established with %s",
-			"proxy: HTTP: connection closed to %s",
-			"proxy: HTTP: connection established with %s",
-		}
-		msg := messages[r.Intn(len(messages))] // #nosec G404
-		hosts := []string{
-			"192.168.1.100:8080",
-			"10.0.0.1:443",
-			"example.com:80",
-		}
-		return fmt.Sprintf(msg, hosts[r.Intn(len(hosts))]) // #nosec G404
+	messages, ok := errorMessages[level]
+	if !ok {
+		messages = errorMessages["debug"] // Safety net: every level has messages.
 	}
+	m := messages[r.Intn(len(messages))] // #nosec G404
+	if strings.Contains(m.text, "%d") {
+		return fmt.Sprintf(m.text, r.Intn(10000)+1000) // #nosec G404
+	}
+	if len(m.values) == 0 {
+		return m.text
+	}
+	text := m.text
+	for i := r.Intn(len(m.values)); strings.Contains(text, "%s"); i++ { // #nosec G404
+		text = strings.Replace(text, "%s", m.values[i%len(m.values)], 1)
+	}
+	return text
 }
 
 // formatAsApacheError converts apacheErrorLogData to Apache Error Log Format
@@ -393,71 +382,38 @@ func formatAsApacheError(data *apacheErrorLogData, static *resource.StaticResour
 	}
 
 	return embed.LogRecord{
-		Message: errorLine,
-		ParseFunc: func(message string) (map[string]any, error) {
-			// Basic parsing - extract bracketed fields
-			parsed := make(map[string]any)
-
-			// Extract timestamp (first bracketed field)
-			parts := strings.Split(message, "]")
-			if len(parts) > 0 {
-				parsed["timestamp"] = strings.Trim(parts[0], "[")
-			}
-
-			// Extract level (second bracketed field)
-			if len(parts) > 1 {
-				parsed["level"] = strings.TrimSpace(parts[1])
-			}
-
-			// Extract pid:tid (third bracketed field)
-			if len(parts) > 2 {
-				pidTid := strings.TrimSpace(parts[2])
-				parsed["pid_tid"] = pidTid
-				// Try to extract pid and tid separately
-				if strings.Contains(pidTid, "pid") {
-					pidTidParts := strings.Fields(pidTid)
-					for i, part := range pidTidParts {
-						if part == "pid" && i+1 < len(pidTidParts) {
-							pidStr := strings.TrimSuffix(pidTidParts[i+1], ":tid")
-							if pid, err := strconv.Atoi(pidStr); err == nil {
-								parsed["pid"] = pid
-							}
-						}
-						if strings.HasPrefix(part, "tid") && i+1 < len(pidTidParts) {
-							if tid, err := strconv.Atoi(pidTidParts[i+1]); err == nil {
-								parsed["tid"] = tid
-							}
-						}
-					}
-				}
-			}
-
-			// Extract client (fourth bracketed field, if present)
-			if len(parts) > 3 {
-				clientPart := strings.TrimSpace(parts[3])
-				if strings.HasPrefix(clientPart, "[client") {
-					clientIP := strings.TrimPrefix(clientPart, "[client ")
-					clientIP = strings.TrimSuffix(clientIP, "]")
-					parsed["client"] = clientIP
-				}
-			}
-
-			// Extract message (everything after the last bracket)
-			if len(parts) > 1 {
-				lastBracket := strings.LastIndex(message, "]")
-				if lastBracket >= 0 && lastBracket+1 < len(message) {
-					parsed["message"] = strings.TrimSpace(message[lastBracket+1:])
-				}
-			}
-
-			return parsed, nil
-		},
+		Message:   errorLine,
+		ParseFunc: parseApacheError,
 		Metadata: embed.LogRecordMetadata{
 			Timestamp: data.timestamp,
 			Severity:  data.severity,
 			Resource:  static.Record(),
 		},
 	}, nil
+}
+
+// errorLineRe matches the lines that formatAsApacheError writes. The message can have
+// brackets of its own.
+var errorLineRe = regexp.MustCompile(`^\[([^\]]+)\] \[([^\]]+)\] \[(pid (\d+):tid (\d+))\](?: \[client ([^\]]+)\])? (.*)$`)
+
+// parseApacheError parses a line of an Apache error log into a map.
+func parseApacheError(line string) (map[string]any, error) {
+	m := errorLineRe.FindStringSubmatch(line)
+	if m == nil {
+		return nil, fmt.Errorf("invalid Apache error log format: %q", line)
+	}
+	parsed := map[string]any{"timestamp": m[1], "level": m[2], "pid_tid": m[3], "message": m[7]}
+	for name, digits := range map[string]string{"pid": m[4], "tid": m[5]} {
+		n, err := strconv.Atoi(digits)
+		if err != nil {
+			return nil, fmt.Errorf("invalid %s in Apache error log: %w", name, err)
+		}
+		parsed[name] = n
+	}
+	if m[6] != "" {
+		parsed["client"] = m[6]
+	}
+	return parsed, nil
 }
 
 // recordWriteError records a write error metric

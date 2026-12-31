@@ -305,6 +305,11 @@ wired. `Record()` with no dynamic pairs returns a shared, read-only map
 (zero-allocation) that callers MUST NOT mutate; with dynamic pairs it returns a
 fresh merged map. See [environment.md](environment.md).
 
+`Under(hook)` ties the static set to the state of the simulated machine. After a
+change, `Record()` returns a new shared map with what changed. Earlier maps stay
+as they were. `LoadModules` wires this for embedded use as the CLI does. See
+[Machine State](architecture.md#machine-state).
+
 ## Configuration
 
 Two supported paths:

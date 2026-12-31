@@ -144,3 +144,19 @@ func (s *SystemIdentity) runs(application string) bool {
 func (s *SystemIdentity) runsService(name string) bool {
 	return slices.ContainsFunc(s.Services, func(v *ServiceIdentity) bool { return v.Name == name })
 }
+
+// Program returns the software on s that the user's own program runs in, which is what
+// a deploy restarts: the language runtime installed first, or IIS on a server without
+// one. It is "" when s has neither.
+func (s *SystemIdentity) Program() string {
+	program := ""
+	for _, a := range s.Applications {
+		switch a.Name {
+		case appDotNET, appNodeJS, appOpenJDK, appIBMJava:
+			return a.Name
+		case appIIS:
+			program = appIIS
+		}
+	}
+	return program
+}

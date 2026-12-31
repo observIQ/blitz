@@ -13,6 +13,7 @@ import (
 	"github.com/observiq/blitz/generator"
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/generator/resource"
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/generator/pacing"
 	"github.com/observiq/blitz/telemetry"
 	"go.opentelemetry.io/otel/attribute"
@@ -92,13 +93,14 @@ func New(logger *zap.Logger, workers int, rate time.Duration, format string, con
 		return nil, fmt.Errorf("build generator metrics: %w", err)
 	}
 
+	o := generator.NewOptions(opts...)
 	return &Generator{
 		logger:   logger,
 		workers:  workers,
 		rate:     rate,
 		format:   logFormat,
 		consumer: consumer,
-		static:   resource.FromIdentity(generator.NewOptions(opts...).Identity, componentName, "kubernetes.format", formatCRIO),
+		static:   resource.FromIdentity(o.Identity, componentName, "kubernetes.format", formatCRIO).Under(o.Hook),
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
 	}, nil
@@ -156,7 +158,7 @@ func (g *Generator) worker(workerID int) {
 	g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 1, componentName)
 	defer g.metrics.BlitzGeneratorActiveWorkersGauge.Record(context.Background(), 0, componentName)
 
-	backoffConfig := pacing.NewWriteBackoff(g.rate)
+	backoffConfig := pacing.NewWriteBackoff(g.rate, g.static.Hook())
 
 	// Drive the timer from this goroutine only. backoff.ExponentialBackOff is
 	// not safe for concurrent use, so we never hand it to backoff.NewTicker's
@@ -170,6 +172,9 @@ func (g *Generator) worker(workerID int) {
 			g.logger.Debug("Worker stopping", zap.Int("worker_id", workerID))
 			return
 		case <-timer.C:
+			if backoffConfig.Hold(timer) {
+				continue
+			}
 			permit, wait, ok := g.tracker.Acquire()
 			if !ok {
 				if !pacing.AwaitWake(g.stopCh, wait, backoffConfig, timer) {
@@ -243,7 +248,16 @@ func (g *Generator) selectRandomStream() string {
 // generateApplicationLog generates various application log formats
 func (g *Generator) generateApplicationLog() string {
 	r := rand.New(rand.NewSource(time.Now().UnixNano())) // #nosec G404
-	logType := r.Intn(3)                                 // #nosec G404
+	return condition.Draw(g.static.Hook().Now(), r, func() string { return g.applicationLog(r) }, isErrorLog)
+}
+
+// isErrorLog reports whether an application log has the level error.
+func isErrorLog(appLog string) bool {
+	return strings.Contains(appLog, `"level":"error"`) || strings.Contains(appLog, "[error]")
+}
+
+func (g *Generator) applicationLog(r *rand.Rand) string {
+	logType := r.Intn(3) // #nosec G404
 
 	switch logType {
 	case 0:

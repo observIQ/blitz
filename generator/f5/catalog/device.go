@@ -1,6 +1,8 @@
 package catalog
 
 import (
+	"encoding/binary"
+	"hash/fnv"
 	"math/rand"
 
 	"github.com/observiq/blitz/internal/datagen"
@@ -21,7 +23,7 @@ var daemonPIDRange = map[string][2]int{
 
 // Device is the simulated F5 deployment's stable identity: the BIG-IP unit's
 // management IP and one PID per long-running daemon, so consecutive lines
-// from the same host agree with each other. Each daemon runs on one host
+// from the same host agree with each other. Ctx.PID gives the PIDs after a reboot. Each daemon runs on one host
 // (see Host): nginx on the NGINX server, audit-service on the F5OS
 // platform, and the rest on the BIG-IP unit. It is built once per generator
 // and never mutated, which is what lets every worker read it without a lock.
@@ -43,12 +45,23 @@ func NewDevice(r *rand.Rand) *Device {
 	return d
 }
 
-// PID returns the stable process ID of a known daemon. An unknown daemon name
-// is a programmer error in a product, so it panics rather than inventing one.
-func (d *Device) PID(daemon string) int {
-	pid, ok := d.pids[daemon]
+// PID returns the process ID of a known daemon, which it keeps until its machine
+// reboots. An unknown daemon name is a programmer error in a product, so it panics
+// rather than inventing one.
+func (c *Ctx) PID(daemon string) int {
+	pid, ok := c.Device.pids[daemon]
 	if !ok {
 		panic("f5 catalog: no PID for daemon " + daemon)
 	}
-	return pid
+	if c.Rebooted.IsZero() {
+		return pid
+	}
+	// The time of the reboot decides, so that all workers agree on the new one. It is
+	// never the first ID. After a later reboot an ID can come back, as on a real machine.
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(daemon))
+	_, _ = h.Write(binary.BigEndian.AppendUint64(nil, uint64(c.Rebooted.UnixNano()))) // #nosec G115 -- only hashed
+	floor, span := daemonPIDRange[daemon][0], daemonPIDRange[daemon][1]
+	step := 1 + int(h.Sum64()%uint64(span-1)) // #nosec G115 -- below span
+	return floor + (pid-floor+step)%span
 }

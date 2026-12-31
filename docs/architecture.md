@@ -59,7 +59,7 @@ The main.go file serves as the application entry point and manages the entire ap
 4. **Create Signal Context**: Set up graceful shutdown handling
 5. **Initialize Components**: Create generator and output instances
 6. **Start Service**: Begin telemetry generation and forwarding
-7. **Wait for Shutdown**: Block until shutdown signal received
+7. **Wait for the End**: Block until a shutdown signal, or until a finite run has reached its count
 8. **Graceful Shutdown**: Stop all components cleanly
 
 #### Configuration Priority:
@@ -123,11 +123,14 @@ The service package provides high-level orchestration of the generator and outpu
 #### Service Structure:
 ```go
 type Service struct {
-    Logger     *zap.Logger
-    Generators []any
-    Output     output.Output
+    Output output.Output
+
+    runtime *runtime.Runtime
 }
 ```
+
+`New` takes the generators as `embed.ProducerModule`s. The `Runtime` in
+`internal/runtime` starts them, and stops them in reverse order.
 
 #### Key Responsibilities:
 - **Component Coordination**: Manages the interaction between generator and output
@@ -339,6 +342,116 @@ Generator Workers → Telemetry Creation → Output Channel → Output Workers �
 Worker Failure → Exponential Backoff → Worker Restart → Continued Operation
 ```
 
+## Machine State
+
+A simulated machine does not stay the same for a whole run. It can go down, slow
+down, fail more often, or come back with a new version. Every generator learns
+this through one shared hook, in `internal/condition`.
+
+- An `Effect` says what holds for a machine, or for one program on it, from one
+  time to another: absent, a rate factor, a share of failures, a latency factor
+  and changed resource attributes. Effects that overlap combine. Absent wins, the
+  factors multiply, the higher share of failures wins, and so does the later
+  attribute.
+- `dispatch.EffectsOf` derives the effects from the simulated environment. The
+  CLI and `config.LoadModules` both build their hooks from it with
+  `dispatch.ConditionsOf`, and `ForEmbedAt` gives each generator the hook of the
+  machine it describes. A generator that speaks for one application, such as
+  `nginx`, also follows that application. `json`, `traces` and `fix` speak for a
+  program of the user's own, so they follow the runtime it runs in.
+- A `Hook` returns the `State` for the present time. It depends only on the
+  effects and the clock, so instances that share an environment agree. Reading it
+  takes no lock. `Hook.Program` gives the state of any other program on the
+  machine.
+
+An absent target does not run, so it starts again when it is back. For a machine
+that is a reboot. Set `Isolated` as well for one that runs on but is cut off from
+the network. `State.Stopped` tells the two apart, and `State.StartedAt` is the last
+start.
+
+Without effects there are no hooks. Every generator then behaves as if this did
+not exist, at the cost of a nil check.
+
+Most of it works without the generators' help:
+
+| Part of the state   | Applied by                                                        |
+|---------------------|-------------------------------------------------------------------|
+| absent, rate        | `pacing.Backoff` and `pacing.Ticker`, which time every generator  |
+| resource attributes | `resource.StaticResources`, which every generator takes them from |
+| failures, latency   | the generator, since only it knows what its failures look like    |
+
+| Generator                                                  | A failure is                | Latency shows in               |
+|------------------------------------------------------------|-----------------------------|--------------------------------|
+| `json`                                                     | level `ERROR`               | `duration_ms` (type `default`) |
+| `nginx`                                                    | a 5xx status                | the request time               |
+| `apache-common`, `apache-combined`                         | a 5xx status                | -                              |
+| `apache-error`                                             | level `error`               | -                              |
+| `postgres`                                                 | severity `ERROR` or `FATAL` | -                              |
+| `kubernetes`                                               | an application's error log  | -                              |
+| `traces`                                                   | a 500 on the root span      | the span durations             |
+| `hostmetrics`                                              | -                           | load averages, CPU utilization |
+| `filegen`, `fix`, `flow`, `f5`, `okta`, `palo-alto`, `wel` | -                           | -                              |
+
+`nop` and the deprecated `winevt` describe no machine, so nothing happens to them.
+
+With its `process` scraper, `hostmetrics` follows every program on the machine, not
+only the machine:
+
+| What happens                | What the metrics show                                                                  |
+|-----------------------------|----------------------------------------------------------------------------------------|
+| the machine reboots         | uptime, `system.cpu.time` and all process counters start from zero, with new PIDs and start times |
+| the machine is cut off      | a gap. The counters go on, and include the time in between                            |
+| a program restarts          | new PIDs and start times for that program only                                         |
+| a program is down           | its processes are gone                                                                 |
+| the machine has a latency   | every process takes more processor time, and `system.cpu.utilization` is their sum     |
+| a program has a latency     | it gets less done, and holds more file descriptors                                     |
+| a program has a rate        | its workers have as much more or less to do                                            |
+
+Every simulated machine boots when Blitz is launched, or when a host calls
+`LoadModules`. For [instances that share an environment](coordination.md#the-shared-environment),
+that is when the one that built it was launched. Uptimes count from there, and from
+zero again after a reboot. No process, session or flow is older than the machine it is
+on. So after a reboot, `wel` ends no session or process from before it, and `f5` writes
+nothing more about the sessions and DNS queries that were open, and its daemons draw
+new PIDs.
+
+This is about what runs on the machine. Other things outlive it:
+
+- What is stored: the sequence numbers of a `fix` session, those of the logs of
+  `palo-alto`, and the date of an ASM policy in `f5`.
+- What is somewhere else: the sessions in the logs of `okta`, a cloud service.
+
+The time that a line gives for a single request or query is drawn without a look at the
+uptime. So in the first seconds after a boot it can be longer than that.
+
+Without that scraper `hostmetrics` has no uptime and no counters that last from one
+scrape to the next, so a reboot shows as a gap only.
+
+The `otlp-grpc` output does not send the generators' resource attributes yet. What a
+state changes there, such as `service.version`, shows only in the
+[outputs that use them](embed.md#resource-attributes).
+
+How a wait and an outage meet:
+
+- The interval between two records passes at the machine's rate and stands still
+  while the machine is down. So a slowdown counts from its first moment, and an
+  outage that is shorter than the interval still delays the next record by its
+  length. A `filegen` replay pauses the same way and then goes on with the next
+  line. It never changes a line.
+- A scrape interval belongs to the collector, so `hostmetrics` stops with its
+  machine but keeps its interval when the rate changes.
+- `f5` speaks for up to three hosts. When one is down, the others go on at their
+  own rate.
+- A worker takes no permit from a count while its machine is down. See
+  [Finite Generation](finite-generation.md#machines-that-stay-down).
+
+A trace crosses machines. When the program's own machine is down, there is no
+trace, and the spans of a request that was under way are lost. When the database
+or cache that the program uses in the environment is down, and no standby is up,
+the call to it fails and so does the request. When it is slow or failing, its
+calls are too. The downstream HTTP services are not part of the environment, so
+their calls stay healthy.
+
 ## Concurrency Model
 
 ### Worker Architecture:
@@ -392,9 +505,10 @@ Worker Failure → Exponential Backoff → Worker Restart → Continued Operatio
 ### Adding New Generators:
 1. Implement `embed.ProducerModule` and yield records to the consumer for its signal
 2. Honor `generator.count`: add a `SetCountTracker(*count.Tracker)` method (the CLI finds it by interface assertion and hands over the run's tracker), take a permit with the tracker's `Acquire` before each record, pass it to the consumer with `count.WithPermit(ctx, permit)`, then `Commit` it once the write returns or `Release` it when the write fails (see `generator/count`)
-3. Add configuration types and overrides to the config package
-4. Construct it in `dispatch.ForEmbedAt` (`internal/dispatch/embed.go`, wrapped by `ForEmbed`), which the CLI and embedded hosts share
-5. Add validation rules and tests, a `docs/generator/<name>.md` page, a README entry, and a docker-compose service
+3. Follow the state of the machine: put `Under(hook)` on the static resource, time the worker with `pacing.NewWriteBackoff` or `pacing.NewTicker`, and call `Hold` after each tick, before `Acquire`. If the records can fail or have a duration, use `State.Fails` and `State.Stretch` (see [Machine State](#machine-state))
+4. Add configuration types and overrides to the config package
+5. Construct it in `dispatch.ForEmbedAt` (`internal/dispatch/embed.go`, wrapped by `ForEmbed`), which the CLI and embedded hosts share
+6. Add validation rules and tests, a `docs/generator/<name>.md` page, a README entry, and a docker-compose service
 
 ### Adding New Outputs:
 1. Implement `output.Writer` plus the writer for each signal it accepts

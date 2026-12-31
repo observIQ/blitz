@@ -212,6 +212,10 @@ type FlowRecord struct {
 	// ExporterIP is the address of the device that exported the flow (the
 	// router or firewall a collector sees as the sampler); nil when unknown.
 	ExporterIP net.IP
+	// ExporterBootTime is when that device last booted. NetFlow v5/v9 and sFlow count
+	// their times from it. Zero means unknown: then they count from the launch of
+	// Blitz, or from when the encoder was told that the device had booted.
+	ExporterBootTime time.Time
 
 	// SamplingRate is the 1-in-N packet sampling rate every encoder reports
 	// (v5 header, v9/IPFIX sampling options, sFlow per sample); 0 = unsampled.

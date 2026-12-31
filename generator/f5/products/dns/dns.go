@@ -42,30 +42,25 @@ type query struct {
 	Server string
 }
 
-// state is a worker's DNS listener and its not-yet-answered queries.
-type state struct {
-	listener string
-	pending  []query
-}
-
 var names = []string{"www.example.com", "api.example.com", "app.corp.example.net", "mail.example.org"}
 
 func build(r *rand.Rand, c *catalog.Ctx) string {
-	st := c.State("dns", func() any { return &state{listener: datagen.RandomPrivateIPv4(r)} }).(*state)
-	tag, pid := catalog.TmmTag(r), c.Device.PID("tmm")
+	listener := c.Setting("dns", func() any { return datagen.RandomPrivateIPv4(r) }).(string)
+	pending := c.State("dns", func() any { return &[]query{} }).(*[]query) // not answered yet
+	tag, pid := catalog.TmmTag(r), c.PID("tmm")
 
 	// Answer an open query about half the time, or always once a few are open.
-	if n := len(st.pending); n > 0 && (n >= 4 || r.Intn(2) == 0) {
+	if n := len(*pending); n > 0 && (n >= 4 || r.Intn(2) == 0) {
 		i := r.Intn(n)
-		q := st.pending[i]
-		st.pending = append(st.pending[:i], st.pending[i+1:]...)
+		q := (*pending)[i]
+		*pending = append((*pending)[:i], (*pending)[i+1:]...)
 		return renderResponse(c.Now, c.Hostname, tag, pid, c.Now, c.FullName(), q, "qr,rd,ra", answers(r, q))
 	}
 	q := query{
 		ID: r.Intn(65536), Client: datagen.RandomPrivateIPv4(r), Port: 1024 + r.Intn(64512),
-		Name: names[r.Intn(len(names))], Type: []string{"A", "AAAA"}[r.Intn(2)], Server: st.listener,
+		Name: names[r.Intn(len(names))], Type: []string{"A", "AAAA"}[r.Intn(2)], Server: listener,
 	}
-	st.pending = append(st.pending, q)
+	*pending = append(*pending, q)
 	return renderQuery(c.Now, c.Hostname, tag, pid, c.Now, c.FullName(), q)
 }
 

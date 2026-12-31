@@ -61,7 +61,7 @@ var tclErrors = []struct{ event, cmd string }{
 }
 
 func build(r *rand.Rand, c *catalog.Ctx) string {
-	tag, pid := catalog.TmmTag(r), c.Device.PID("tmm")
+	tag, pid := catalog.TmmTag(r), c.PID("tmm")
 	rule := rules[r.Intn(len(rules))]
 	if r.Intn(20) == 0 { // an occasional runtime error
 		e := tclErrors[r.Intn(len(tclErrors))]

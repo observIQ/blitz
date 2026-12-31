@@ -58,6 +58,14 @@ A TCP write returns once the kernel has the data, so a destination that resets t
 
 With several `outputs:`, an entry counts once every output has delivered it. If any output fails, the replacement goes to all of them, so the outputs that succeeded receive a duplicate. HEC with ACKs on resends a batch whose acknowledgement times out, including when the ACK endpoint cannot be queried, so Splunk can index that batch twice. An otlp-grpc collector that rejects part of a batch (a partial success) does not say which entries it rejected, so the whole batch is replaced, and the entries it accepted arrive twice.
 
+### Machines That Stay Down
+
+A simulated machine that is down sends nothing and takes no permit, so the rest of the count waits for it or goes to the generators on other machines. The run still delivers exactly the count.
+
+When every generator that delivers the count is on a machine that never comes back, the count can never be reached. Blitz then does not wait forever. With `onFinish: exit` it shuts down with a non-zero exit code and an error such as `812 of 5000 records delivered, every machine is down for good`. With `onFinish: idle` it logs the error and stays idle until SIGUSR1 or a stop. An embedding host has its own count, so it gets a log line for each machine that goes down for good.
+
+A trace that loses a span because its machine goes down does not count, and another one takes its place.
+
 ### On Finish
 
 The `onFinish` setting controls what happens when the generation count is reached.

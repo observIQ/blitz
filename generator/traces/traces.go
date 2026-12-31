@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	mathrand "math/rand"
+	"net/http"
 	"sync"
 	"time"
 
@@ -13,7 +15,9 @@ import (
 	"github.com/observiq/blitz/generator"
 	"github.com/observiq/blitz/generator/count"
 	"github.com/observiq/blitz/generator/resource"
+	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/datagen"
+	"github.com/observiq/blitz/internal/generator/pacing"
 	"github.com/observiq/blitz/telemetry"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -25,10 +29,10 @@ const (
 
 	// stopDrainTimeout caps how long Stop waits for already-scheduled
 	// span-emission timers to fire and drain to the consumer when the
-	// caller's ctx has no earlier deadline. Sized well above the longest
-	// possible scheduled span (root span <= 510ms + db <= 150ms + proc
-	// <= 205ms + per-child variants) plus headroom for a backed-up
-	// consumer.
+	// caller's ctx has no earlier deadline. Sized well above the usual
+	// longest trace, plus headroom for a backed-up consumer: all spans end
+	// within 510ms, and within about 4s in an incident, which stretches them
+	// up to 8 times. Incidents that overlap multiply, and can take longer.
 	stopDrainTimeout = 20 * time.Second
 )
 
@@ -56,6 +60,11 @@ type Config struct {
 	// Linux-style identity is synthesized from Hostname, preserving the prior
 	// standalone-CLI behavior.
 	Identity *datagen.SystemIdentity
+	// Hook tells the state of that host, or of the program on it that the traces
+	// come from. Database and Cache tell the state of the servers the program
+	// calls. Nil means that nothing happens to them.
+	Hook            *condition.Hook
+	Database, Cache condition.Peers
 	// Consumer receives each emitted span individually as it "completes"
 	// (its EndTime is reached on wall-clock). Required.
 	Consumer embed.TraceConsumer
@@ -104,6 +113,8 @@ type Generator struct {
 	rate     time.Duration
 	hostname string
 	static   *resource.StaticResources
+	database condition.Peers
+	cache    condition.Peers
 	consumer embed.TraceConsumer
 	seed     int64
 	metrics  *generator.Metrics
@@ -159,9 +170,11 @@ func New(cfg Config) (*Generator, error) {
 		workers:  cfg.Workers,
 		rate:     cfg.Rate,
 		hostname: sys.Hostname,
-		static:   resource.FromIdentity(sys, generatorType),
+		static:   resource.FromIdentity(sys, generatorType).Under(cfg.Hook),
 		consumer: cfg.Consumer,
 		seed:     cfg.Seed,
+		database: cfg.Database,
+		cache:    cfg.Cache,
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
 	}, nil
@@ -283,7 +296,7 @@ func (g *Generator) worker(id int) {
 	seed := g.seed + int64(id)
 	r := mathrand.New(mathrand.NewSource(seed)) // #nosec G404 -- seeded for determinism contract
 
-	ticker := time.NewTicker(g.rate)
+	ticker := pacing.NewTicker(g.rate, condition.Source{Hook: g.static.Hook(), Share: 1})
 	defer ticker.Stop()
 
 	for {
@@ -291,6 +304,9 @@ func (g *Generator) worker(id int) {
 		case <-g.stopCh:
 			return
 		case <-ticker.C:
+			if ticker.Hold() {
+				continue
+			}
 			g.startTrace(r)
 		}
 	}
@@ -338,7 +354,8 @@ func (g *Generator) startTrace(r *mathrand.Rand) {
 	res := g.static.Record()
 
 	traceID := generateTraceID()
-	now := time.Now()
+	// One moment for the times and the states of all spans, so that they agree.
+	now := g.static.Hook().Time()
 
 	// Root span: HTTP server
 	rootSpanID := generateSpanID()
@@ -346,6 +363,11 @@ func (g *Generator) startTrace(r *mathrand.Rand) {
 	path := httpPaths[r.Intn(len(httpPaths))]                    // #nosec G404
 	statusCode := httpStatusCodes[r.Intn(len(httpStatusCodes))]  // #nosec G404
 	duration := time.Duration(r.Intn(500)+10) * time.Millisecond // #nosec G404
+	state := g.static.Hook().At(now)
+	duration = state.Stretch(duration)
+	if state.Fails(r) {
+		statusCode = http.StatusInternalServerError
+	}
 
 	rootSpan := embed.Span{
 		TraceID:    traceID,
@@ -367,8 +389,6 @@ func (g *Generator) startTrace(r *mathrand.Rand) {
 			},
 		},
 	}
-	g.scheduleEmission(ctx, rootSpan)
-
 	// Pick 1-4 child kinds (random subset, no duplicates) → total 2-5 spans.
 	childCount := r.Intn(4) + 1 // #nosec G404
 	shuffled := make([]childKind, len(allChildKinds))
@@ -376,21 +396,53 @@ func (g *Generator) startTrace(r *mathrand.Rand) {
 	r.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
 
 	cursorStart := now
+	children := make([]embed.Span, 0, childCount)
 	for i := range childCount {
-		child := g.buildChildSpan(r, shuffled[i], traceID, rootSpanID, cursorStart, res)
-		g.scheduleEmission(ctx, child)
+		child, late := g.buildChildSpan(r, shuffled[i], traceID, rootSpanID, cursorStart, res, state)
+		if child.StatusCode != 0 {
+			// The request fails with the call that it needs.
+			rootSpan.Metadata.Attributes["http.status_code"] = http.StatusInternalServerError
+			rootSpan.StatusCode = statusCodeFromHTTP(http.StatusInternalServerError)
+		}
+		if late && child.EndTime.After(rootSpan.EndTime) {
+			rootSpan.EndTime = child.EndTime // and waits for a server that is slow
+		}
+		children = append(children, child)
 		// Stagger child start times within the root's window so spans
 		// don't all start at `now` — keeps the shape realistic.
 		cursorStart = cursorStart.Add(time.Duration(r.Intn(40)) * time.Millisecond) // #nosec G404
 	}
+
+	g.scheduleEmission(ctx, rootSpan, state.StartedAt)
+	for _, child := range children {
+		g.scheduleEmission(ctx, child, state.StartedAt)
+	}
 }
 
-func (g *Generator) buildChildSpan(r *mathrand.Rand, kind childKind, traceID, parentID string, earliestStart time.Time, res map[string]any) embed.Span {
+// call makes sp a call to a server. The call fails when the server is down at its
+// start or at its end. It reports whether the server took longer than usual.
+func call(r *mathrand.Rand, sp *embed.Span, server condition.Peers) (late bool) {
+	state := server.StateAt(sp.StartTime)
+	usual := sp.EndTime.Sub(sp.StartTime)
+	took := state.Stretch(usual)
+	sp.EndTime = sp.StartTime.Add(took)
+	switch {
+	case state.Absent, server.StateAt(sp.EndTime).Absent:
+		sp.StatusCode, sp.StatusMessage = spanError, "connection failed"
+	case state.Fails(r):
+		sp.StatusCode, sp.StatusMessage = spanError, "server error"
+	}
+	return took > usual
+}
+
+// buildChildSpan returns a span of one kind, and whether a server that the program
+// called took longer for it than usual.
+func (g *Generator) buildChildSpan(r *mathrand.Rand, kind childKind, traceID, parentID string, earliestStart time.Time, res map[string]any, state *condition.State) (sp embed.Span, late bool) {
 	spanID := generateSpanID()
 	startOffset := time.Duration(r.Intn(50)) * time.Millisecond // #nosec G404
 	start := earliestStart.Add(startOffset)
 
-	sp := embed.Span{
+	sp = embed.Span{
 		TraceID:      traceID,
 		SpanID:       spanID,
 		ParentSpanID: parentID,
@@ -414,6 +466,7 @@ func (g *Generator) buildChildSpan(r *mathrand.Rand, kind childKind, traceID, pa
 		sp.Metadata.Attributes["db.name"] = "production"
 		sp.Metadata.Attributes["net.peer.name"] = "db.internal"
 		sp.Metadata.Attributes["net.peer.port"] = 5432
+		late = call(r, &sp, g.database)
 	case childCacheLookup:
 		op := cacheOperations[r.Intn(len(cacheOperations))]   // #nosec G404
 		dur := time.Duration(r.Intn(20)+1) * time.Millisecond // #nosec G404
@@ -424,12 +477,13 @@ func (g *Generator) buildChildSpan(r *mathrand.Rand, kind childKind, traceID, pa
 		sp.Metadata.Attributes["db.operation"] = op
 		sp.Metadata.Attributes["net.peer.name"] = "cache.internal"
 		sp.Metadata.Attributes["net.peer.port"] = 6379
+		late = call(r, &sp, g.cache)
 	case childInternalProcessing:
 		stage := processingStages[r.Intn(len(processingStages))] // #nosec G404
 		dur := time.Duration(r.Intn(200)+5) * time.Millisecond   // #nosec G404
 		sp.Name = "process_request"
 		sp.Kind = embed.SpanKindInternal
-		sp.EndTime = start.Add(dur)
+		sp.EndTime = start.Add(state.Stretch(dur))
 		sp.Metadata.Attributes["processing.stage"] = stage
 	case childDownstreamHTTP:
 		method := httpMethods[r.Intn(len(httpMethods))]        // #nosec G404
@@ -446,15 +500,15 @@ func (g *Generator) buildChildSpan(r *mathrand.Rand, kind childKind, traceID, pa
 		dur := time.Duration(r.Intn(10)+1) * time.Millisecond // #nosec G404
 		sp.Name = "validate_input"
 		sp.Kind = embed.SpanKindInternal
-		sp.EndTime = start.Add(dur)
+		sp.EndTime = start.Add(state.Stretch(dur))
 		sp.Metadata.Attributes["validation.scheme"] = "json-schema"
 	}
 
-	return sp
+	return sp, late
 }
 
 // scheduleEmission arranges for `sp` to be delivered to the consumer at
-// `sp.EndTime` on wall-clock. If EndTime is already in the past (rare,
+// `sp.EndTime` on the clock of the hook. If EndTime is already in the past (rare,
 // e.g. a span with zero duration), the emission happens immediately on
 // a fresh goroutine to keep the caller non-blocking.
 //
@@ -462,24 +516,30 @@ func (g *Generator) buildChildSpan(r *mathrand.Rand, kind childKind, traceID, pa
 // timers within the bound. Stop does NOT cancel pending emissions: the
 // emission fires whether or not stopCh is closed, because dropping spans
 // silently at shutdown produces incoherent traces downstream.
-func (g *Generator) scheduleEmission(ctx context.Context, sp embed.Span) {
+//
+// started is when the program behind the span started. A span that ends while
+// the program is down, or after it has started again, was lost with it.
+func (g *Generator) scheduleEmission(ctx context.Context, sp embed.Span, started time.Time) {
 	g.wg.Add(1)
 	sent := count.Hold(ctx)
-	delay := time.Until(sp.EndTime)
+	delay := sp.EndTime.Sub(g.static.Hook().Time())
 	if delay <= 0 {
 		go func() {
 			defer g.wg.Done()
-			sent(g.emitSpan(ctx, sp))
+			sent(g.emitSpan(ctx, sp, started))
 		}()
 		return
 	}
 	time.AfterFunc(delay, func() {
 		defer g.wg.Done()
-		sent(g.emitSpan(ctx, sp))
+		sent(g.emitSpan(ctx, sp, started))
 	})
 }
 
-func (g *Generator) emitSpan(ctx context.Context, sp embed.Span) error {
+func (g *Generator) emitSpan(ctx context.Context, sp embed.Span, started time.Time) error {
+	if state := g.static.Hook().Now(); state.Absent || !state.StartedAt.Equal(started) {
+		return errProgramGone
+	}
 	if err := g.consumer.ConsumeTraces(ctx, []embed.Span{sp}); err != nil {
 		g.logger.Debug("Consume trace error", zap.Error(err))
 		g.metrics.BlitzGeneratorWriteErrorsCounter.Add(ctx, 1, generatorType,
@@ -511,9 +571,15 @@ var (
 	downstreamHosts  = []string{"auth.example.com", "inventory.example.com", "billing.example.com"}
 )
 
+// spanError is the status code Error of a span.
+const spanError = 2
+
+// errProgramGone is why a span is lost, and with it the trace's place in a count.
+var errProgramGone = errors.New("the program went down before the span ended")
+
 func statusCodeFromHTTP(code int) int {
 	if code >= 500 {
-		return 2 // Error
+		return spanError
 	}
 	return 0 // Unset
 }
