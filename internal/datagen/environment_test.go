@@ -2,6 +2,7 @@ package datagen
 
 import (
 	"math/rand"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -376,5 +377,32 @@ func TestSystemHostnamesAreUnique(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Every time in an environment follows Now, so a fixed seed and Now give an
+// identical environment.
+func TestGenerateEnvironmentFixedNow(t *testing.T) {
+	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	seeds := NewSeedConfig()
+	seeds.Shared = 42
+	mk := func() *Environment {
+		env, err := GenerateEnvironment(seeds, &EnvironmentOpts{Now: now})
+		if err != nil {
+			t.Fatalf("GenerateEnvironment: %v", err)
+		}
+		return env
+	}
+	env := mk()
+	for _, s := range env.Systems {
+		if want := now.AddDate(-1, 0, 0); !s.Cert.ValidFrom.Equal(want) {
+			t.Errorf("%s cert valid from %s, want %s", s.Hostname, s.Cert.ValidFrom, want)
+		}
+		if want := now.AddDate(1, 0, 0); !s.Cert.ValidTo.Equal(want) {
+			t.Errorf("%s cert valid to %s, want %s", s.Hostname, s.Cert.ValidTo, want)
+		}
+	}
+	if !reflect.DeepEqual(env, mk()) {
+		t.Error("the same seed and Now gave a different environment")
 	}
 }
