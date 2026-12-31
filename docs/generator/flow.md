@@ -208,7 +208,7 @@ Generator:
 | `generator.flow.rate`           | `--generator-flow-rate`           | `BLITZ_GENERATOR_FLOW_RATE`           | `1s`      | Interval per worker                                                                                                            |
 | `generator.flow.scenario`       | `--generator-flow-scenario`       | `BLITZ_GENERATOR_FLOW_SCENARIO`       | `default` | Traffic-shape preset                                                                                                           |
 | `generator.flow.exporterVendor` | `--generator-flow-exportervendor` | `BLITZ_GENERATOR_FLOW_EXPORTERVENDOR` | `""`      | Vendor of the exporting device: `cisco`, `arista`, `juniper`, `f5`, `palo-alto`, or `fortinet`. Empty takes any routing device |
-| `generator.flow.seed`           | `--generator-flow-seed`           | `BLITZ_GENERATOR_FLOW_SEED`           | `-1`      | RNG seed (negative randomizes)                                                                                                 |
+| `generator.flow.seed`           | `--generator-flow-seed`           | `BLITZ_GENERATOR_FLOW_SEED`           | `-1`      | Negative randomizes, `0`+ repeats [within the same Blitz version](../datagen.md#seed-value-contract)                           |
 
 Output:
 

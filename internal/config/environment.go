@@ -3,11 +3,8 @@ package config
 
 import (
 	"fmt"
-	"reflect"
-	"strings"
 
 	"github.com/observiq/blitz/internal/datagen"
-	"github.com/spf13/viper"
 	"go.uber.org/zap"
 )
 
@@ -24,8 +21,9 @@ type EnvironmentConfig struct {
 }
 
 // EnvironmentSeedConfig mirrors datagen.SeedConfig as optional YAML keys. An
-// omitted (nil) field randomizes that identity type; an explicit value —
-// including 0 — is a deterministic seed, per the datagen seed contract.
+// omitted (nil) or negative field takes the shared seed, which is random when it is itself
+// omitted or negative. Any other value, 0 included, is a deterministic seed, per the
+// datagen seed contract.
 type EnvironmentSeedConfig struct {
 	Shared         *int64 `yaml:"shared,omitempty" mapstructure:"shared,omitempty"`
 	Systems        *int64 `yaml:"systems,omitempty" mapstructure:"systems,omitempty"`
@@ -71,7 +69,7 @@ func (e EnvironmentConfig) Validate() error {
 }
 
 // Build resolves the configured Environment, hydrating a datagen.SeedConfig
-// (omitted seeds randomize), initializing it (which logs the effective seeds),
+// (an omitted seed is negative there), initializing it (which logs the effective seeds),
 // and composing the Environment. A nil logger is treated as a no-op logger.
 //
 // vendors are appliance vendors and hosts are host requirements the
@@ -161,21 +159,6 @@ func validateNetworks(networks []*datagen.NetworkIdentity) error {
 	for _, n := range networks {
 		if err := n.Validate(); err != nil {
 			return err
-		}
-	}
-	return nil
-}
-
-// BindSeedEnv binds each environment.seed_config key to its
-// BLITZ_ENVIRONMENT_SEED_CONFIG_* variable, so the variable applies whether or
-// not the YAML sets the key. The keys have no CLI flags.
-func BindSeedEnv(v *viper.Viper) error {
-	t := reflect.TypeFor[EnvironmentSeedConfig]()
-	for i := range t.NumField() {
-		name, _, _ := strings.Cut(t.Field(i).Tag.Get("mapstructure"), ",")
-		key := "environment.seed_config." + name
-		if err := v.BindEnv(key, createEnvName(key)); err != nil {
-			return fmt.Errorf("bind %s: %w", key, err)
 		}
 	}
 	return nil

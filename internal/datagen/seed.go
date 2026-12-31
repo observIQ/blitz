@@ -27,12 +27,12 @@ const (
 
 // SeedConfig controls deterministic generation across all identity types.
 //
-// Contract: any negative value (e.g. -1) means "randomize"; 0 and positive
-// values are used verbatim as deterministic seeds. Use NewSeedConfig to
-// obtain a config whose fields default to -1 (randomize), so that omitted
-// YAML/config keys produce randomized runs. A bare &SeedConfig{} struct
-// literal yields all zero values, which the contract interprets as
-// deterministic seed 0 across the board.
+// Contract: a negative Shared (e.g. -1) means "randomize", and a negative seed of
+// a type means "use Shared". 0 and positive values are used verbatim as
+// deterministic seeds. Use NewSeedConfig to obtain a config whose fields default
+// to -1, so that a run without any seed in its YAML/config is random. A bare
+// &SeedConfig{} struct literal yields all zero values, which the contract
+// interprets as deterministic seed 0 across the board.
 type SeedConfig struct {
 	// Shared seed for all identity types. <0 = randomize at Init.
 	Shared int64

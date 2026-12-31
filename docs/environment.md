@@ -26,12 +26,11 @@ environment:
   # AD/DNS domain for the fleet. Default: blitz.local
   domain_name: corp.example.com
 
-  # Per-identity-type determinism. Each field is optional; an omitted field
-  # randomizes that identity type, while an explicit value — including 0 — is a
-  # deterministic seed. Changing one seed only re-randomizes that slice of the
-  # output.
+  # Per-identity-type determinism. Each field is optional. 0 or a positive value
+  # is a deterministic seed. A type without one uses shared, and without shared it
+  # is random per run. Changing one seed changes only that slice of the output.
   seed_config:
-    shared: 42          # base seed mixed into every type unless that type is set
+    shared: 42          # seed for every type that has none of its own
     systems: 100        # host identities (OS, hostname, interfaces, specs)
     users: 101
     groups: 102
@@ -55,6 +54,11 @@ environment:
 ```
 
 Counts must not be negative; the config is rejected at load time otherwise.
+
+Every `seed_config` key can also be set by a CLI flag or an environment
+variable, such as `--environment-seed-config-shared` or
+`BLITZ_ENVIRONMENT_SEED_CONFIG_SHARED`. See
+[Environment Seed Configuration](configuration.md#environment-seed-configuration).
 
 Several instances can share one environment. See
 [Coordinating Several Instances](coordination.md).
@@ -196,4 +200,5 @@ Linux and macOS hosts use the lowercase style.
 Given the same `seed_config` (and a fixed time anchor for time-dependent fields
 like certificate validity windows), the generated environment is reproducible
 run to run. Omit the seeds for a fresh randomized fleet each run; pin them for
-reproducible fixtures, demos, and snapshot tests.
+reproducible fixtures, demos, and snapshot tests. This holds only
+[within the same Blitz version](datagen.md#seed-value-contract).

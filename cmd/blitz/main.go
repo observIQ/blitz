@@ -747,22 +747,22 @@ func consumersFor(out output.Output, tel embed.TelemetrySettings) dispatch.Embed
 func loadConfig(v *viper.Viper, path string) (*config.Config, error) {
 	// Configure Viper to handle env overrides. Only BLITZ_ env vars count, so
 	// an unrelated variable such as OUTPUTS cannot replace or break the config.
-	v.SetConfigType("yaml")
 	v.SetEnvPrefix("BLITZ")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
 
 	// Read configuration file if provided
 	if path != "" {
-		v.SetConfigFile(path)
-		if err := v.ReadInConfig(); err != nil {
+		file, err := os.Open(path) // #nosec G304 -- the user names the config file
+		if err != nil {
+			return nil, fmt.Errorf("failed to read config file: %w", err)
+		}
+		defer func() { _ = file.Close() }()
+		if err := config.ReadConfig(v, file); err != nil {
 			return nil, fmt.Errorf("failed to read config file %s: %w", path, err)
 		}
 	}
 
-	if err := config.BindSeedEnv(v); err != nil {
-		return nil, err
-	}
 	config.MigrateDeprecatedKeys(v)
 
 	if err := config.ValidateExclusiveOutputConfig(v, config.CLIExplicit(cliFlags)); err != nil {

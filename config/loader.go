@@ -80,8 +80,7 @@ type LoadOpts struct {
 func Load(yamlBytes []byte, opts LoadOpts) (*Config, error) {
 	v := viper.New()
 	internalconfig.SetDefaults(v)
-	v.SetConfigType("yaml")
-	if err := v.ReadConfig(bytes.NewReader(yamlBytes)); err != nil {
+	if err := internalconfig.ReadConfig(v, bytes.NewReader(yamlBytes)); err != nil {
 		return nil, fmt.Errorf("parse blitz YAML: %w", err)
 	}
 	internalconfig.MigrateDeprecatedKeys(v)

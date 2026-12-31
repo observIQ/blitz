@@ -13,6 +13,7 @@
     - [File Logging Configuration](#file-logging-configuration)
   - [Generator Configuration](#generator-configuration)
   - [Output Configuration](#output-configuration)
+  - [Environment Seed Configuration](#environment-seed-configuration)
   - [Run Configuration](#run-configuration)
   - [Coordination Configuration](#coordination-configuration)
 - [Example Configurations](#example-configurations)
@@ -270,6 +271,27 @@ Notes:
   type's default. Any value you write on the entry is kept as written,
   including `0` and `false`. Entries never take values from the singular
   `output` form.
+
+### Environment Seed Configuration
+
+Seeds make the [simulated environment](environment.md) reproducible. `0` or a
+positive value is a deterministic seed. A negative or unset `shared` seed is
+random per run, and a negative or unset per-type seed uses `shared`. Seeds are
+deterministic only within the same Blitz version, see the
+[seed value contract](datagen.md#seed-value-contract).
+
+| YAML Path | Flag Name | Environment Variable | Default | Description |
+|-----------|-----------|---------------------|---------|-------------|
+| `environment.seed_config.shared` | `--environment-seed-config-shared` | `BLITZ_ENVIRONMENT_SEED_CONFIG_SHARED` | unset | Seed for every identity type that has none of its own |
+| `environment.seed_config.systems` | `--environment-seed-config-systems` | `BLITZ_ENVIRONMENT_SEED_CONFIG_SYSTEMS` | unset | Seed for hosts |
+| `environment.seed_config.users` | `--environment-seed-config-users` | `BLITZ_ENVIRONMENT_SEED_CONFIG_USERS` | unset | Seed for users |
+| `environment.seed_config.groups` | `--environment-seed-config-groups` | `BLITZ_ENVIRONMENT_SEED_CONFIG_GROUPS` | unset | Seed for groups |
+| `environment.seed_config.services` | `--environment-seed-config-services` | `BLITZ_ENVIRONMENT_SEED_CONFIG_SERVICES` | unset | Seed for services |
+| `environment.seed_config.applications` | `--environment-seed-config-applications` | `BLITZ_ENVIRONMENT_SEED_CONFIG_APPLICATIONS` | unset | Seed for applications |
+| `environment.seed_config.networks` | `--environment-seed-config-networks` | `BLITZ_ENVIRONMENT_SEED_CONFIG_NETWORKS` | unset | Seed for networks |
+| `environment.seed_config.domains` | `--environment-seed-config-domains` | `BLITZ_ENVIRONMENT_SEED_CONFIG_DOMAINS` | unset | Seed for the domain |
+| `environment.seed_config.storage_systems` | `--environment-seed-config-storage-systems` | `BLITZ_ENVIRONMENT_SEED_CONFIG_STORAGE_SYSTEMS` | unset | Seed for storage arrays |
+| `environment.seed_config.network_systems` | `--environment-seed-config-network-systems` | `BLITZ_ENVIRONMENT_SEED_CONFIG_NETWORK_SYSTEMS` | unset | Seed for network devices |
 
 ### Run Configuration
 

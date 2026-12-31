@@ -40,6 +40,7 @@ The generator obeys blitz's deterministic-from-seed contract:
 - `Config.Seed < 0` → a random seed is picked once at `Start()` and
   logged (the `seed` field of the start log line), so rerunning with that
   value and the same `Config.Start` reproduces the run.
+- Both hold only [within the same Blitz version](../datagen.md#seed-value-contract).
 
 A CLI run cannot set `Config.Start`, so its trade date is the day it runs.
 A rerun with the same seed on another day makes the same draws, but over

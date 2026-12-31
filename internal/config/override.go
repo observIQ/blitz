@@ -1,6 +1,8 @@
 package config
 
 import (
+	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -47,7 +49,7 @@ func (o *Override) Bind(flags *pflag.FlagSet) error {
 			return err
 		}
 	}
-	if err := viper.BindPFlag(o.Field, flag); err != nil {
+	if err := bindFlag(o.Field, flag); err != nil {
 		return err
 	}
 	if err := viper.BindEnv(o.Field, o.Env); err != nil {
@@ -55,6 +57,24 @@ func (o *Override) Bind(flags *pflag.FlagSet) error {
 	}
 	return nil
 }
+
+// bindFlag binds flag to the viper key.
+func bindFlag(key string, flag *pflag.Flag) error {
+	if flag.Value.Type() == "int64" {
+		return viper.BindFlagValue(key, int64FlagValue{flag})
+	}
+	return viper.BindPFlag(key, flag)
+}
+
+// int64FlagValue hands viper an int64 flag as its text. viper converts a flag
+// it knows to be an integer through int, which turns a value wider than 32
+// bits into 0 on 32-bit builds. Decoding the text keeps all 64 bits.
+type int64FlagValue struct{ flag *pflag.Flag }
+
+func (f int64FlagValue) HasChanged() bool    { return f.flag.Changed }
+func (f int64FlagValue) Name() string        { return f.flag.Name }
+func (f int64FlagValue) ValueString() string { return f.flag.Value.String() }
+func (f int64FlagValue) ValueType() string   { return "string" }
 
 // createFlag creates a flag for the override
 func (o *Override) createFlag(flags *pflag.FlagSet) *pflag.Flag {
@@ -75,7 +95,7 @@ func (o *Override) createFlag(flags *pflag.FlagSet) *pflag.Flag {
 		_ = flags.String(o.Flag, "", o.Usage)
 	case int:
 		_ = flags.Int(o.Flag, 0, o.Usage)
-	case int64:
+	case int64, *int64:
 		_ = flags.Int64(o.Flag, 0, o.Usage)
 	case time.Duration:
 		_ = flags.Duration(o.Flag, 0, o.Usage)
@@ -421,11 +441,32 @@ func DefaultOverrides() []*Override {
 		NewOverride("telemetry.logs.insecure", "send blitz's own logs over plaintext gRPC (no TLS)", false),
 	}
 
+	overrides = append(overrides, environmentSeedOverrides()...)
 	overrides = append(overrides, tcpTLSOverrides()...)
 	overrides = append(overrides, syslogTLSOverrides()...)
 	overrides = append(overrides, otlpGrpcTLSOverrides()...)
 	overrides = append(overrides, hecTLSOverrides()...)
 	overrides = append(overrides, coordinationOverrides()...)
+	return overrides
+}
+
+// environmentSeedOverrides creates one override per EnvironmentSeedConfig key,
+// so a new seed type gets its flag and environment variable from its field.
+func environmentSeedOverrides() []*Override {
+	t := reflect.TypeFor[EnvironmentSeedConfig]()
+	overrides := make([]*Override, 0, t.NumField())
+	for i := range t.NumField() {
+		key, _, _ := strings.Cut(t.Field(i).Tag.Get("mapstructure"), ",")
+		usage := "shared environment seed (negative = random per run; 0+ = deterministic)"
+		if key != "shared" {
+			usage = fmt.Sprintf("environment %s seed (negative = use the shared seed; 0+ = deterministic)",
+				strings.ReplaceAll(key, "_", " "))
+		}
+		// A nil default leaves an unset key nil; 0 is a real seed.
+		o := NewOverride("environment.seed_config."+key, usage, (*int64)(nil))
+		o.Flag = strings.ReplaceAll(o.Flag, "_", "-")
+		overrides = append(overrides, o)
+	}
 	return overrides
 }
 

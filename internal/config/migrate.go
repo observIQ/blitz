@@ -46,13 +46,7 @@ import (
 // These deprecated keys will be removed in a future release; users
 // should update their configs to the canonical form.
 func MigrateDeprecatedKeys(v *viper.Viper) {
-	// viper lowercases keys when storing; the lookup tokens here are
-	// pre-lowercased to match what's actually in the settings map.
-	renames := []struct{ parent, from, to string }{
-		{"generator", "paloalto", "palo-alto"},
-		{"output", "otlpgrpc", "otlp-grpc"},
-	}
-	for _, r := range renames {
+	for _, r := range deprecatedSections {
 		if v.InConfig(r.parent+"."+r.from) && !v.InConfig(r.parent+"."+r.to) {
 			if m, ok := v.Get(r.parent).(map[string]any); ok {
 				m[r.to] = m[r.from]
@@ -81,6 +75,13 @@ func MigrateDeprecatedKeys(v *viper.Viper) {
 			}
 		}
 	}
+}
+
+// deprecatedSections are the legacy names of sections. viper lowercases keys
+// when storing, so these are lower-case to match what is in the settings map.
+var deprecatedSections = []struct{ parent, from, to string }{
+	{"generator", "paloalto", "palo-alto"},
+	{"output", "otlpgrpc", "otlp-grpc"},
 }
 
 // listRenames are the legacy sub-keys renamed inside each entry of a list.
