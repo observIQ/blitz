@@ -38,7 +38,8 @@ type Environment struct {
 	// rejects 0 (not set) and any version newer than the ones it knows, and
 	// ignores fields it does not know.
 	SchemaVersion uint32 `protobuf:"varint,1,opt,name=schema_version,json=schemaVersion,proto3" json:"schema_version,omitempty"`
-	// The trace the sender is working in. Not set when it is not tracing.
+	// The span in which the snapshot was built. Whoever passes the snapshot on leaves it
+	// as it is. Not set when the builder was not tracing.
 	TraceContext *TraceContext `protobuf:"bytes,2,opt,name=trace_context,json=traceContext,proto3" json:"trace_context,omitempty"`
 	// The Active Directory domain the fleet belongs to.
 	Domain *Domain `protobuf:"bytes,10,opt,name=domain,proto3" json:"domain,omitempty"`

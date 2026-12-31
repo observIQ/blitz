@@ -283,10 +283,11 @@ for a decoded one, since it generates a new fleet.
 
 ## Trace context
 
-`trace_context` carries the W3C `traceparent` and `tracestate` header values, so
-Blitz's own spans can continue on the other side of the boundary. The schema
-only carries them. `ToProto` leaves the field unset, and a sender that is tracing
-fills it in. A reader ignores a value it cannot parse.
+`trace_context` carries the W3C `traceparent` and `tracestate` header values of the
+span in which the snapshot was built, so a reader's span can link to it. The schema
+only carries them. `ToProto` leaves the field unset, and a builder that is tracing
+fills it in. Whoever passes the snapshot on leaves the field as it is. A reader
+ignores a value it cannot parse.
 
 Over NATS the same values are also in the message headers. See
 [Coordinating Several Instances](coordination.md#trace-context) for how the two

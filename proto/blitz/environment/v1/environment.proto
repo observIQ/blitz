@@ -20,7 +20,8 @@ message Environment {
   // rejects 0 (not set) and any version newer than the ones it knows, and
   // ignores fields it does not know.
   uint32 schema_version = 1;
-  // The trace the sender is working in. Not set when it is not tracing.
+  // The span in which the snapshot was built. Whoever passes the snapshot on leaves it
+  // as it is. Not set when the builder was not tracing.
   TraceContext trace_context = 2;
 
   // The Active Directory domain the fleet belongs to.

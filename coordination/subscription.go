@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/nats-io/nats.go"
-	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 )
 
@@ -35,9 +34,11 @@ type topicSubscriptions struct {
 // events published before the NATS server has seen the subscription are lost.
 //
 // handler runs on a goroutine of its own, one event at a time. The context it
-// gets carries the publisher's span context and ends when the subscription is
-// cancelled or the Node stops. If handler falls more than a queue's worth of
-// events behind, newer events are dropped and counted in Event.Missed.
+// gets ends when the subscription is cancelled or the Node stops. If the
+// publisher traced the event, it also carries a span for handling it, a child of
+// the publisher's, so pass it on to whatever the handler does. If handler falls
+// more than a queue's worth of events behind, newer events are dropped and
+// counted in Event.Missed.
 //
 // The topic is matched exactly.
 func (n *Node) Subscribe(topic string, handler func(context.Context, Event)) (*Subscription, error) {
@@ -115,11 +116,16 @@ func (s *Subscription) run(ctx context.Context) {
 		if missed > 0 {
 			s.node.metrics.BlitzCoordinationEventsMissedCounter.Add(ctx, clampInt64(missed))
 		}
-		s.handler(trace.ContextWithRemoteSpanContext(ctx, e.span), Event{
+		handlerCtx, span := s.node.startProcess(ctx, e)
+		if missed > 0 {
+			span.SetAttributes(attrEventMissed.Int64(clampInt64(missed)))
+		}
+		s.handler(handlerCtx, Event{
 			Topic: s.topic, Instance: e.instance, Tick: e.tick, Sequence: e.sequence, Missed: missed,
 			// Subscriptions to one topic share the received bytes.
 			Payload: e.payload.clone(),
 		})
+		span.End()
 	}
 }
 

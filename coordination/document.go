@@ -42,7 +42,7 @@ type offer struct {
 //
 // Several instances may offer the same document, so that it outlives any one
 // of them. They must offer the same bytes. The span in ctx, if any, travels
-// with the document.
+// with the document. Offer has none of its own.
 func (n *Node) Offer(ctx context.Context, name string, p Payload) error {
 	if err := validateName("document name", name); err != nil {
 		return err
@@ -115,6 +115,14 @@ func (n *Node) serve(m *nats.Msg) {
 		return
 	}
 	size := uint64(len(o.payload.Data))
+	var sendErr error
+	// One span for a document, not for each part of it.
+	if e.offset == 0 && e.span.IsValid() {
+		_, span := n.StartSpan(trace.ContextWithRemoteSpanContext(context.Background(), e.span), "blitz.coordination.serve",
+			trace.WithSpanKind(trace.SpanKindServer), trace.WithAttributes(
+				attrDocumentName.String(e.name), attrDocumentSize.Int(len(o.payload.Data)), attrPeer.String(e.instance)))
+		defer func() { EndSpan(span, sendErr) }()
+	}
 	// Past the end the reader gets an empty chunk, whose digest tells it that
 	// the document was replaced by a shorter one.
 	start := min(e.offset, size)
@@ -124,10 +132,10 @@ func (n *Node) serve(m *nats.Msg) {
 	c.name, c.offset, c.size, c.digest, c.span = e.name, start, size, o.digest[:], o.span
 	c.payload = o.payload
 	c.payload.Data = o.payload.Data[start:min(start+limit, size)]
-	if err := n.send(nc, c, m.Reply); err != nil {
+	if sendErr = n.send(nc, c, m.Reply); sendErr != nil {
 		// Safety net: the connection was lost after the request came in. The
 		// reader times out and asks again.
-		n.warn.Warn("could not send a part of a document", zap.String("name", e.name), zap.Error(err))
+		n.warn.Warn("could not send a part of a document", zap.String("name", e.name), zap.Error(sendErr))
 	}
 }
 
@@ -159,6 +167,9 @@ func (n *Node) withdrawOffers(ctx context.Context) {
 // result matches the digest its holder computed. It returns ErrNotOffered when
 // no instance offers the document at this moment. Any other error leaves that
 // open, except that ErrNotRunning and ErrDuplicateInstance are final.
+//
+// Fetch has no span of its own, since a caller may have to repeat it many times.
+// The span in ctx, if any, becomes the parent of the holder's.
 func (n *Node) Fetch(ctx context.Context, name string) (State, error) {
 	if err := validateName("document name", name); err != nil {
 		return State{}, err
@@ -247,7 +258,7 @@ func (n *Node) fetchChunk(ctx context.Context, nc *nats.Conn, subject, name stri
 	ctx, cancel := context.WithTimeout(ctx, n.fetchTimeout)
 	defer cancel()
 	e := n.envelope(kindFetch)
-	e.name, e.offset = name, offset
+	e.name, e.offset, e.span = name, offset, trace.SpanContextFromContext(ctx)
 	request, err := e.encode(subject)
 	if err != nil {
 		// Safety net: every name was validated, so encoding cannot fail.

@@ -50,6 +50,9 @@ type Options struct {
 	// MeterProvider receives the Node's own metrics. Nil uses the process
 	// global.
 	MeterProvider metric.MeterProvider
+	// TracerProvider receives the Node's own spans. Nil uses the process
+	// global.
+	TracerProvider trace.TracerProvider
 	// Clock drives heartbeats and timeouts. Nil uses the real clock.
 	Clock clockwork.Clock
 }
@@ -62,6 +65,9 @@ type Node struct {
 	warn         *zap.Logger // sampled, for warnings a peer can trigger at will
 	clock        clockwork.Clock
 	metrics      *Metrics
+	tracer       trace.Tracer
+	identity     trace.SpanStartOption   // the attributes of every span
+	producer     []trace.SpanStartOption // for the span of a sent message
 	incarnation  uint64
 	claimTimeout time.Duration
 	fetchTimeout time.Duration // for each chunk
@@ -80,6 +86,9 @@ type Node struct {
 	// lifecycle serializes Start and Stop, and guards started.
 	lifecycle sync.Mutex
 	started   bool
+
+	// joined is the span of joining, set by Start before the run loop begins.
+	joined trace.SpanContext
 
 	// publishing keeps revisions and sequences in the order they are sent. It
 	// guards sequences, and is taken before mu.
@@ -139,6 +148,7 @@ func New(cfg Config, opts Options) (*Node, error) {
 	if clock == nil {
 		clock = clockwork.NewRealClock()
 	}
+	identity := trace.WithAttributes(attrSimulation.String(cfg.Simulation), attrInstance.String(cfg.Instance))
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Node{
 		cfg:    cfg,
@@ -148,6 +158,9 @@ func New(cfg Config, opts Options) (*Node, error) {
 		})),
 		clock:        clock,
 		metrics:      metrics,
+		tracer:       newTracer(opts.TracerProvider),
+		identity:     identity,
+		producer:     []trace.SpanStartOption{identity, trace.WithSpanKind(trace.SpanKindProducer)},
 		incarnation:  newIncarnation(clock.Now()),
 		claimTimeout: defaultClaimTimeout,
 		fetchTimeout: defaultFetchTimeout,
@@ -173,7 +186,7 @@ func New(cfg Config, opts Options) (*Node, error) {
 // instances.
 //
 // ctx bounds Start only. The Node runs until Stop, and can be started once.
-func (n *Node) Start(ctx context.Context) error {
+func (n *Node) Start(ctx context.Context) (err error) {
 	n.lifecycle.Lock()
 	defer n.lifecycle.Unlock()
 	if n.started || n.ctx.Err() != nil {
@@ -182,10 +195,14 @@ func (n *Node) Start(ctx context.Context) error {
 	n.started = true
 	release := context.AfterFunc(ctx, n.cancel)
 	defer release()
+	spanCtx, span := n.StartSpan(ctx, "blitz.coordination.join")
+	defer func() { EndSpan(span, err) }()
+	n.joined = span.SpanContext()
 
 	nc, err := n.connect()
 	if err == nil {
-		err = n.join(nc)
+		setServer(span, nc)
+		err = n.join(spanCtx, nc)
 		if err == nil && !release() {
 			// ctx ended after the last step that would have noticed.
 			err = ctx.Err()
@@ -287,8 +304,14 @@ func (n *Node) connect() (*nats.Conn, error) {
 			return nc, nil
 		}
 		// Waiting fixes an absent server, not a refused credential.
-		if n.ctx.Err() != nil || isAuthError(err) || !n.clock.Now().Before(deadline) {
-			return nil, fmt.Errorf("connect to NATS: %w", err)
+		err = fmt.Errorf("connect to NATS: %w", err)
+		switch {
+		case n.ctx.Err() != nil:
+			return nil, err
+		case isAuthError(err):
+			return nil, WithErrorType(err, "unauthorized")
+		case !n.clock.Now().Before(deadline):
+			return nil, WithErrorType(err, "unreachable")
 		}
 		if attempt == 0 {
 			n.logger.Warn("waiting for a NATS server", zap.Duration("timeout", n.cfg.StartTimeout), zap.Error(err))
@@ -304,8 +327,9 @@ func isAuthError(err error) bool {
 	return errors.Is(err, nats.ErrAuthorization) || errors.Is(err, nats.ErrAuthExpired) || errors.Is(err, nats.ErrAuthRevoked)
 }
 
-// join claims the instance name, subscribes, and announces the instance.
-func (n *Node) join(nc *nats.Conn) error {
+// join claims the instance name, subscribes, and announces the instance. ctx
+// only carries the span.
+func (n *Node) join(ctx context.Context, nc *nats.Conn) error {
 	// First, so that of two processes that start together, at least one hears
 	// the other's claim.
 	for _, subject := range []string{n.memberSubject(), n.directSubject(n.cfg.Instance)} {
@@ -313,13 +337,13 @@ func (n *Node) join(nc *nats.Conn) error {
 			return fmt.Errorf("subscribe to %s: %w", subject, err)
 		}
 	}
-	if err := n.claim(nc); err != nil {
+	if err := n.claim(nc, trace.SpanContextFromContext(ctx)); err != nil {
 		return err
 	}
 	if err := n.subscribeAll(nc); err != nil {
 		return err
 	}
-	if err := n.send(nc, n.envelope(kindJoin), n.memberSubject()); err != nil {
+	if err := n.announce(ctx, nc, kindJoin); err != nil {
 		return fmt.Errorf("announce the instance: %w", err)
 	}
 	flushCtx, flushCancel := context.WithTimeout(n.ctx, flushTimeout)
@@ -339,7 +363,7 @@ func (n *Node) join(nc *nats.Conn) error {
 // incarnation. The answer usually comes at once. Only a connection that does not
 // answer, most likely that of a crashed run, takes until it has been silent for
 // MemberTimeout. The time in which no claim can be sent does not count.
-func (n *Node) claim(nc *nats.Conn) error {
+func (n *Node) claim(nc *nats.Conn, span trace.SpanContext) error {
 	answers := make(chan *nats.Msg, 1)
 	inbox := nc.NewInbox()
 	sub, err := nc.ChanSubscribe(inbox, answers)
@@ -351,7 +375,7 @@ func (n *Node) claim(nc *nats.Conn) error {
 	begun := n.clock.Now()
 	silentSince := begun
 	for attempt := 0; ; attempt++ {
-		sendErr := n.sendClaim(nc, inbox)
+		sendErr := n.sendClaim(nc, inbox, span)
 		if sendErr != nil && (nc.IsClosed() || n.clock.Since(begun) >= n.cfg.StartTimeout) {
 			return fmt.Errorf("claim the instance name: %w", sendErr)
 		}
@@ -391,8 +415,10 @@ func (n *Node) claim(nc *nats.Conn) error {
 }
 
 // sendClaim asks every other process of this instance name to answer on reply.
-func (n *Node) sendClaim(nc *nats.Conn, reply string) error {
-	m, err := n.envelope(kindClaim).encode(n.directSubject(n.cfg.Instance))
+func (n *Node) sendClaim(nc *nats.Conn, reply string, span trace.SpanContext) error {
+	e := n.envelope(kindClaim)
+	e.span = span
+	m, err := e.encode(n.directSubject(n.cfg.Instance))
 	if err != nil {
 		// Safety net: every name was validated, so encoding cannot fail.
 		return err
@@ -421,11 +447,19 @@ func (n *Node) losesClaim(nc *nats.Conn, m *nats.Msg) bool {
 	case e.incarnation < n.incarnation:
 		return true // it started together with this one
 	}
-	if err := n.send(nc, n.envelope(kindClaimed), m.Reply); err != nil {
+	n.refuse(nc, e, m.Reply)
+	return false
+}
+
+// refuse tells another process that the name it claims in e is taken.
+func (n *Node) refuse(nc *nats.Conn, e envelope, reply string) {
+	span := n.startRefusal(e)
+	err := n.send(nc, n.envelope(kindClaimed), reply)
+	if err != nil {
 		// Safety net: the connection was lost. The other one asks again.
 		n.logger.Debug("coordination message not sent", zap.String("kind", string(kindClaimed)), zap.Error(err))
 	}
-	return false
+	EndSpan(span, err)
 }
 
 // subscribeAll subscribes to everything else the Node reads, including the
@@ -473,11 +507,13 @@ func (n *Node) Stop(ctx context.Context) error {
 		}
 		if !superseded && nc.IsConnected() {
 			flushCtx, cancel := context.WithTimeout(ctx, flushTimeout)
+			spanCtx, span := n.startLeave(flushCtx)
 			n.withdrawOffers(flushCtx)
-			err := n.send(nc, n.envelope(kindLeave), n.memberSubject())
+			err := n.announce(spanCtx, nc, kindLeave)
 			if err == nil {
 				err = nc.FlushWithContext(flushCtx)
 			}
+			EndSpan(span, err)
 			cancel()
 			if err != nil {
 				n.logger.Warn("could not announce leaving, the others will time this instance out", zap.Error(err))
@@ -600,20 +636,27 @@ func (n *Node) notify() {
 
 // SetState shares a value under name, replacing this instance's earlier one.
 // While disconnected it still succeeds, and the others get the value after the
-// reconnect. The span in ctx, if any, travels with it.
-func (n *Node) SetState(ctx context.Context, name string, p Payload) error {
+// reconnect.
+//
+// It has a span, a child of the one in ctx, which travels with the state. See
+// Untraced.
+func (n *Node) SetState(ctx context.Context, name string, p Payload) (err error) {
 	if err := validateName("state name", name); err != nil {
 		return err
 	}
 	if err := validateName("payload type", p.Type); err != nil {
 		return err
 	}
+	ctx, span := n.startPublish(ctx, kindState, "state")
+	span.SetAttributes(attrStateName.String(name))
+	defer func() { EndSpan(span, err) }()
 	n.publishing.Lock()
 	defer n.publishing.Unlock()
 	nc, err := n.conn()
 	if err != nil {
 		return err
 	}
+	setServer(span, nc)
 	// Only a holder of publishing changes revision.
 	e := n.envelope(kindState)
 	e.revision++
@@ -631,6 +674,7 @@ func (n *Node) SetState(ctx context.Context, name string, p Payload) error {
 	}
 	if err := n.send(nc, e, n.stateSubject()); err != nil {
 		n.logger.Debug("state not sent, the others will ask for it", zap.String("name", name), zap.Error(err))
+		span.AddEvent("blitz.coordination.state.deferred")
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -642,26 +686,36 @@ func (n *Node) SetState(ctx context.Context, name string, p Payload) error {
 
 // Publish sends an event to the instances subscribed to topic. This instance
 // does not get it. tick is the caller's logical time, which CompareEvents
-// orders by; use 0 if there is none. The span in ctx, if any, travels with it.
+// orders by; use 0 if there is none.
+//
+// It has a span, a child of the one in ctx, which travels with the event. So
+// everything that follows from an event is one trace, if handlers publish with
+// the context they get. Begin that trace with StartOperation. The topic is part
+// of the span's name, so it must not hold an ID. See Untraced for frequent
+// events.
 //
 // Delivery is at most once: a nil error means the event was handed to the
 // connection, not that anyone received it. State suits data that must arrive.
-func (n *Node) Publish(ctx context.Context, topic string, tick uint64, p Payload) error {
+func (n *Node) Publish(ctx context.Context, topic string, tick uint64, p Payload) (err error) {
 	if err := validateName("topic", topic); err != nil {
 		return err
 	}
 	if err := validateName("payload type", p.Type); err != nil {
 		return err
 	}
+	ctx, span := n.startPublish(ctx, kindEvent, "event."+topic)
+	defer func() { EndSpan(span, err) }()
 	n.publishing.Lock()
 	defer n.publishing.Unlock()
 	nc, err := n.conn()
 	if err != nil {
 		return err
 	}
+	setServer(span, nc)
 	e := n.envelope(kindEvent)
 	e.name, e.payload, e.tick, e.span = topic, p, tick, trace.SpanContextFromContext(ctx)
 	e.sequence = n.sequences[topic] + 1
+	describeEvent(span, e)
 	err = n.send(nc, e, n.eventSubject(topic))
 	switch {
 	case errors.Is(err, nats.ErrMaxPayload):
@@ -732,8 +786,18 @@ func (n *Node) send(nc *nats.Conn, e envelope, subject string) error {
 	return nil
 }
 
-// tell sends a protocol message from the run loop. A failure is not an error:
-// heartbeats repeat, and so does whatever they lead to.
+// announce tells every instance that this one joins or leaves.
+func (n *Node) announce(ctx context.Context, nc *nats.Conn, k kind) (err error) {
+	ctx, span := n.startPublish(ctx, k, "member")
+	defer func() { EndSpan(span, err) }()
+	setServer(span, nc)
+	e := n.envelope(k)
+	e.span = trace.SpanContextFromContext(ctx)
+	return n.send(nc, e, n.memberSubject())
+}
+
+// tell sends a protocol message from the run loop, without a trace context. A
+// failure is not an error: heartbeats repeat, and so does whatever they lead to.
 func (n *Node) tell(k kind, subject string) {
 	nc, err := n.conn()
 	if err != nil {
@@ -794,13 +858,17 @@ func (n *Node) receive(m *nats.Msg) {
 		return
 	}
 	n.metrics.BlitzCoordinationMessagesCounter.Add(n.ctx, 1, "received", string(e.kind))
+	began := time.Now()
+	changed := false
 	switch e.kind {
-	case kindJoin, kindHeartbeat:
+	case kindJoin:
+		changed = n.memberSeen(e)
+	case kindHeartbeat:
 		n.memberSeen(e)
 	case kindLeave:
-		n.memberLeft(e)
+		changed = n.memberLeft(e)
 	case kindState, kindSyncState:
-		n.applyState(e)
+		changed = n.applyState(e)
 	case kindSyncRequest:
 		n.sendStates(e.instance)
 	case kindSyncEnd:
@@ -809,6 +877,11 @@ func (n *Node) receive(m *nats.Msg) {
 		if n.touch(e) {
 			n.dispatch(e)
 		}
+	}
+	// A repeated message that changed nothing is not worth a span.
+	if changed {
+		_, span := n.startProcess(context.Background(), e, trace.WithTimestamp(began))
+		span.End()
 	}
 }
 
@@ -821,7 +894,9 @@ func (n *Node) receiveOwnName(m *nats.Msg, e envelope) {
 	switch {
 	case e.incarnation == n.incarnation || e.kind == kindLeave:
 	case e.kind == kindClaim:
-		n.tell(kindClaimed, m.Reply)
+		if nc, err := n.conn(); err == nil {
+			n.refuse(nc, e, m.Reply)
+		}
 	case e.incarnation > n.incarnation:
 		if e.kind != kindClaimed {
 			n.tell(kindClaimed, direct)
@@ -832,7 +907,7 @@ func (n *Node) receiveOwnName(m *nats.Msg, e envelope) {
 		// Perhaps left over from a dead run. Only a live one answers.
 		nc, err := n.conn()
 		if err == nil {
-			err = n.sendClaim(nc, direct)
+			err = n.sendClaim(nc, direct, trace.SpanContext{})
 		}
 		if err != nil {
 			// Safety net: the connection was lost. The next message leads here again.
@@ -851,11 +926,18 @@ func (n *Node) stepAside() {
 	}
 	n.logger.Error("an earlier process uses the same instance name, this one no longer takes part in the simulation",
 		zap.String("instance", n.cfg.Instance))
+	n.mu.RLock()
+	nc := n.nc
+	n.mu.RUnlock()
+	spanCtx, span := n.startLeave(context.Background())
+	defer func() { EndSpan(span, n.duplicateError()) }()
 	// The others then listen to the earlier one again.
-	n.tell(kindLeave, n.memberSubject())
+	if err := n.announce(spanCtx, nc, kindLeave); err != nil {
+		// Safety net: the connection was lost, and the others time this run out.
+		n.logger.Debug("coordination message not sent", zap.String("kind", string(kindLeave)), zap.Error(err))
+	}
 	n.mu.Lock()
 	n.superseded = true
-	nc := n.nc
 	n.mu.Unlock()
 	n.cancel()
 	ctx, cancel := context.WithTimeout(context.Background(), flushTimeout)
@@ -868,13 +950,13 @@ func (n *Node) stepAside() {
 }
 
 // memberSeen records a live instance and asks for the states it has that this
-// one does not.
-func (n *Node) memberSeen(e envelope) {
+// one does not. It reports whether the instance is new.
+func (n *Node) memberSeen(e envelope) bool {
 	n.mu.Lock()
 	p := n.peers[e.instance]
 	if p != nil && e.incarnation < p.incarnation {
 		n.mu.Unlock()
-		return
+		return false
 	}
 	joined := p == nil || e.incarnation > p.incarnation
 	if joined {
@@ -901,9 +983,11 @@ func (n *Node) memberSeen(e envelope) {
 	if behind {
 		n.tell(kindSyncRequest, n.directSubject(e.instance))
 	}
+	return joined
 }
 
-func (n *Node) memberLeft(e envelope) {
+// memberLeft reports whether the instance was a member.
+func (n *Node) memberLeft(e envelope) bool {
 	n.mu.Lock()
 	p := n.peers[e.instance]
 	known := p != nil && p.incarnation == e.incarnation
@@ -916,6 +1000,7 @@ func (n *Node) memberLeft(e envelope) {
 		n.logger.Info("instance left", zap.String("instance", e.instance))
 		n.recordMembers()
 	}
+	return known
 }
 
 // expire drops the instances that have been silent for MemberTimeout.
@@ -955,17 +1040,19 @@ func (n *Node) touch(e envelope) bool {
 	return e.incarnation >= p.incarnation
 }
 
-func (n *Node) applyState(e envelope) {
+// applyState reports whether the state is news.
+func (n *Node) applyState(e envelope) bool {
 	n.mu.Lock()
 	p := n.peers[e.instance]
 	if p == nil || p.incarnation != e.incarnation {
 		// Its next heartbeat introduces it and leads to a sync.
 		n.mu.Unlock()
-		return
+		return false
 	}
 	p.lastSeen = n.clock.Now()
 	p.announced = max(p.announced, e.revision)
-	if e.revision > p.states[e.name].revision {
+	changed := e.revision > p.states[e.name].revision
+	if changed {
 		p.states[e.name] = heldState{revision: e.revision, payload: e.payload, span: e.span}
 		n.notify()
 	}
@@ -981,6 +1068,7 @@ func (n *Node) applyState(e envelope) {
 	if request {
 		n.tell(kindSyncRequest, n.directSubject(e.instance))
 	}
+	return changed
 }
 
 // finishSync marks a member as complete up to the revision its sync covered. When

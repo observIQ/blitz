@@ -23,6 +23,7 @@ import (
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/envwire"
 	environmentv1 "github.com/observiq/blitz/proto/blitz/environment/v1"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
@@ -39,6 +40,10 @@ const (
 
 	// retryWait is the pause between attempts to get the snapshot.
 	retryWait = 250 * time.Millisecond
+
+	attrFound    = attribute.Key("blitz.environment.found")
+	attrSize     = attribute.Key("blitz.environment.size")
+	attrAttempts = attribute.Key("blitz.environment.fetch.attempts")
 )
 
 // Options configures Share. Clock and Logger are optional.
@@ -57,11 +62,11 @@ type Options struct {
 }
 
 // errUnusable marks an environment that no retry will make readable.
-var errUnusable = errors.New("cannot use the simulation's environment")
+var errUnusable = coordination.WithErrorType(errors.New("cannot use the simulation's environment"), "unusable_environment")
 
 // Share returns the environment of the simulation that load's node belongs to, and
-// offers it to the others until the node stops. The span in ctx becomes the trace
-// context of a snapshot this call builds.
+// offers it to the others until the node stops. Each step has a span of the node, below
+// the one in ctx.
 func Share(ctx context.Context, load *Load, opts Options) (*datagen.Environment, error) {
 	node := load.Node()
 	if opts.Clock == nil {
@@ -85,7 +90,10 @@ func Share(ctx context.Context, load *Load, opts Options) (*datagen.Environment,
 	//
 	// Safety net for the errors below: the Node can stop, or another process
 	// can take its name, after obtain returned.
-	if err := node.Offer(trace.ContextWithSpanContext(ctx, doc.SpanContext), name, doc.Payload); err != nil {
+	offerCtx, span := node.StartSpan(ctx, "blitz.environment.offer")
+	err = node.Offer(trace.ContextWithSpanContext(offerCtx, doc.SpanContext), name, doc.Payload)
+	coordination.EndSpan(span, err)
+	if err != nil {
 		return nil, fmt.Errorf("share the simulated environment: %w", err)
 	}
 	digest := sha256.Sum256(doc.Payload.Data)
@@ -99,30 +107,51 @@ func Share(ctx context.Context, load *Load, opts Options) (*datagen.Environment,
 // obtain fetches the snapshot, or builds it when this is the provider and no
 // instance has one.
 func obtain(ctx context.Context, node *coordination.Node, opts Options) (coordination.State, *datagen.Environment, error) {
-	deadline := opts.Clock.Now().Add(opts.Timeout)
-	for attempt := 0; ; attempt++ {
-		doc, err := node.Fetch(ctx, name)
-		if err == nil && opts.Instance == opts.Provider {
-			opts.Logger.Info("the simulation already has an environment and this instance takes it, its environment settings count only when it builds a new one")
-		}
-		if errors.Is(err, coordination.ErrNotOffered) && opts.Instance == opts.Provider {
-			doc, err = buildSnapshot(ctx, opts)
-			if err != nil {
-				return coordination.State{}, nil, err
-			}
+	doc, found, err := fetch(ctx, node, opts)
+	if err == nil && !found {
+		doc, err = buildSnapshot(ctx, node, opts)
+		if err == nil {
 			opts.Logger.Info("built the simulated environment for every instance")
 		}
+	}
+	if err != nil {
+		return coordination.State{}, nil, err
+	}
+	env, err := traceDecode(ctx, node, doc)
+	return doc, env, err
+}
+
+// fetch waits for an instance that has the snapshot. found is false when none
+// has it and this is the provider, which then has to build it.
+func fetch(ctx context.Context, node *coordination.Node, opts Options) (doc coordination.State, found bool, err error) {
+	attempts := 1
+	ctx, span := node.StartSpan(ctx, "blitz.environment.fetch", trace.WithSpanKind(trace.SpanKindClient))
+	defer func() {
+		span.SetAttributes(attrFound.Bool(found), attrAttempts.Int(attempts))
+		if found {
+			span.SetAttributes(attrSize.Int(len(doc.Payload.Data)))
+		}
+		coordination.EndSpan(span, err)
+	}()
+	deadline := opts.Clock.Now().Add(opts.Timeout)
+	for ; ; attempts++ {
+		doc, err := node.Fetch(ctx, name)
 		if err == nil {
-			env, err := decode(doc.Payload)
-			return doc, env, err
+			if opts.Instance == opts.Provider {
+				opts.Logger.Info("the simulation already has an environment and this instance takes it, its environment settings count only when it builds a new one")
+			}
+			return doc, true, nil
+		}
+		if errors.Is(err, coordination.ErrNotOffered) && opts.Instance == opts.Provider {
+			return coordination.State{}, false, nil
 		}
 		if ctx.Err() != nil || errors.Is(err, coordination.ErrNotRunning) || errors.Is(err, coordination.ErrDuplicateInstance) {
-			return coordination.State{}, nil, fmt.Errorf("get the simulated environment: %w", err)
+			return coordination.State{}, false, fmt.Errorf("get the simulated environment: %w", err)
 		}
 		if !opts.Clock.Now().Before(deadline) {
-			return coordination.State{}, nil, fmt.Errorf("no simulated environment after %s, is instance %q running: %w", opts.Timeout, opts.Provider, err)
+			return coordination.State{}, false, fmt.Errorf("no simulated environment after %s, is instance %q running: %w", opts.Timeout, opts.Provider, err)
 		}
-		if attempt == 0 {
+		if attempts == 1 {
 			opts.Logger.Info("waiting for the simulated environment",
 				zap.String("provider", opts.Provider), zap.Duration("timeout", opts.Timeout), zap.Error(err))
 		}
@@ -134,8 +163,10 @@ func obtain(ctx context.Context, node *coordination.Node, opts Options) (coordin
 	}
 }
 
-// buildSnapshot makes a new snapshot.
-func buildSnapshot(ctx context.Context, opts Options) (coordination.State, error) {
+// buildSnapshot makes a new snapshot. Its span is the snapshot's trace context.
+func buildSnapshot(ctx context.Context, node *coordination.Node, opts Options) (doc coordination.State, err error) {
+	ctx, span := node.StartSpan(ctx, "blitz.environment.build")
+	defer func() { coordination.EndSpan(span, err) }()
 	env, err := opts.Build()
 	if err != nil {
 		return coordination.State{}, err
@@ -144,10 +175,14 @@ func buildSnapshot(ctx context.Context, opts Options) (coordination.State, error
 	if err != nil {
 		return coordination.State{}, err
 	}
-	span := trace.SpanContextFromContext(ctx)
-	if span.IsValid() {
+	origin := trace.SpanContextFromContext(ctx)
+	if origin.IsValid() {
 		header := propagation.MapCarrier{}
 		propagation.TraceContext{}.Inject(ctx, header)
+		if len(header["tracestate"]) > coordination.MaxTraceStateLength {
+			// The message header leaves it out too, and the two must agree.
+			delete(header, "tracestate")
+		}
 		pb.TraceContext = &environmentv1.TraceContext{Traceparent: header["traceparent"], Tracestate: header["tracestate"]}
 	}
 	data, err := envwire.Marshal(pb)
@@ -158,8 +193,21 @@ func buildSnapshot(ctx context.Context, opts Options) (coordination.State, error
 	return coordination.State{
 		Name:        name,
 		Payload:     coordination.Payload{Type: payloadType, Version: envwire.SchemaVersion, Data: data},
-		SpanContext: span,
+		SpanContext: origin,
 	}, nil
+}
+
+// traceDecode decodes the snapshot in a span that links the one it was built
+// in. That can be long over and in another trace, so it is not the parent.
+func traceDecode(ctx context.Context, node *coordination.Node, doc coordination.State) (*datagen.Environment, error) {
+	var opts []trace.SpanStartOption
+	if doc.SpanContext.IsValid() {
+		opts = append(opts, trace.WithLinks(trace.Link{SpanContext: doc.SpanContext}))
+	}
+	_, span := node.StartSpan(ctx, "blitz.environment.decode", opts...)
+	env, err := decode(doc.Payload)
+	coordination.EndSpan(span, err)
+	return env, err
 }
 
 func decode(p coordination.Payload) (*datagen.Environment, error) {
