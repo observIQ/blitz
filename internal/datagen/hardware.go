@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 )
 
 // ComponentType is the kind of a hardware component. The values are those of
@@ -118,16 +117,32 @@ func (h *Hardware) Powered(feedFailed, componentFailed func(id string) bool) boo
 	return working > 0 || all == 0
 }
 
+// essentialComponents are the types of which a machine needs one that works.
+var essentialComponents = []ComponentType{ComponentCPU, ComponentMemory, ComponentDiskController, ComponentPhysicalDisk}
+
+// allFailed returns the IDs of the components of a type if none of them works.
+func (h *Hardware) allFailed(t ComponentType, componentFailed func(id string) bool) []string {
+	var ids []string
+	for _, c := range h.OfType(t) {
+		if !componentFailed(c.ID) {
+			return nil
+		}
+		ids = append(ids, c.ID)
+	}
+	return ids
+}
+
 // Runs reports whether the machine can run its operating system without the
 // failed power feeds and components. It cannot with too few power supplies, or
-// when it has processors or memory but none of them works.
+// when none of its processors, memory modules, disk controllers or disks works. The
+// two disks of a server mirror each other, and a storage array has one, two or three
+// controllers.
 func (h *Hardware) Runs(feedFailed, componentFailed func(id string) bool) bool {
 	if h == nil {
 		return true
 	}
-	for _, t := range []ComponentType{ComponentCPU, ComponentMemory} {
-		parts := h.OfType(t)
-		if len(parts) > 0 && !slices.ContainsFunc(parts, func(c *Component) bool { return !componentFailed(c.ID) }) {
+	for _, t := range essentialComponents {
+		if len(h.allFailed(t, componentFailed)) > 0 {
 			return false
 		}
 	}

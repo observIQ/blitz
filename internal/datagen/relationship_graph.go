@@ -26,6 +26,9 @@ type RelationshipGraph struct {
 
 	machines map[string]Machine
 	ids      map[any]string // by Machine.Identity
+	// nodesOnFeed has the machines of several nodes by power feed. They can lose their
+	// power to failures of which they are no target.
+	nodesOnFeed map[string][]string
 }
 
 // sharedGraph holds a graph that is built once.
@@ -446,6 +449,7 @@ func (b *graphBuilder) graph() (*RelationshipGraph, error) {
 	for _, m := range b.machines {
 		g.machines[m.ID], g.ids[m.Identity] = m, m.ID
 	}
+	g.nodesOnFeed = machinesByFeed(b.machines, func(m Machine) bool { return len(m.Hardware()) > 1 })
 	type group struct {
 		on   Endpoint
 		name string

@@ -675,17 +675,15 @@ func checkTime(t time.Time) error {
 	return nil
 }
 
-// ValidateChangeEvents reports the first event of env that is out of order,
-// happens to something env does not have, or has a value that makes no sense.
-func ValidateChangeEvents(env *Environment) error {
+// endpointCheck returns a function that fails for a machine or software that env
+// does not have.
+func endpointCheck(env *Environment) func(Endpoint) error {
 	systems, known, software := map[string]*SystemIdentity{}, map[string]bool{}, softwareIndex{}
-	if len(env.ChangeEvents) > 0 {
-		for _, m := range env.Machines() {
-			known[m.ID] = true
-			systems[m.ID], _ = m.Identity.(*SystemIdentity)
-		}
+	for _, m := range env.Machines() {
+		known[m.ID] = true
+		systems[m.ID], _ = m.Identity.(*SystemIdentity)
 	}
-	exists := func(e Endpoint) error {
+	return func(e Endpoint) error {
 		if !known[e.MachineID] {
 			return fmt.Errorf("names %q, which is no machine", e.MachineID)
 		}
@@ -694,6 +692,29 @@ func ValidateChangeEvents(env *Environment) error {
 		}
 		return nil
 	}
+}
+
+// checkFactors refuses a share of errors outside 0 to 1, and factors that are
+// negative, above MaxFactor or no number.
+func checkFactors(errorShare float64, factors ...float64) error {
+	for _, factor := range factors {
+		if !(factor >= 0 && factor <= MaxFactor) { // or NaN
+			return fmt.Errorf("has the factor %v, want 0 to %d", factor, MaxFactor)
+		}
+	}
+	if !(errorShare >= 0 && errorShare <= 1) {
+		return fmt.Errorf("has the error share %v", errorShare)
+	}
+	return nil
+}
+
+// ValidateChangeEvents reports the first event of env that is out of order,
+// happens to something env does not have, or has a value that makes no sense.
+func ValidateChangeEvents(env *Environment) error {
+	if len(env.ChangeEvents) == 0 {
+		return nil
+	}
+	exists := endpointCheck(env)
 	check := func(c *ChangeEvent) error {
 		if c.Kind == "" {
 			return errors.New("has no kind")
@@ -704,13 +725,8 @@ func ValidateChangeEvents(env *Environment) error {
 		if c.Outage < 0 || c.Lasts < 0 {
 			return errors.New("lasts a negative time")
 		}
-		for _, factor := range []float64{c.Rate, c.Latency, c.PeerRate} {
-			if !(factor >= 0 && factor <= MaxFactor) { // or NaN
-				return fmt.Errorf("has the factor %v, want 0 to %d", factor, MaxFactor)
-			}
-		}
-		if !(c.ErrorShare >= 0 && c.ErrorShare <= 1) {
-			return fmt.Errorf("has the error share %v", c.ErrorShare)
+		if err := checkFactors(c.ErrorShare, c.Rate, c.Latency, c.PeerRate); err != nil {
+			return err
 		}
 		for _, e := range append([]Endpoint{c.Target}, c.Peers...) {
 			if err := exists(e); err != nil {

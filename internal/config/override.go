@@ -446,6 +446,7 @@ func DefaultOverrides() []*Override {
 
 	overrides = append(overrides, environmentSeedOverrides()...)
 	overrides = append(overrides, environmentChangeOverrides()...)
+	overrides = append(overrides, environmentFailureOverrides()...)
 	overrides = append(overrides, tcpTLSOverrides()...)
 	overrides = append(overrides, syslogTLSOverrides()...)
 	overrides = append(overrides, otlpGrpcTLSOverrides()...)
@@ -485,6 +486,14 @@ func environmentChangeOverrides() []*Override {
 		o.Flag = strings.ReplaceAll(o.Flag, "_", "-")
 	}
 	return overrides
+}
+
+// environmentFailureOverrides creates the overrides for the failures.
+func environmentFailureOverrides() []*Override {
+	return []*Override{
+		NewOverride("environment.failures.enabled", "simulate failures of machines, programs, the network and the power during the run, in the duration of the change events", false),
+		NewOverride("environment.failures.count", "number of failures, without what fails in turn (0 = 4)", 0),
+	}
 }
 
 // hecTLSOverrides creates HEC TLS overrides

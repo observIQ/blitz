@@ -429,15 +429,24 @@ func combine(effects []Effect) *State {
 	return s
 }
 
-// Peers are the machines or programs that can each serve the same purpose, the
-// preferred one first, such as a database and its standby.
-type Peers []*Hook
+// Peers are the machines or programs that can each serve the same purpose, such
+// as a database and its standby. The zero value is one that always works.
+type Peers struct {
+	Servers []*Hook // the preferred one first
+	// Link is the way to them. While it is absent, whoever uses them reaches
+	// none, although one may be up: it has not turned to the standby yet.
+	Link *Hook
+}
 
 // StateAt returns the state at t of the first one that is up then, or that of the
-// last one when all are down. Without any it is the normal state.
+// last one when all are down. While the link is down it is that of the link.
+// Without any it is the normal state.
 func (p Peers) StateAt(t time.Time) *State {
+	if state := p.Link.At(t); state.Absent {
+		return state
+	}
 	state := normal
-	for _, h := range p {
+	for _, h := range p.Servers {
 		if state = h.At(t); !state.Absent {
 			break
 		}

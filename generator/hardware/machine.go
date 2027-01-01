@@ -245,16 +245,17 @@ type stretch struct {
 	state    *condition.State
 }
 
-// past returns what has happened up to now since the counters began, and when that
-// was. They begin anew when what keeps them has been off: the management
+// past returns what has happened up to now since the counters of n began, and when
+// that was. They begin anew when what keeps them has been off: the management
 // controller, which only a loss of power stops, or else the device itself.
-func (m *machine) past() (since time.Time, all []stretch) {
+func (m *machine) past(n *node) (since time.Time, all []stretch) {
 	since = m.since
 	m.source.Hook.History(func(from, to time.Time, s *condition.State) {
 		off := s.Stopped
 		if m.source.OutOfBand {
 			off = s.PowerLost
 		}
+		off = off || m.dark(n, s)
 		switch {
 		case off:
 			since, all, from = to, nil, to
@@ -268,13 +269,21 @@ func (m *machine) past() (since time.Time, all []stretch) {
 	return since, all
 }
 
+// dark reports whether n has no power while other nodes of the machine may have.
+func (m *machine) dark(n *node, s *condition.State) bool {
+	return len(m.nodes) > 1 && !n.Powered(s.FeedFailed, s.ComponentFailed)
+}
+
 // points returns every reading of the machine at this moment.
 func (m *machine) points(res map[string]any) []embed.MetricPoint {
-	since, past := m.past()
-	now := past[len(past)-1]
-	out := &batch{resource: res, at: now.to, since: since}
+	out := &batch{resource: res}
 	for _, n := range m.nodes {
-		n.read(out, now, past)
+		since, past := m.past(n)
+		now := past[len(past)-1]
+		out.at, out.since = now.to, since
+		if !m.dark(n, now.state) {
+			n.read(out, now, past)
+		}
 	}
 	return out.points
 }

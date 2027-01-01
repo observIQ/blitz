@@ -3,6 +3,7 @@ package config
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"time"
 
@@ -22,6 +23,8 @@ type EnvironmentConfig struct {
 	Counts EnvironmentCounts `yaml:"counts,omitempty" mapstructure:"counts,omitempty"`
 	// ChangeEvents makes the environment change during the run.
 	ChangeEvents EnvironmentChangeEvents `yaml:"change_events,omitempty" mapstructure:"change_events,omitempty"`
+	// Failures makes machines and programs fail during the run.
+	Failures EnvironmentFailures `yaml:"failures,omitempty" mapstructure:"failures,omitempty"`
 }
 
 // EnvironmentSeedConfig mirrors datagen.SeedConfig as optional YAML keys. An
@@ -47,6 +50,7 @@ type EnvironmentSeedConfig struct {
 	Relationships     *int64 `yaml:"relationships,omitempty" mapstructure:"relationships,omitempty"`
 	ChangeEvents      *int64 `yaml:"change_events,omitempty" mapstructure:"change_events,omitempty"`
 	Hardware          *int64 `yaml:"hardware,omitempty" mapstructure:"hardware,omitempty"`
+	Failures          *int64 `yaml:"failures,omitempty" mapstructure:"failures,omitempty"`
 }
 
 // EnvironmentChangeEvents configures the deploys, patches, incidents and other
@@ -69,17 +73,61 @@ const (
 	DefaultChangeEventsPeriod = 30 * 24 * time.Hour
 )
 
+// EnvironmentFailures configures the failures of machines, programs, the network
+// and the power. The zero value turns them off. They happen in the duration of
+// the change events, on the same time line, also when those are off.
+type EnvironmentFailures struct {
+	Enabled bool `yaml:"enabled,omitempty" mapstructure:"enabled,omitempty"`
+	// Count is how many there are, without what fails in turn. 0 =
+	// DefaultFailureCount.
+	Count int `yaml:"count,omitempty" mapstructure:"count,omitempty"`
+}
+
+const (
+	// DefaultFailureCount is one failure of each class.
+	DefaultFailureCount = 4
+	// maxFailureCount is far more than fit in a run.
+	maxFailureCount = 1000
+)
+
+// opts returns the options for datagen, with the defaults filled in.
+func (f EnvironmentFailures) opts(c EnvironmentChangeEvents) datagen.FailureOpts {
+	if !f.Enabled {
+		return datagen.FailureOpts{}
+	}
+	d, period := c.times()
+	return datagen.FailureOpts{Count: cmp.Or(f.Count, DefaultFailureCount), Duration: d, Period: period}
+}
+
+// validate checks the count.
+func (f EnvironmentFailures) validate() error {
+	if f.Count < 0 || f.Count > maxFailureCount {
+		return fmt.Errorf("environment failures count must be between 0 and %d, got %d", maxFailureCount, f.Count)
+	}
+	if f.Count > 0 && !f.Enabled {
+		return errors.New("environment failures count is set but failures are not enabled")
+	}
+	return nil
+}
+
 // opts returns the options for datagen, with the defaults filled in.
 func (c EnvironmentChangeEvents) opts() datagen.ChangeOpts {
 	if !c.Enabled {
 		return datagen.ChangeOpts{}
 	}
-	d := cmp.Or(c.Duration, DefaultChangeEventsDuration)
-	return datagen.ChangeOpts{Duration: d, Period: cmp.Or(c.Period, max(DefaultChangeEventsPeriod, d))}
+	d, period := c.times()
+	return datagen.ChangeOpts{Duration: d, Period: period}
 }
 
-// validate checks the durations, also when the events are off.
-func (c EnvironmentChangeEvents) validate() error {
+// times returns the duration and the period, with the defaults filled in.
+func (c EnvironmentChangeEvents) times() (duration, period time.Duration) {
+	duration = cmp.Or(c.Duration, DefaultChangeEventsDuration)
+	return duration, cmp.Or(c.Period, max(DefaultChangeEventsPeriod, duration))
+}
+
+// validate checks the durations. used is whether anything happens in them: the change
+// events or the failures.
+func (c EnvironmentChangeEvents) validate(used bool) error {
 	d := cmp.Or(c.Duration, DefaultChangeEventsDuration)
 	switch {
 	case c.Duration < 0:
@@ -90,6 +138,10 @@ func (c EnvironmentChangeEvents) validate() error {
 		return fmt.Errorf("environment change_events duration must be at least 1s, got %s", d)
 	case c.Period > 0 && c.Period < d:
 		return fmt.Errorf("environment change_events period %s must not be shorter than duration %s", c.Period, d)
+	case !used && c.Duration > 0:
+		return errors.New("environment change_events duration is set but neither change_events nor failures are enabled")
+	case !used && c.Period > 0:
+		return errors.New("environment change_events period is set but neither change_events nor failures are enabled")
 	}
 	return nil
 }
@@ -112,8 +164,8 @@ type EnvironmentCounts struct {
 }
 
 // Validate checks the environment configuration: counts must not be negative or too
-// high, and the hyperconverged nodes must be enough for a cluster. The change events
-// must fit in their time.
+// high, the hyperconverged nodes must be enough for a cluster, there must not be too
+// many failures, and the change events must fit in their time.
 func (e EnvironmentConfig) Validate() error {
 	counts := map[string]int{
 		"systems":           e.Counts.Systems,
@@ -143,7 +195,7 @@ func (e EnvironmentConfig) Validate() error {
 	if n := e.Counts.HCINodes; n > 0 && n < datagen.MinHCICluster {
 		return fmt.Errorf("environment count %q must be at least %d, the smallest cluster, got %d", "hci_nodes", datagen.MinHCICluster, n)
 	}
-	return e.ChangeEvents.validate()
+	return errors.Join(e.ChangeEvents.validate(e.ChangeEvents.Enabled || e.Failures.Enabled), e.Failures.validate())
 }
 
 // Build resolves the configured Environment, hydrating a datagen.SeedConfig
@@ -155,6 +207,13 @@ func (e EnvironmentConfig) Validate() error {
 // each vendor and a system meeting each requirement (see
 // dispatch.BuildEnvironment).
 func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.ApplianceVendor, hosts []datagen.HostRequirement, routers int) (*datagen.Environment, error) {
+	return e.BuildFor(logger, vendors, hosts, routers, nil)
+}
+
+// BuildFor is Build for generators that are known already: bind binds them to
+// their machines, and one of the failures then reaches what they describe. See
+// datagen.EnvironmentOpts.Bind.
+func (e EnvironmentConfig) BuildFor(logger *zap.Logger, vendors []datagen.ApplianceVendor, hosts []datagen.HostRequirement, routers int, bind func(*datagen.Environment) error) (*datagen.Environment, error) {
 	if logger == nil {
 		logger = zap.NewNop()
 	}
@@ -212,6 +271,9 @@ func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.Appliance
 	if sc.Hardware != nil {
 		seeds.Hardware = *sc.Hardware
 	}
+	if sc.Failures != nil {
+		seeds.Failures = *sc.Failures
+	}
 	seeds.Init(logger)
 
 	opts := &datagen.EnvironmentOpts{
@@ -232,7 +294,9 @@ func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.Appliance
 		RequiredHosts:        hosts,
 		RequiredRouters:      routers,
 		Changes:              e.ChangeEvents.opts(),
+		Failures:             e.Failures.opts(e.ChangeEvents),
 		Logger:               logger,
+		Bind:                 bind,
 	}
 
 	env, err := genEnvironment(seeds, opts)

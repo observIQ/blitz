@@ -99,6 +99,18 @@ a writer always sets it. A reader follows two rules:
   machine's rack. The numbers of a component are not negative, nor are the watts
   of the machine. A lowest air temperature can be. Blitz also refuses a system
   with more than 8192 `cpu_cores`, 268435456 `memory_mb` or 1073741824 `disk_gb`.
+- **`failures` holds only root failures.** What fails in turn follows from the
+  relationships and from each machine's `hardware`, and a reader derives it. In Go,
+  `datagen.Consequences` does. [Components and power](environment.md#components-and-power)
+  has the rules for a machine that loses parts. One of them needs more than `hardware`: a
+  machine whose `network` components have all failed is cut off, unless its data goes
+  through ports that are not in the schema. Those machines are the ones in `hci_nodes` and
+  `mainframes`, a storage system with the `model` `Alletra MP X10000`, and an edge gateway
+  with the `uplink` `lte`. Blitz refuses failures that are not in order of time,
+  outside the years 1970 to 2200, that happen to a machine or software that is not
+  there, that have a `rate` or `latency` above 1000, or that name a `component` their
+  target does not have. A `kind` can be new to a reader, but `state` is one of the
+  four in the schema.
 - **Vocabularies are open.** Values such as `role`, `arch` and `vendor` are
   strings, not enums, so a new operating system or vendor is not a schema
   change. Expect values you do not know. A few values have to be ones that Blitz knows,

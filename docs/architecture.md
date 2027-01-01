@@ -354,7 +354,9 @@ this through one shared hook, in `internal/condition`.
   factors multiply, the higher share of failures wins, and so does the later
   attribute.
 - `dispatch.EffectsOf` derives the effects from the
-  [change events](environment.md#change-events) of the simulated environment. The
+  [change events](environment.md#change-events) and the
+  [failures](environment.md#failures) of the simulated environment, and from what
+  fails in turn. The
   CLI and `config.LoadModules` both build their hooks from it with
   `dispatch.ConditionsOf`, and `ForEmbedAt` gives each generator the hook of the
   machine it describes. A generator that speaks for one application, such as
@@ -415,7 +417,8 @@ only the machine:
 | What happens                | What the metrics show                                                                  |
 |-----------------------------|----------------------------------------------------------------------------------------|
 | the machine reboots         | uptime, `system.cpu.time` and all process counters start from zero, with new PIDs and start times |
-| the machine is cut off      | a gap. The counters go on, and include the time in between                            |
+| the machine is cut off      | a gap. The counters go on, and include what each program did in between                |
+| a program hangs             | its processes stay, but their counters stand still                                     |
 | a program restarts          | new PIDs and start times for that program only                                         |
 | a program is down           | its processes are gone                                                                 |
 | the machine has a latency   | every process takes more processor time, and `system.cpu.utilization` is their sum     |
@@ -465,9 +468,10 @@ How a wait and an outage meet:
 
 A trace crosses machines. When the program's own machine is down, there is no
 trace, and the spans of a request that was under way are lost. When the database
-or cache that the program uses in the environment is down, and no standby is up,
-the call to it fails and so does the request. When it is slow or failing, its
-calls are too. The downstream HTTP services are not part of the environment, so
+that the program uses in the environment is down, and no standby has taken over,
+the call to it fails and so does the request. When the cache is down, only the call
+to it fails, because the program can do without. When one of them is slow or
+failing, its calls are too. The downstream HTTP services are not part of the environment, so
 their calls stay healthy.
 
 ## Concurrency Model

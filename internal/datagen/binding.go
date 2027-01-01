@@ -22,6 +22,16 @@ type GeneratorBinding struct {
 	// Application is the application on the machine that the generator speaks
 	// for (one of the machine's Applications), or "" when it names none.
 	Application string
+	// Program is the software on the machine whose state shows in the records: the
+	// Application, or the runtime of the user's own program. "" means only what
+	// happens to the whole machine does.
+	Program string
+	// ShowsErrors means that some records of the generator report a failure, so
+	// that more of them can.
+	ShowsErrors bool
+	// ShowsComponents means that the records are about the components of the machine.
+	// They go on without its operating system when it has a management controller.
+	ShowsComponents bool
 	// Workers and Rate are the generator's configured load: each of Workers
 	// emits once every Rate.
 	Workers int

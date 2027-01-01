@@ -54,6 +54,11 @@ environment:
     duration: 10m       # all of them happen in this time from the start (default 10m)
     period: 720h        # the time they would take in a real fleet (default 30 days)
 
+  # Machines, programs, networks and power that fail during the run. Off by default.
+  failures:
+    enabled: false
+    count: 4            # without what fails in turn (default 4)
+
   # How many of each identity type to generate. A zero (omitted) count uses the
   # datagen default shown below.
   counts:
@@ -428,7 +433,9 @@ The four supplies of an Alletra MP X10000 are in two enclosures. Each supply of 
 drawer.
 
 Some things are simpler than in a real machine. The environment has one management
-interface for a whole object store, so its nodes have no network ports. An array has the
+interface for a whole object store, so its nodes have no network ports. Hyperconverged
+nodes, mainframes and the Alletra MP X10000 have only their management port. Their ports
+for data are left out, and so is the LTE modem of an edge gateway. An array has the
 drives for data of all its shelves, but not those for the system, metadata or cache. Its
 supplies, fans, draw and sensors are those of the main enclosure only. The draw of a
 StoreOnce is the one that HPE gives for its base configuration, which for a 5260 is with
@@ -554,7 +561,8 @@ that would need one. Some things are not covered:
 
 - **Power.** [Physical locations](#physical-locations) tell which feeds supply a
   rack, and [hardware](#hardware) which one each power supply is on. A machine
-  stops when too few of its supplies have power.
+  stops when too few of its supplies have power. The [failures](#failures) go by
+  that.
 - **The four `ntp` servers.** They are not machines of the fleet, so no
   relationship leads to them.
 - **The certificate authority.** Windows hosts talk to it, but nothing stops when
@@ -573,8 +581,8 @@ new load balancer or web server changes which pools a load balancer has, worksta
 can move to another one.
 Instances that share an environment agree on all relationships.
 
-> Only the `process` scraper of the [hostmetrics](generator/hostmetrics.md#processes)
-> generator uses the relationships so far.
+> The `process` scraper of the [hostmetrics](generator/hostmetrics.md#processes)
+> generator uses the relationships, and so do the [failures](#failures).
 
 In Go, a `datagen.RelationshipGraph` answers who relates to whom and what a
 failure affects. See [Machine relationships](datagen.md#machine-relationships).
@@ -670,12 +678,254 @@ Some things do not happen:
 - Access keys have no date on which they are due, and people's passwords are on no
   machine.
 - An event does not spread to the machines that depend on its target. Only `traces`
-  fail when the database or cache of their program is down.
+  fail when the database of their program is down. [Failures](#failures) do spread.
 - `json`, `traces` and `fix` speak for a program in a runtime. On a host without one
   they follow only what happens to the whole machine.
 
 `generator.count` still delivers the full count, because a record that a machine
 could not send does not count.
+
+## Failures
+
+With `environment.failures.enabled: true`, machines and programs break while Blitz
+runs, and what depends on them breaks in turn. The log tells the cause of every
+effect, so you can test whether an analysis finds the root cause.
+
+```yaml
+environment:
+  seed_config: {shared: 42}
+  change_events: {duration: 30m} # the time scale of the failures too
+  failures: {enabled: true, count: 6}
+```
+
+| Class | Kind | What fails | Its own telemetry |
+|-------|------|------------|-------------------|
+| Hardware | `disk` | A disk, whose mirror goes on without it | 3 times the latency on a server |
+| | `memory` | A memory module, whose error halts the machine | Nothing, then a reboot |
+| | `processor` | A processor, which halts the machine | Nothing, then a reboot |
+| | `disk_controller`, `battery` | A disk controller, or its battery | [Depends](#components-and-power) |
+| | `power_supply` | A power supply | [Depends](#components-and-power) |
+| | `fan` | A fan of the chassis or of a power supply | None |
+| | `machine` | Hardware of a server or storage array that is no component, such as the mainboard | Nothing, then a reboot |
+| Service | `crash` | A program | Nothing, then a restart |
+| | `hang` | A program, whose processes stay but do nothing | Nothing, then a restart |
+| | `out_of_memory` | A program that first gets slow | 4 times the latency, then nothing, then a restart |
+| Network | `network_port` | A network port of any machine | [Depends](#components-and-power) |
+| | `network_device` | A switch, router, firewall or load balancer | Nothing, then a reboot |
+| | `partition` | The uplink of a rack, or of a datacenter when there are several | Nothing. The machines run on and reach each other. |
+| Power | `power_feed` | One power feed of a rack | [Depends](#components-and-power) |
+| | `rack_power` | Both feeds of a rack at once, since what is behind them is often one and the same | Nothing, then a reboot |
+| | `site_power` | Everything at a site with a datacenter | Nothing, then a reboot |
+| Date | `expired_certificate` | A web server or object store with a certificate that nobody renewed | A tenth of the requests. Those to an object store fail as well. Its nodes run on. |
+| | `expired_credential` | Software whose account's password was not replaced when it was due | Nothing. It cannot start again. Real software goes on until its next start, so here that comes when the password expires. |
+
+`count` is how many failures of the first four classes there are. The classes take
+turns, so the default of 4 gives one of each, unless two of them are a
+[pair](#components-and-power). That is far more than in a real fleet. Within a class,
+what fails more often in reality is drawn more often. The rate of a disk is that of each
+one, so a storage array or an object store with many disks loses one far more often than
+a server with two. The two date kinds come on top, at most `count` of them, and only
+while the [change events](#change-events) are off. When those are on, they renew the
+certificates and credentials in time.
+
+### Components and power
+
+A component fails in the [hardware](#hardware) of one machine, and only if the
+machine has it. The [`hardware`](generator/hardware.md) generator reports it, on any
+kind of machine. The components of workstations do not fail, apart from their network
+ports.
+
+Whether the machine goes on depends on what is left:
+
+| It stops when | It then |
+|---------------|---------|
+| too few of its power supplies work and have power | is down. Without any power, its management controller is off too. |
+| none of its disk controllers or none of its disks works | is down. The two disks of a server mirror each other. |
+| a memory module or processor fails | is down until the repair, even when it has others |
+| none of its network ports works | is cut off, and runs on, unless it has others that are [left out](#hardware) |
+
+So when the management port of a hyperconverged node, a mainframe or an Alletra MP X10000
+fails, the port is reported as failed and the machine works on. The same goes for an edge
+gateway with an LTE uplink. The one interface of a backup appliance carries all its
+traffic, so without it the appliance is cut off.
+
+One failed supply of two, or one feed of a rack with two, stops nothing but the
+machines with a single supply on it. An object store goes on while one of its nodes
+does. A rack that holds only nodes of an object store has no `rack_power` failure. It
+loses one feed at a time.
+
+**Pairs.** After a failure that only takes away redundancy, the next one hits the rest
+of it in one case out of three, if there is a way: the feed of the other supply, the
+other feed, or the other disk. The machine is down as long as both hold, and the log
+names both as `causes`. By chance alone nobody would ever see that.
+
+**Before the failure.** A disk, memory module or network port announces its failure for
+a fifth of `duration`, or a day if that is less. It counts errors in that time
+(`hw.errors`), and a disk or memory module is in the state `predicted_failure`.
+Afterwards the component is replaced, and a new one starts.
+
+### What fails in turn
+
+The [relationships](#relationships) decide. Something fails in turn when too few of
+the machines or programs that meet one of its requirements are left. All failures of
+one moment count together, so two that are harmless alone can add up.
+
+| Requirement that is not met | What happens |
+|-----------------------------|--------------|
+| `network`, `wan` | The machine is cut off. It runs on, and sends nothing. |
+| `storage` | A database stops. A hypervisor host reports only errors, at 8 times the latency. |
+| `database`, `backend`, and `directory` for Exchange | The program reports only errors. |
+| `cache` | 3 times the latency, and no errors |
+| `directory` for others | 10% more errors: open sessions go on, new sign-ins fail |
+| Object storage and others that are not essential | 30% more errors |
+| `cluster` | The nodes that are left stop. Those of a vSAN cluster go on, with 30% more errors. |
+
+What is only slow or degraded does not make anything else fail.
+
+**Redundancy.** When another machine can stand in, there is a short time of errors
+until everything has turned to it, and then all is normal. That takes 30 seconds, or
+less in a short run, with the same limits as an [outage](#change-events). If a standby
+takes over, all requests fail for that time. If several share the work, only the share
+of the one that is gone fails.
+
+**Power.** Racks in a datacenter have two feeds. When one fails, only the machines with
+a single supply on that feed go down. In a wiring closet with one feed, everything
+does.
+
+**Cut off.** A machine that nobody reaches loses the records of that time. They do
+not arrive late, as if the queue of its collector had given up. A partition has two
+sides:
+
+- Inside, what needs only machines inside works on. What needs one outside does a
+  tenth of its work. Nobody sees this until the partition ends. Then the counters of
+  the `process` scraper show it, since they went on all the time.
+- Outside, what needs a machine inside fails, or turns to a standby.
+
+**Hang or crash.** The logs, metrics and traces of the program are silent in both
+cases. The `process` scraper of [hostmetrics](generator/hostmetrics.md#processes)
+shows the difference. After a crash the processes are gone. In a hang they are
+there with the same process IDs, and their processor time stands still.
+
+### Time and limits
+
+There is no time scale of their own: failures happen within
+`environment.change_events.duration`, also when the change events are off. A repair
+takes as long as in reality, but at most a tenth of `duration`, and at least 3
+seconds, or a quarter of `duration` if that is less. Real repairs often take hours,
+so in a short run nearly all take the longest time allowed. A failure for which there is no
+room is made shorter until it fits. The `failures drawn` log line has the `duration` and
+`period` in force.
+
+- At most two failures hold at once, without what fails in turn.
+- At most half of the hosts are silent at once, or one if there are fewer than four.
+- No change event happens to a machine or program while it is silent, and none takes
+  down what has to stand in for a failed one.
+- Every failure shows on a host, a program that logs, a network device, or in the
+  hardware of any machine.
+- At least one failure shows in *your* telemetry, whatever the size of the fleet:
+  something that a generator describes falls silent, or at least half of its requests
+  fail. For a `hardware` generator, a component of its machine fails or loses its
+  power, or nothing more comes from the machine. A crash that its management
+  controller survives does not count. Where possible, something else failed that the
+  described thing depends on. Otherwise it fails itself. The other failures can be
+  anywhere, so a higher `count` or fewer hosts show more.
+
+There are two exceptions to the last point:
+
+- Nothing suitable can fail. For example, a `flow` generator describes a switch that
+  more than half of the hosts need, so that switch has to stay up.
+- [Instances share the environment](coordination.md). The provider does not know what
+  the others describe, so the failures are not chosen by it. The same goes for a
+  program that builds the environment with `datagen` and does not set `Bind`.
+
+The `failures planned` log line has the number that show, as `reach_generators`. It
+can be 0.
+
+If not all of `count` fit, Blitz logs `fewer failures than asked for`, with the
+reasons.
+
+To see the large ones:
+
+- `rack_power` or `power_feed` is in nearly every default run, whatever the size of
+  the fleet. The rack can be one that holds only storage or network devices.
+- For a component, use a `hardware` generator. Its machine then has a failed component
+  or a lost power feed in nearly every run.
+- `partition` needs a rack with at least two machines. In a fleet of 5 hosts
+  about one run in five has one. Try other values of the `failures` seed, or a higher
+  `count`.
+- `site_power`, and the partition of a datacenter, need a second datacenter, because
+  half of the hosts must stay up. The fleet gets one at around 3,000 hosts
+  (`environment.counts.systems`).
+
+### What never happens
+
+- **One failed node of a cluster that has spares.** The redundancy works, so no
+  telemetry changes.
+- **A failed program that nobody misses**, such as a MySQL standby. No generator
+  describes it, and nothing depends on it at the time.
+- **Too much heat.** A machine gets warmer without some of its fans, and never stops
+  for it. Sensors do not fail either, and logical disks only with their disks or
+  controller.
+- **Expired certificates of domain controllers**, which only sign-in with a smart card
+  needs.
+- **Clock drift.** [Clocks](#clocks) say how far each machine is off, but generators
+  do not read them. All records have the right time.
+
+### What to compare with
+
+Blitz logs the whole plan at the start. These messages and fields stay as they are,
+so a test can read them. Times are absolute, and `start` and `end` are when it
+begins and ends. Lengths of time, such as `lead`, are in seconds.
+
+| Message | Fields |
+|---------|--------|
+| `failures planned` | `failures` and `consequences` (how many), `reach_generators` (how many of the failures show clearly in the records of this instance's generators, see [Time and limits](#time-and-limits)), `first` (start of the first), `last_end` |
+| `failure`, one for each | `id`, `kind`, `state`, `targets`, `start`, `end`. If they apply: `component` (what broke in the target), `feeds` (the power feeds that are off), `subject` (the rack, site, certificate or credential), `lead` (time after `start` in which it is only slow or about to fail, before `state` begins), `rate`, `error_share`, `latency` |
+| `failure consequence`, one for each | `machine`, `software` (unless it is the whole machine), `state`, `start`, `end`, `requirement` (what it misses), `lost` (who should have met that), `causes`, `combined`, `failover`. If they apply: `parts` (the failed components and feeds that stop the machine itself), `power_lost` (no power reaches it), `rate`, `error_share`, `latency` |
+
+- `targets` and `lost` are lists of `machine` and `software`.
+- The `targets` of a `power_feed` are the machines with a supply on it. They are
+  `degraded`, and those that stop have a `failure consequence` line.
+- `state` is `down` (does not run), `unreachable` (runs, but cut off or hanging),
+  `failing` (answers with errors) or `degraded` (works, but worse).
+- `causes` has the `id` of each root failure. With `combined: true` it takes all of
+  them together. Otherwise each would be enough. In a chain, `lost` leads to the next
+  link, and `causes` always to its beginning.
+- For a machine that its own parts stop, `requirement` is `power`, `components` or
+  `port`, `lost` is empty and `parts` says what is missing. An object store stops when
+  none of its nodes is left, and `parts` has what stops each of them. When they stop for
+  different reasons, `requirement` is `port` if one of them still runs, else `power` if
+  one lacks that.
+- `failover: true` is the short time until another one takes over.
+- `rate` and `latency` are factors, and `error_share` is a share from 0 to 1.
+
+The `failures` seed decides what fails, and when, counted from the start. One of the
+failures also depends on which generators are configured, so another set of generators
+can change that one. The same seed and config always give the same plan. Turning the
+failures on changes nothing else, not even the change events. [Instances that share
+an environment](coordination.md) agree on all failures, and each derives the same
+consequences.
+
+### Where the numbers come from
+
+| Number | Value | Source |
+|--------|-------|--------|
+| Each disk, failures in a year | 1.36% | Backblaze, [Hard Drive Reliability & Test Data](https://www.backblaze.com/cloud-storage/resources/hard-drive-test-data), annual rate for 2025 |
+| Server with an uncorrectable memory error in a year | 1.3% | Schroeder, Pinheiro and Weber, [DRAM Errors in the Wild](https://www.ush.it/team/ascii/sigmetrics09.pdf), 2009, section 3.1 |
+| Disk controller, all of a machine, in a year | 0.48% | Calculated: 8% of servers fail, and 6% of those by the RAID controller. The source is the next one |
+| Other hardware of a server, in a year | 1.4% | Calculated: 8% of servers fail, and 18% of those by something other than disks, memory and the RAID controller. Vishwanath and Nagappan, Characterizing Cloud Computing Hardware Reliability, 2010, sections 3.1 and 3.2 |
+| Power supplies, fans, processors, all of a machine, in a year | 1.2%, 0.26%, 0.26% | Calculated: 10.1, 2.2 and 2.2 of them were replaced for each 49.1 disks, with 39,039 disks in 9,232 servers, and the disk rate above. Schroeder and Gibson, [Disk failures in the real world](https://www.usenix.org/legacy/events/fast07/tech/schroeder/schroeder.pdf), 2007, tables 1 and 3, data set COM2 |
+| Rack or access switch, other device, load balancer, in a year | 3.9%, 11.1%, 21.4% | Gill, Jain and Nagappan, [Understanding Network Failures in Data Centers](https://people.cs.umass.edu/~phillipa/papers/comm235-gill.pdf), 2011, figure 4. The figures include planned maintenance. |
+| Uplink of a rack, of a datacenter, in a year | 5.4%, 2.8% | The same, figure 5 |
+| Repair, median and mean minutes | hardware 64 and 342, software 33 and 369, network 70 and 247, power 269 and 572 | Schroeder and Gibson, [A large-scale study of failures in high-performance computing systems](https://www.cs.toronto.edu/~bianca/papers/dsn06.pdf), 2006, table 2. Power has the numbers of "environment", which is power and cooling. |
+
+**Everything else is an assumption, not a measurement**: that the parts of other
+machines fail as often as those of servers, a storage array as often as a server, a
+battery as often as a disk controller, and the ports of a machine together as often as
+a rack's uplink; that a second failure follows in one case out of three; how long a
+part announces its failure; that crashes, hangs and lack of memory are equally frequent, as are the kinds of power failure; the 30
+seconds for a failover and 5 minutes until memory runs out; and all latencies, error
+shares and rates on this page.
 
 ## Projected resource attributes
 

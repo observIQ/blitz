@@ -75,20 +75,20 @@ Without failures every component is `ok`, and the readings move with the load on
 | The power feed of a supply | The supply is `degraded` and delivers 0 W. Its input reads 0 V, and that sensor is `failed`. The others take over its load. Its own fan is `degraded` and stands still. |
 | The fan of a supply | The fan is `failed`, and the supply `degraded`. |
 | A fan | It is `failed` and stands still. The others turn faster, and the chassis and the processors get warmer. |
-| A disk behind a RAID controller | It is `failed`, and its logical disk `degraded`, or `failed` when no disk is left or the controller itself fails. |
+| A disk behind a RAID controller | It is `failed`, and its logical disk `degraded`, or `failed` when no disk is left or the controller itself fails. The machine then stops. |
 | A disk or memory module that is about to fail | `predicted_failure` or `degraded`, and `hw.errors` rises. Once it has failed, the count stays until the component is replaced. The replacement starts at 0. |
 | A battery | Its charge is 0. |
-| A network port | `hw.network.up` is 0. |
+| A network port | `hw.network.up` is 0. If it is the only one that works, the machine is cut off, and nothing comes from it instead. Some machines have [other ports](../environment.md#components-and-power) that are not simulated, and stay online. |
 
 **No input or a broken supply?** The conventions define `failed` as "has failed and is not operational" and `degraded` as "operating with reduced functionality". A supply without input is not broken, so it is `degraded`. To tell the cases apart, look at the voltage sensor whose `hw.parent` is the supply: 0 V means that the feed is gone, and a normal voltage that the supply is at fault. A supply that is `degraded` with a normal voltage has a bad fan.
 
 A type without the state `predicted_failure`, such as a fan, shows `degraded` instead.
 
-> Nothing in Blitz makes hardware fail yet. The [change events](../environment.md#change-events) reboot machines, which shows here as described next.
+Turn the [failures](../environment.md#failures) on to see this. At least one of them then hits the machine of this generator: one of its components, a power feed of its rack, or something that makes it go silent. The log says what failed, and when. The [change events](../environment.md#change-events) reboot machines, which shows here as described next.
 
 ## When the machine is down
 
-A machine with a [management controller](../environment.md#hardware), such as a server, keeps reporting while its operating system reboots or has crashed. Its load, and with it its power draw, is then at the lowest. It goes silent when all power is gone, or when the machine is cut off from the network. The controller has the same way to the network as the machine. Every other device goes silent as soon as it stops.
+A machine with a [management controller](../environment.md#hardware), such as a server, keeps reporting while its operating system reboots or has crashed. Its load, and with it its power draw, is then at the lowest. It goes silent when all power is gone, or when the machine is cut off from the network. A node of an object store goes silent on its own when its power is gone. The controller has the same way to the network as the machine. Every other device goes silent as soon as it stops.
 
 `hw.host.energy` is the exact sum of `hw.host.power` over time. Its start time tells when the counting began:
 

@@ -399,8 +399,9 @@ func (g *Generator) startTrace(r *mathrand.Rand) {
 	children := make([]embed.Span, 0, childCount)
 	for i := range childCount {
 		child, late := g.buildChildSpan(r, shuffled[i], traceID, rootSpanID, cursorStart, res, state)
-		if child.StatusCode != 0 {
-			// The request fails with the call that it needs.
+		if child.StatusCode != 0 && shuffled[i] != childCacheLookup {
+			// The request fails with the call that it needs. It can do without the
+			// cache.
 			rootSpan.Metadata.Attributes["http.status_code"] = http.StatusInternalServerError
 			rootSpan.StatusCode = statusCodeFromHTTP(http.StatusInternalServerError)
 		}

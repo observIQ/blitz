@@ -57,6 +57,7 @@ func (e *encoder) environment(env *datagen.Environment) *environmentv1.Environme
 
 		ChangeEvents: pointers(c, "change_events", env.ChangeEvents, e.changeEvent),
 		UserPrograms: pointers(c, "user_programs", env.UserPrograms, encodeUserProgram),
+		Failures:     pointers(c, "failures", env.Failures, e.failure),
 	}
 }
 
@@ -680,6 +681,25 @@ func (e *encoder) changeEvent(c *datagen.ChangeEvent) *environmentv1.ChangeEvent
 		Latency:    c.Latency,
 		Peers:      values(c.Peers, func(p *datagen.Endpoint) *environmentv1.RelationshipEndpoint { return encodeEndpoint(*p) }),
 		PeerRate:   c.PeerRate,
+	}
+}
+
+func (e *encoder) failure(f *datagen.Failure) *environmentv1.Failure {
+	return &environmentv1.Failure{
+		Id:         f.ID,
+		Time:       e.timestamp("failures.time", f.Time),
+		Kind:       string(f.Kind),
+		Subject:    f.Subject,
+		Targets:    values(f.Targets, func(t *datagen.Endpoint) *environmentv1.RelationshipEndpoint { return encodeEndpoint(*t) }),
+		State:      string(f.State),
+		Lead:       int64(f.Lead),
+		Lasts:      int64(f.Lasts),
+		ErrorShare: f.ErrorShare,
+		Latency:    f.Latency,
+		Rate:       f.Rate,
+		Failover:   int64(f.Failover),
+		Component:  f.Component,
+		Feeds:      texts(f.Feeds),
 	}
 }
 

@@ -54,6 +54,18 @@ func (g Generator) OwnProgram() bool {
 	}
 }
 
+// ShowsErrors reports whether some of the generator's records report a failure.
+// For the others an error is nothing they could show.
+func (g Generator) ShowsErrors() bool {
+	switch g.Type {
+	case GeneratorTypeJSON, GeneratorTypeTraces, GeneratorTypeNginx, GeneratorTypeApache, GeneratorTypeApacheCombined,
+		GeneratorTypeApacheError, GeneratorTypePostgres, GeneratorTypeKubernetes:
+		return true
+	default:
+		return false
+	}
+}
+
 // DescribesPlatform reports whether some of the generator's records come from
 // the F5OS platform, which is not a machine of the environment.
 func (g Generator) DescribesPlatform() bool {
