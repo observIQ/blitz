@@ -40,6 +40,10 @@ type Environment struct {
 	// NewTimeCoordinator.
 	TimeServers []*TimeServer
 
+	// Sites are the places the machines' locations refer to. See
+	// NewPhysicalLayout.
+	Sites []*Site
+
 	// mu guards the fields below.
 	mu sync.Mutex
 	// hostPicks and devicePicks record pick's selections per key, so same-key
@@ -262,8 +266,9 @@ var (
 // IdentityApplications for applications attached to each system,
 // IdentityStorageSystems and IdentityNetworkSystems for storage arrays and
 // network devices, IdentityMachineTypes for object stores, backup appliances,
-// hyperconverged nodes, mainframes and edge gateways, and IdentityTime for the
-// time servers and every machine's clock. Each stage
+// hyperconverged nodes, mainframes and edge gateways, IdentityTime for the
+// time servers and every machine's clock, and IdentityPhysicalLocations for
+// where every machine sits. Each stage
 // uses a fresh RNG seeded from its own field, so changing one seed only
 // re-randomizes that slice of the output.
 func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment, error) {
@@ -323,8 +328,9 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 		NetworkSystems: networkSystems,
 	}
 	addMachineTypes(env, seeds.ResolveSeed(IdentityMachineTypes), opts)
-	// Last, so it covers every machine.
+	// Last, so they cover every machine.
 	assignClocks(env, seeds.ResolveSeed(IdentityTime))
+	assignLocations(env, seeds.ResolveSeed(IdentityPhysicalLocations))
 	return env, nil
 }
 

@@ -22,6 +22,8 @@ type BackupApplianceIdentity struct {
 
 	// Clock is how the appliance keeps time (populated by environment generation).
 	Clock *MachineClock
+	// Location is where the appliance is (populated by environment generation).
+	Location *PhysicalLocation
 }
 
 // backupApplianceSpec describes a backup appliance.

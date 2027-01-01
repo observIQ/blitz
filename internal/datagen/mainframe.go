@@ -35,6 +35,8 @@ type MainframeIdentity struct {
 
 	// Clock is how the mainframe keeps time (populated by environment generation).
 	Clock *MachineClock
+	// Location is where the mainframe is (populated by environment generation).
+	Location *PhysicalLocation
 }
 
 // mainframeSpec describes a mainframe model with one of its processor features: the

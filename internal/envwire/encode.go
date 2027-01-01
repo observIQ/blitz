@@ -42,6 +42,7 @@ func (e *encoder) environment(env *datagen.Environment) *environmentv1.Environme
 		Mainframes:       pointers(c, "mainframes", env.Mainframes, encodeMainframe),
 		EdgeGateways:     pointers(c, "edge_gateways", env.EdgeGateways, encodeEdgeGateway),
 
+		Sites:       pointers(c, "sites", env.Sites, e.site),
 		TimeServers: pointers(c, "time_servers", env.TimeServers, encodeTimeServer),
 	}
 }
@@ -133,6 +134,7 @@ func (e *encoder) system(s *datagen.SystemIdentity) *environmentv1.System {
 		Applications: pointers(c, "applications", s.Applications, encodeApplication),
 		BuiltForApps: s.BuiltForApps,
 		Clock:        optional(s.Clock, encodeMachineClock),
+		Location:     optional(s.Location, encodeLocation),
 	}
 }
 
@@ -233,6 +235,7 @@ func (e *encoder) storageSystem(s *datagen.StorageSystemIdentity) *environmentv1
 		AdminUsername:       e.username("storage_systems.admin_username", s.AdminUserRef),
 		ManagementInterface: optional(s.ManagementInterface, encodeInterface),
 		Clock:               optional(s.Clock, encodeMachineClock),
+		Location:            optional(s.Location, encodeLocation),
 	}
 }
 
@@ -294,6 +297,7 @@ func (e *encoder) networkSystem(n *datagen.NetworkSystemIdentity) *environmentv1
 		Proxy:               optional(n.Proxy, encodeProxy),
 		Dpi:                 optional(n.DPI, encodeDPI),
 		Clock:               optional(n.Clock, encodeMachineClock),
+		Location:            optional(n.Location, encodeLocation),
 	}
 }
 
@@ -376,13 +380,15 @@ func encodeObjectStore(v *datagen.ObjectStoreIdentity) *environmentv1.ObjectStor
 		Nodes:               values(v.Nodes, encodeObjectStoreNode),
 		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
 		Clock:               optional(v.Clock, encodeMachineClock),
+		Location:            optional(v.Location, encodeLocation),
 	}
 }
 
 func encodeObjectStoreNode(v *datagen.ObjectStoreNode) *environmentv1.ObjectStoreNode {
 	return &environmentv1.ObjectStoreNode{
-		Name:   v.Name,
-		Drives: int64(v.Drives),
+		Name:     v.Name,
+		Drives:   int64(v.Drives),
+		Location: optional(v.Location, encodeLocation),
 	}
 }
 
@@ -398,6 +404,7 @@ func encodeBackupAppliance(v *datagen.BackupApplianceIdentity) *environmentv1.Ba
 		Capacity:            encodeStorageCapacity(&v.Capacity),
 		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
 		Clock:               optional(v.Clock, encodeMachineClock),
+		Location:            optional(v.Location, encodeLocation),
 	}
 }
 
@@ -416,6 +423,7 @@ func encodeHCINode(v *datagen.HCINodeIdentity) *environmentv1.HciNode {
 		Drives:              values(v.Drives, encodeStorageDrive),
 		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
 		Clock:               optional(v.Clock, encodeMachineClock),
+		Location:            optional(v.Location, encodeLocation),
 	}
 }
 
@@ -436,6 +444,7 @@ func encodeMainframe(v *datagen.MainframeIdentity) *environmentv1.Mainframe {
 		Lpars:               values(v.LPARs, encodeLPAR),
 		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
 		Clock:               optional(v.Clock, encodeMachineClock),
+		Location:            optional(v.Location, encodeLocation),
 	}
 }
 
@@ -460,5 +469,42 @@ func encodeEdgeGateway(v *datagen.EdgeGatewayIdentity) *environmentv1.EdgeGatewa
 		Uplink:              v.Uplink,
 		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
 		Clock:               optional(v.Clock, encodeMachineClock),
+		Location:            optional(v.Location, encodeLocation),
 	}
+}
+
+func encodeLocation(l *datagen.PhysicalLocation) *environmentv1.PhysicalLocation {
+	return &environmentv1.PhysicalLocation{
+		Site:       l.Site,
+		Datacenter: l.Datacenter,
+		Room:       l.Room,
+		Row:        l.Row,
+		Rack:       l.Rack,
+		Unit:       int64(l.Unit),
+		Units:      int64(l.Units),
+	}
+}
+
+func (e *encoder) site(s *datagen.Site) *environmentv1.Site {
+	return &environmentv1.Site{
+		Name:        s.Name,
+		Datacenters: pointers(&e.converter, "datacenters", s.Datacenters, e.datacenter),
+		Rooms:       pointers(&e.converter, "rooms", s.Rooms, e.room),
+	}
+}
+
+func (e *encoder) datacenter(d *datagen.Datacenter) *environmentv1.Datacenter {
+	return &environmentv1.Datacenter{Name: d.Name, Rooms: pointers(&e.converter, "rooms", d.Rooms, e.room)}
+}
+
+func (e *encoder) room(r *datagen.Room) *environmentv1.Room {
+	return &environmentv1.Room{Name: r.Name, Rows: pointers(&e.converter, "rows", r.Rows, e.row)}
+}
+
+func (e *encoder) row(r *datagen.Row) *environmentv1.Row {
+	return &environmentv1.Row{Name: r.Name, Racks: pointers(&e.converter, "racks", r.Racks, encodeRack)}
+}
+
+func encodeRack(r *datagen.Rack) *environmentv1.Rack {
+	return &environmentv1.Rack{Name: r.Name, Units: int64(r.Units), PowerFeeds: texts(r.PowerFeeds)}
 }

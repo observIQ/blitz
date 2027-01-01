@@ -113,6 +113,8 @@ type NetworkSystemIdentity struct {
 
 	// Clock is how the device keeps time (populated by environment generation).
 	Clock *MachineClock
+	// Location is where the device is (populated by environment generation).
+	Location *PhysicalLocation
 }
 
 // facetMask is a bitset of the capability facets a model composes.

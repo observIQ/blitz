@@ -29,6 +29,7 @@ var ErrUnsupportedVersion = errors.New("unsupported environment schema version")
 // checks are what an environment has to pass in both directions, in this order.
 var checks = []func(*datagen.Environment) error{
 	builds(datagen.NewTimeCoordinator),
+	builds(datagen.NewPhysicalLayout),
 }
 
 // builds is the check that build succeeds.

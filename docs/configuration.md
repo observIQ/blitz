@@ -299,6 +299,7 @@ deterministic only within the same Blitz version, see the
 | `environment.seed_config.network_systems` | `--environment-seed-config-network-systems` | `BLITZ_ENVIRONMENT_SEED_CONFIG_NETWORK_SYSTEMS` | unset | Seed for network devices |
 | `environment.seed_config.machine_types` | `--environment-seed-config-machine-types` | `BLITZ_ENVIRONMENT_SEED_CONFIG_MACHINE_TYPES` | unset | Seed for object stores, backup appliances, hyperconverged nodes, mainframes and edge gateways |
 | `environment.seed_config.time` | `--environment-seed-config-time` | `BLITZ_ENVIRONMENT_SEED_CONFIG_TIME` | unset | Seed for the NTP servers and every machine's clock |
+| `environment.seed_config.physical_locations` | `--environment-seed-config-physical-locations` | `BLITZ_ENVIRONMENT_SEED_CONFIG_PHYSICAL_LOCATIONS` | unset | Seed for the rack or other place every machine is in |
 
 ### Run Configuration
 

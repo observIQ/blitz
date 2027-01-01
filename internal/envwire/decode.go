@@ -45,6 +45,7 @@ func (d *decoder) environment(pb *environmentv1.Environment) *datagen.Environmen
 		Mainframes:       pointers(c, "mainframes", pb.GetMainframes(), d.mainframe),
 		EdgeGateways:     pointers(c, "edge_gateways", pb.GetEdgeGateways(), d.edgeGateway),
 
+		Sites:       pointers(c, "sites", pb.GetSites(), d.site),
 		TimeServers: pointers(c, "time_servers", pb.GetTimeServers(), d.timeServer),
 	}
 }
@@ -136,6 +137,7 @@ func (d *decoder) system(pb *environmentv1.System) *datagen.SystemIdentity {
 		Applications: pointers(c, "applications", pb.GetApplications(), decodeApplication),
 		BuiltForApps: pb.GetBuiltForApps(),
 		Clock:        optional(pb.GetClock(), d.machineClock),
+		Location:     optional(pb.GetLocation(), d.location),
 	}
 }
 
@@ -241,6 +243,7 @@ func (d *decoder) storageSystem(pb *environmentv1.StorageSystem) *datagen.Storag
 		AdminUserRef:        d.user("storage_systems.admin_username", pb.GetAdminUsername()),
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
 		Clock:               optional(pb.GetClock(), d.machineClock),
+		Location:            optional(pb.GetLocation(), d.location),
 	}
 }
 
@@ -302,6 +305,7 @@ func (d *decoder) networkSystem(pb *environmentv1.NetworkSystem) *datagen.Networ
 		Proxy:               optional(pb.GetProxy(), decodeProxy),
 		DPI:                 optional(pb.GetDpi(), decodeDPI),
 		Clock:               optional(pb.GetClock(), d.machineClock),
+		Location:            optional(pb.GetLocation(), d.location),
 	}
 }
 
@@ -384,13 +388,15 @@ func (d *decoder) objectStore(pb *environmentv1.ObjectStore) *datagen.ObjectStor
 		Nodes:               pointers(&d.converter, "nodes", pb.GetNodes(), d.objectStoreNode),
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
 		Clock:               optional(pb.GetClock(), d.machineClock),
+		Location:            optional(pb.GetLocation(), d.location),
 	}
 }
 
 func (d *decoder) objectStoreNode(pb *environmentv1.ObjectStoreNode) datagen.ObjectStoreNode {
 	return datagen.ObjectStoreNode{
-		Name:   pb.GetName(),
-		Drives: d.int("nodes.drives", pb.GetDrives()),
+		Name:     pb.GetName(),
+		Drives:   d.int("nodes.drives", pb.GetDrives()),
+		Location: optional(pb.GetLocation(), d.location),
 	}
 }
 
@@ -406,6 +412,7 @@ func (d *decoder) backupAppliance(pb *environmentv1.BackupAppliance) *datagen.Ba
 		Capacity:            decodeStorageCapacity(pb.GetCapacity()),
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
 		Clock:               optional(pb.GetClock(), d.machineClock),
+		Location:            optional(pb.GetLocation(), d.location),
 	}
 }
 
@@ -424,6 +431,7 @@ func (d *decoder) hciNode(pb *environmentv1.HciNode) *datagen.HCINodeIdentity {
 		Drives:              pointers(&d.converter, "drives", pb.GetDrives(), decodeStorageDrive),
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
 		Clock:               optional(pb.GetClock(), d.machineClock),
+		Location:            optional(pb.GetLocation(), d.location),
 	}
 }
 
@@ -444,6 +452,7 @@ func (d *decoder) mainframe(pb *environmentv1.Mainframe) *datagen.MainframeIdent
 		LPARs:               pointers(&d.converter, "lpars", pb.GetLpars(), d.lpar),
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
 		Clock:               optional(pb.GetClock(), d.machineClock),
+		Location:            optional(pb.GetLocation(), d.location),
 	}
 }
 
@@ -468,5 +477,42 @@ func (d *decoder) edgeGateway(pb *environmentv1.EdgeGateway) *datagen.EdgeGatewa
 		Uplink:              pb.GetUplink(),
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
 		Clock:               optional(pb.GetClock(), d.machineClock),
+		Location:            optional(pb.GetLocation(), d.location),
 	}
+}
+
+func (d *decoder) location(pb *environmentv1.PhysicalLocation) *datagen.PhysicalLocation {
+	return &datagen.PhysicalLocation{
+		Site:       pb.GetSite(),
+		Datacenter: pb.GetDatacenter(),
+		Room:       pb.GetRoom(),
+		Row:        pb.GetRow(),
+		Rack:       pb.GetRack(),
+		Unit:       d.int("location.unit", pb.GetUnit()),
+		Units:      d.int("location.units", pb.GetUnits()),
+	}
+}
+
+func (d *decoder) site(pb *environmentv1.Site) *datagen.Site {
+	return &datagen.Site{
+		Name:        pb.GetName(),
+		Datacenters: pointers(&d.converter, "datacenters", pb.GetDatacenters(), d.datacenter),
+		Rooms:       pointers(&d.converter, "rooms", pb.GetRooms(), d.room),
+	}
+}
+
+func (d *decoder) datacenter(pb *environmentv1.Datacenter) *datagen.Datacenter {
+	return &datagen.Datacenter{Name: pb.GetName(), Rooms: pointers(&d.converter, "rooms", pb.GetRooms(), d.room)}
+}
+
+func (d *decoder) room(pb *environmentv1.Room) *datagen.Room {
+	return &datagen.Room{Name: pb.GetName(), Rows: pointers(&d.converter, "rows", pb.GetRows(), d.row)}
+}
+
+func (d *decoder) row(pb *environmentv1.Row) *datagen.Row {
+	return &datagen.Row{Name: pb.GetName(), Racks: pointers(&d.converter, "racks", pb.GetRacks(), d.rack)}
+}
+
+func (d *decoder) rack(pb *environmentv1.Rack) *datagen.Rack {
+	return &datagen.Rack{Name: pb.GetName(), Units: d.int("racks.units", pb.GetUnits()), PowerFeeds: texts(pb.GetPowerFeeds())}
 }

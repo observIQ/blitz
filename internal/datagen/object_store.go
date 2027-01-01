@@ -8,6 +8,8 @@ import (
 type ObjectStoreNode struct {
 	Name   string // "node01"
 	Drives int    // drives that hold objects
+	// Location is where the node is (populated by environment generation).
+	Location *PhysicalLocation
 }
 
 // ObjectStoreIdentity is a cluster of object storage appliance nodes that
@@ -29,6 +31,10 @@ type ObjectStoreIdentity struct {
 
 	// Clock is how the store keeps time (populated by environment generation).
 	Clock *MachineClock
+	// Location is the smallest place that holds all of the store's nodes, which
+	// have their own (populated by environment generation). It is nil when they are
+	// in several datacenters, each of which is a site.
+	Location *PhysicalLocation
 }
 
 // The one object store model is an IBM Cloud Object Storage system of twelve
