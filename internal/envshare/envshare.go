@@ -220,7 +220,8 @@ func decode(p coordination.Payload) (*datagen.Environment, error) {
 	}
 	env, err := envwire.FromProto(pb)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errUnusable, err)
+		// The sender checked it too, so it has other rules.
+		return nil, fmt.Errorf("%w, run the same Blitz version everywhere: %w", errUnusable, err)
 	}
 	return env, nil
 }

@@ -106,13 +106,13 @@ type machineBuilder struct {
 	names  map[string]int // how often each hostname prefix or other name is in use
 }
 
-// newMachineBuilder returns a builder for machines of env, with an RNG of its own
-// for each id.
-func newMachineBuilder(env *Environment, seed int64, id string) *machineBuilder {
+// newMachineBuilder returns a builder for machines of a domain, with their
+// management interfaces in one of networks and an RNG of its own for each id.
+func newMachineBuilder(domain string, networks []*NetworkIdentity, seed int64, id string) *machineBuilder {
 	return &machineBuilder{
 		r:      seededRNG(seed, id),
-		mgmt:   managementNetwork(env.Networks),
-		domain: env.Domain.Name,
+		mgmt:   managementNetwork(networks),
+		domain: domain,
 		names:  map[string]int{},
 	}
 }
@@ -120,7 +120,9 @@ func newMachineBuilder(env *Environment, seed int64, id string) *machineBuilder 
 // addMachineTypes generates the kinds of machine the machine_types seed
 // drives. Each kind has its own RNG, so the count of one never changes another.
 func addMachineTypes(env *Environment, seed int64, opts *EnvironmentOpts) {
-	builder := func(kind MachineKind) *machineBuilder { return newMachineBuilder(env, seed, string(kind)) }
+	builder := func(kind MachineKind) *machineBuilder {
+		return newMachineBuilder(env.Domain.Name, env.Networks, seed, string(kind))
+	}
 	b := builder(KindObjectStore)
 	for range opts.ObjectStoreCount {
 		env.ObjectStores = append(env.ObjectStores, b.objectStore())

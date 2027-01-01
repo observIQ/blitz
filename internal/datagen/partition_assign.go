@@ -144,14 +144,15 @@ const stage = "partitions"
 // machineNeeds lists what each instance needs: a host for each of
 // opts.RequiredHosts, a device for each of opts.RequiredVendors, more devices up
 // to opts.RequiredRouters, a machine of each kind, as the undivided environment
-// has, and more of the kinds that opts.RequiredKinds has several times.
-func machineNeeds(env *Environment, p *placer, seeds *SeedConfig, opts *EnvironmentOpts) []machineNeed {
+// has, and more of the kinds that opts.RequiredKinds has several times. An added
+// machine draws its address in one of networks.
+func machineNeeds(env *Environment, p *placer, networks []*NetworkIdentity, seeds *SeedConfig, opts *EnvironmentOpts) []machineNeed {
 	var needs []machineNeed
 
 	systemSeed := seeds.ResolveSeed(IdentitySystems)
 	servicesSeed, applicationsSeed := seeds.ResolveSeed(IdentityServices), seeds.ResolveSeed(IdentityApplications)
 	// From the same seed as the fleet, so it has the same OS baselines.
-	b := newSystemBuilder(systemSeed, servicesSeed, applicationsSeed, env.Domain, env.Networks, opts.Now, opts.Logger)
+	b := newSystemBuilder(systemSeed, servicesSeed, applicationsSeed, env.Domain, networks, opts.Now, opts.Logger)
 	b.r, b.rServices, b.rApplications = seededRNG(systemSeed, stage), seededRNG(servicesSeed, stage), seededRNG(applicationsSeed, stage)
 	for _, s := range env.Systems {
 		b.used[s.Hostname] = true
@@ -203,7 +204,7 @@ func machineNeeds(env *Environment, p *placer, seeds *SeedConfig, opts *Environm
 			},
 			add: func() (any, []any, error) {
 				n := draw()
-				bindManagementInterface(r, n.ManagementInterface, managementNetwork(env.Networks))
+				bindManagementInterface(r, n.ManagementInterface, managementNetwork(networks))
 				env.NetworkSystems = append(env.NetworkSystems, n)
 				assignApplianceHostnames(env.NetworkSystems) // the others keep theirs
 				n.FQDN = fqdnFor(n.Hostname, env.Domain.Name)
@@ -223,14 +224,16 @@ func machineNeeds(env *Environment, p *placer, seeds *SeedConfig, opts *Environm
 			func(n *NetworkSystemIdentity) bool { return n.L3Routing != nil },
 			func() *NetworkSystemIdentity { return RandomNetworkSystemIdentity(r) })) // every network model routes (L3)
 	}
-	return append(needs, kindNeeds(env, p, seeds, opts.RequiredKinds)...)
+	return append(needs, kindNeeds(env, p, networks, seeds, opts.RequiredKinds)...)
 }
 
 // kindNeeds are a machine of each kind but systems and network devices, which
 // opts asks for, and then one more for each further time that required has a kind.
-func kindNeeds(env *Environment, p *placer, seeds *SeedConfig, required []MachineKind) []machineNeed {
+func kindNeeds(env *Environment, p *placer, networks []*NetworkIdentity, seeds *SeedConfig, required []MachineKind) []machineNeed {
 	seed := seeds.ResolveSeed(IdentityMachineTypes)
-	builder := func(kind MachineKind) *machineBuilder { return newMachineBuilder(env, seed, stage+"/"+string(kind)) }
+	builder := func(kind MachineKind) *machineBuilder {
+		return newMachineBuilder(env.Domain.Name, networks, seed, stage+"/"+string(kind))
+	}
 	stores, backups, nodes := builder(KindObjectStore), builder(KindBackupAppliance), builder(KindHCINode)
 	mainframes, gateways := builder(KindMainframe), builder(KindEdgeGateway)
 	for _, o := range env.ObjectStores {
@@ -264,7 +267,7 @@ func kindNeeds(env *Environment, p *placer, seeds *SeedConfig, required []Machin
 	needs := []machineNeed{ // in the same order
 		kindNeed[*StorageSystemIdentity](func() (any, []any) {
 			s := RandomStorageSystemIdentity(storage)
-			bindManagementInterface(storage, s.ManagementInterface, managementNetwork(env.Networks))
+			bindManagementInterface(storage, s.ManagementInterface, managementNetwork(networks))
 			env.StorageSystems = append(env.StorageSystems, s)
 			return placed(KindStorageSystem, s.Serial, s)
 		}),
@@ -340,9 +343,9 @@ func filter(machines []any, keep func(identity any) bool) []any {
 // own datacenter, or at a field site for edge gateways. What the fleet is short of
 // is added at the end, instance by instance, so one more instance changes no machine
 // that was there without it.
-func addPartitions(env *Environment, p *placer, seeds *SeedConfig, opts *EnvironmentOpts) error {
+func addPartitions(env *Environment, p *placer, book *addressBook, seeds *SeedConfig, opts *EnvironmentOpts) error {
 	d := divide(env.Machines(), opts.Partitions)
-	needs := machineNeeds(env, p, seeds, opts)
+	needs := machineNeeds(env, p, book.planned, seeds, opts)
 
 	// First add machines, until each area has enough for all its instances
 	// together.
@@ -367,6 +370,11 @@ func addPartitions(env *Environment, p *placer, seeds *SeedConfig, opts *Environ
 			added, others, err := n.add()
 			if err != nil {
 				return err // safety net, see machineNeeds
+			}
+			for _, identity := range append([]any{added}, others...) {
+				if err := book.assign(Machine{Identity: identity}); err != nil {
+					return err
+				}
 			}
 			madeFor[added] = i
 			supply[home] = append(append(supply[home], added), others...)

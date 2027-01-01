@@ -212,7 +212,7 @@ type EnvironmentOpts struct {
 	SystemCount        int    // number of machines. Default: 20
 	UserCount          int    // number of users. Default: 50
 	GroupCount         int    // number of groups, not counting the three of computers. Default: 10
-	NetworkCount       int    // number of subnets. Default: 4. Values beyond the built-in default catalog are synthesized using IdentityNetworks.
+	NetworkCount       int    // number of subnets, not counting those added when one is full. Default: 4. Values beyond the built-in default catalog are synthesized using IdentityNetworks.
 	StorageSystemCount int    // number of storage arrays. Default: 2.
 	NetworkSystemCount int    // number of network devices. Default: 4.
 
@@ -408,12 +408,16 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 		NetworkSystems: networkSystems,
 	}
 	addMachineTypes(env, seeds.ResolveSeed(IdentityMachineTypes), opts)
+	book, err := assignAddresses(env, opts)
+	if err != nil {
+		return nil, err
+	}
 	// Last, so they cover every machine.
 	assignClocks(env, seeds.ResolveSeed(IdentityTime))
 	p := newPlacer(seeds.ResolveSeed(IdentityPhysicalLocations))
 	p.place(env)
 	if len(opts.Partitions) > 0 {
-		if err := addPartitions(env, p, seeds, opts); err != nil {
+		if err := addPartitions(env, p, book, seeds, opts); err != nil {
 			return nil, err
 		}
 	}
@@ -433,6 +437,40 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	return env, nil
 }
 
+// assignAddresses gives every machine addresses of its own. First come the
+// drawn ones and then, one at a time, those that generators require, so that
+// requiring one more moves no address.
+func assignAddresses(env *Environment, opts *EnvironmentOpts) (*addressBook, error) {
+	book, err := newAddressBook(env)
+	if err != nil {
+		return nil, err
+	}
+	required := map[any]bool{}
+	for _, s := range env.Systems[min(opts.SystemCount, len(env.Systems)):] {
+		required[s] = true
+	}
+	for _, n := range env.NetworkSystems[min(opts.NetworkSystemCount, len(env.NetworkSystems)):] {
+		required[n] = true
+	}
+	var drawn, later []Machine
+	for _, m := range env.Machines() {
+		if required[m.Identity] {
+			later = append(later, m)
+		} else {
+			drawn = append(drawn, m)
+		}
+	}
+	if err := book.assign(drawn...); err != nil {
+		return nil, err
+	}
+	for _, m := range later {
+		if err := book.assign(m); err != nil {
+			return nil, err
+		}
+	}
+	return book, nil
+}
+
 // managementNetwork returns the subnet to bind appliance management interfaces
 // to: the "management" zone if present, else the first network, else nil.
 func managementNetwork(networks []*NetworkIdentity) *NetworkIdentity {
@@ -448,8 +486,8 @@ func managementNetwork(networks []*NetworkIdentity) *NetworkIdentity {
 }
 
 // bindManagementInterface points a management interface at a subnet, giving it
-// an in-CIDR address and the subnet ID. A nil interface or subnet is left
-// untouched.
+// an in-CIDR address, which addressBook replaces when it is taken, and the
+// subnet ID. A nil interface or subnet is left untouched.
 func bindManagementInterface(r *rand.Rand, iface *NetworkInterface, subnet *NetworkIdentity) {
 	if iface == nil || subnet == nil {
 		return
@@ -694,7 +732,7 @@ func (b *systemBuilder) build(spec osRoleSpec) (*SystemIdentity, error) {
 		iface := NetworkInterface{
 			Name:       interfaceName(sys.OSInfo.Type),
 			IPv4:       RandomIPInCIDR(r, net.CIDR),
-			IPv6:       RandomIPv6(r),
+			IPv6:       RandomIPv6(r), // addressBook puts it in the subnet
 			MACAddress: RandomMAC(r),
 			SubnetID:   net.ID,
 			VLAN:       net.VLAN,
