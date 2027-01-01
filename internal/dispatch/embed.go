@@ -15,6 +15,7 @@ import (
 	apachecombinedgen "github.com/observiq/blitz/generator/apache_combined"
 	apacheerrorgen "github.com/observiq/blitz/generator/apache_error"
 	f5gen "github.com/observiq/blitz/generator/f5"
+	f5catalog "github.com/observiq/blitz/generator/f5/catalog"
 	"github.com/observiq/blitz/generator/filegen"
 	fixgen "github.com/observiq/blitz/generator/fix"
 	"github.com/observiq/blitz/generator/fix/catalog"
@@ -270,7 +271,9 @@ func module[T embed.ProducerModule](mod T, err error) (embed.ProducerModule, err
 // environment's deterministic SystemFor selection keyed by the generator type,
 // so the same component always maps to the same host and distinct components
 // spread across the fleet. The selection honors the generator's
-// hostRequirement, so an OS-limited generator only ever gets a host of its OS.
+// HostRequirement, so an OS-limited generator only ever gets a host of its OS
+// and an application's generator a host running it. A generator placed on a
+// machine gets that machine, assigned when the environment was built.
 // Returns nil only without an environment: an environment built with
 // RequiredHosts always holds a host that meets the requirement.
 //
@@ -281,7 +284,7 @@ func hostIdentity(env *datagen.Environment, genCfg config.Generator, ordinal int
 	if env == nil {
 		return nil
 	}
-	return env.SystemFor(string(genCfg.Type), ordinal, hostRequirement(genCfg))
+	return env.SystemFor(string(genCfg.Type), ordinal, genCfg.HostRequirement())
 }
 
 // applianceVendor is the network appliance a generator describes, or "" for a
@@ -356,14 +359,100 @@ func flowExporter(env *datagen.Environment, genCfg config.Generator, ordinal int
 
 // BuildEnvironment builds the simulated environment for gens: envCfg's fleet,
 // plus a device for every appliance and a system for every host requirement
-// the generators need. Both loaders build through it so they cannot drift.
+// the generators need, with every generator bound to its machine (see
+// datagen.Environment.GeneratorsOn). Both loaders build through it so they
+// cannot drift.
 func BuildEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator) (*datagen.Environment, error) {
-	env, err := envCfg.Build(logger, RequiredAppliances(gens), RequiredHosts(gens), RequiredRouters(gens))
+	placements, err := config.Placements(gens)
 	if err != nil {
 		return nil, err
 	}
-	claimPinnedExporters(env, gens)
+	env, err := envCfg.Build(logger, RequiredAppliances(gens), RequiredHosts(gens, placements), RequiredRouters(gens))
+	if err != nil {
+		return nil, err
+	}
+	if err := BindGenerators(env, gens); err != nil {
+		// Safety net: the environment was built with what these generators need.
+		return nil, err
+	}
 	return env, nil
+}
+
+// BindGenerators resolves every generator's machine in env and records the
+// generator on it, in config order. The loaders' later calls return these same
+// machines. It runs before any generator is constructed, so each can read what
+// else runs on its machine.
+//
+// BuildEnvironment calls it. A process that decoded an environment another one
+// sent calls it once with its own generators, before any other lookup: the
+// same generators then get the same machines as in the sender. It errors when
+// env, built for other generators, has no machine that one of gens can
+// describe, or no separate host for a placement.
+func BindGenerators(env *datagen.Environment, gens []config.Generator) error {
+	placements, err := config.Placements(gens)
+	if err != nil {
+		return err
+	}
+	claimPinnedExporters(env, gens)
+	refs := make([]datagen.GeneratorRef, len(gens))
+	ordinals := map[config.GeneratorType]int{}
+	for i, g := range gens {
+		refs[i] = datagen.GeneratorRef{Key: string(g.Type), Ordinal: ordinals[g.Type]}
+		ordinals[g.Type]++
+	}
+	// Placements first, so no other entry of a member's type takes its machine.
+	groups := make([]datagen.Placement, len(placements))
+	for i, p := range placements {
+		groups[i].Requirement = p.Requirement
+		for _, m := range p.Members {
+			groups[i].Members = append(groups[i].Members, refs[m])
+		}
+	}
+	if i := env.Place(groups); i >= 0 {
+		return fmt.Errorf("the environment has no host free for the generators placed on machine %q", placements[i].Machine)
+	}
+	for i, g := range gens {
+		workers, rate := g.Load()
+		b := datagen.GeneratorBinding{Type: refs[i].Key, Ordinal: refs[i].Ordinal, Workers: workers, Rate: rate}
+		if describesDevice(g) {
+			d := deviceFor(env, g, b.Ordinal)
+			if d == nil {
+				return fmt.Errorf("the environment has no device that a %s generator can describe", g.Type)
+			}
+			env.Bind(datagen.Machine{Identity: d}, b)
+		}
+		if g.DescribesHost() {
+			h := hostIdentity(env, g, b.Ordinal)
+			if h == nil {
+				return fmt.Errorf("the environment has no host that a %s generator can describe", g.Type)
+			}
+			b.Application = g.Application()
+			env.Bind(datagen.Machine{Identity: h}, b)
+		}
+	}
+	return nil
+}
+
+// describesDevice reports whether a generator's records describe one of the
+// environment's network devices.
+func describesDevice(g config.Generator) bool {
+	switch g.Type {
+	case config.GeneratorTypeFlow, config.GeneratorTypePaloAlto:
+		return true
+	case config.GeneratorTypeF5:
+		return g.F5.LogsFrom(f5catalog.HostBIGIP)
+	default:
+		return false
+	}
+}
+
+// deviceFor is the environment device that the records of g, which describes
+// one, come from. It is nil when env has none that fits.
+func deviceFor(env *datagen.Environment, g config.Generator, ordinal int) *datagen.NetworkSystemIdentity {
+	if g.Type == config.GeneratorTypeFlow {
+		return flowExporter(env, g, ordinal)
+	}
+	return applianceIdentity(env, g, ordinal)
 }
 
 // claimPinnedExporters resolves the vendor-pinned flow entries' exporters
@@ -383,66 +472,25 @@ func claimPinnedExporters(env *datagen.Environment, gens []config.Generator) {
 	}
 }
 
-// RequiredHosts lists the host requirements of the configured generators, so
-// the environment can be built to hold a system meeting each. Generators that
-// accept any system (and appliance-only generators) add nothing.
-func RequiredHosts(gens []config.Generator) []datagen.HostRequirement {
+// RequiredHosts lists the hosts the configured generators need, so the
+// environment can be built to hold them: one per placement, since each is a
+// machine of its own, then one per other generator. A generator outside a
+// placement that accepts any system (and an appliance-only one) adds nothing.
+// Placements come first to match the order their machines are taken in.
+func RequiredHosts(gens []config.Generator, placements []config.Placement) []datagen.HostRequirement {
 	var out []datagen.HostRequirement
+	for _, p := range placements {
+		out = append(out, p.Requirement)
+	}
 	for _, g := range gens {
-		if req := hostRequirement(g); req.OS != "" || len(req.Roles) > 0 {
+		if g.Machine != "" {
+			continue
+		}
+		if req := g.HostRequirement(); req.OS != "" || len(req.Roles) > 0 {
 			out = append(out, req)
 		}
 	}
 	return out
-}
-
-// hostRequirement is the host a generator can truthfully describe. Windows
-// Event Log only exists on Windows; CRI-O container logs come from Linux nodes;
-// hostmetrics emits the metric set of its configured OS. Server software runs
-// on a server that runs applications, of any OS; other generators accept any
-// system.
-func hostRequirement(genCfg config.Generator) datagen.HostRequirement {
-	// Server software runs on servers: never a router, workstation, or DC.
-	servers := []datagen.SystemRole{datagen.RoleServer}
-	switch genCfg.Type {
-	case config.GeneratorTypeWel:
-		return datagen.HostRequirement{OS: datagen.OSWindows, Roles: welRoles(genCfg.Wel.Role)}
-	case config.GeneratorTypeKubernetes:
-		return datagen.HostRequirement{OS: datagen.OSLinux, Roles: servers}
-	case config.GeneratorTypeHostMetrics:
-		// Validate accepts any spelling ParseOSType does; an unset os is linux.
-		osType, err := datagen.ParseOSType(genCfg.HostMetrics.OS)
-		if err != nil {
-			osType = datagen.OSLinux
-		}
-		return datagen.HostRequirement{OS: osType}
-	case config.GeneratorTypeApache, config.GeneratorTypeApacheCombined, config.GeneratorTypeApacheError,
-		config.GeneratorTypeNginx, config.GeneratorTypePostgres, config.GeneratorTypeJSON,
-		config.GeneratorTypeFIX, config.GeneratorTypeTraces:
-		return datagen.HostRequirement{Roles: servers, Apps: true}
-	case config.GeneratorTypeF5:
-		// The F5 generator's host identity is its NGINX Plus server, which
-		// runs only on Linux or FreeBSD (NGINX technical specs).
-		return datagen.HostRequirement{OS: datagen.OSLinux, Roles: servers, Apps: true}
-	default:
-		return datagen.HostRequirement{}
-	}
-}
-
-// welRoles maps a WEL machine role to the host roles that emit its event
-// pool. An unset role accepts any Windows role; the generator then takes its
-// event pool from the host it lands on.
-func welRoles(role string) []datagen.SystemRole {
-	switch welcatalog.MachineRole(role) {
-	case welcatalog.RoleDC:
-		return []datagen.SystemRole{datagen.RoleDC}
-	case welcatalog.RoleMember:
-		return []datagen.SystemRole{datagen.RoleServer}
-	case welcatalog.RoleWorkstation:
-		return []datagen.SystemRole{datagen.RoleWorkstation}
-	default:
-		return []datagen.SystemRole{datagen.RoleDC, datagen.RoleServer, datagen.RoleWorkstation}
-	}
 }
 
 // newFIX translates the YAML-shaped FIXGeneratorConfig into the

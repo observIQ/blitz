@@ -46,8 +46,9 @@ a writer always sets it. A reader follows two rules:
 ## What a reader can rely on
 
 - **List order is significant.** Blitz picks the host a generator describes by
-  its position in the list. A decoded environment therefore gives the same
-  hosts as the original, as long as the lookups happen in the same order.
+  its position in the list, and by the system's `built_for_apps`. A decoded
+  environment therefore gives the same hosts as the original, once the reader
+  has [bound its generators](#generators-and-their-machines).
 - **References are names.** `username` refers to a `User`, `sid` to a `User` or
   `Group`, `subnet_id` to a `Network`, `system_ref` to a `System` by hostname,
   and a clock's `upstream` to a `TimeServer` or `System` by hostname. The field's
@@ -78,6 +79,32 @@ drives. One with 1,000 systems and 5,000 users is about 3.5 MB. Check that again
 message size limit of the transport: by default 1 MB for NATS and 4 MB for a gRPC
 receiver.
 
+## Generators and their machines
+
+The message describes the machines, not the generators that run on them. Which
+machine a generator gets, including one placed with `machine`, follows from the
+environment and the `generators` list together. So a reader works it out again
+from its own list:
+
+```go
+env, err := envwire.FromProto(pb)
+err = dispatch.BindGenerators(env, generators)
+```
+
+- Call it once per decoded environment, before anything else looks up a machine.
+  Without it, placed generators can land on different machines, and
+  `Environment.GeneratorsOn` returns nothing.
+- With the same `generators` list as the sender, in the same order, every
+  generator gets the same machine as in the sender. A reader that runs only some
+  of them still passes the whole list, because entries of one type take their
+  machines in order.
+- It fails when the environment has no machine that suits a generator, or no
+  separate one for each placement. That happens only when the environment was
+  built for another list.
+
+`dispatch.BuildEnvironment` does this for an environment it builds. It is not
+for a decoded one, since it generates a new fleet.
+
 ## Trace context
 
 `trace_context` carries the W3C `traceparent` and `tracestate` header values, so
@@ -95,13 +122,15 @@ Everything reachable from `datagen.Environment` is on the wire, except:
 
 | Field | Reason |
 |-------|--------|
-| `Environment.picksMu` | A lock, meaningless in another process. |
-| `Environment.picks` | A cache of host selections. The reader's own lookups rebuild it. |
+| `Environment.mu` | A lock, meaningless in another process. |
+| `Environment.hostPicks`, `Environment.devicePicks` | The machine each configured generator describes. The reader redoes it for its own generators. |
+| `Environment.bindings` | The generators each machine runs in the sending process. The reader records its own. |
 
 A field may stay off the wire for one of two reasons: it only means something
-inside the process (a lock, a cache, a file handle), or it is a real secret, one
-that grants access to something outside the simulation. The certificate messages
-describe certificates and hold no key material.
+inside the process (a lock, a cache, a file handle, which generators the process
+runs), or it is a real secret, one that grants access to something outside the
+simulation. The certificate messages describe certificates and hold no key
+material.
 
 ## Adding a field
 

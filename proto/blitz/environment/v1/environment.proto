@@ -202,6 +202,10 @@ message System {
   repeated Service services = 16;
   // Applications on the machine.
   repeated Application applications = 17;
+  // Whether the machine was added to run an application a generator requires.
+  // Selection for a generator that names no application passes over it while
+  // any other machine fits.
+  bool built_for_apps = 18;
 
   // How the machine keeps time. Not set when it is always right.
   MachineClock clock = 65;

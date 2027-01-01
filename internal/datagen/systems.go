@@ -134,6 +134,10 @@ type SystemIdentity struct {
 	Services     []*ServiceIdentity
 	Applications []*ApplicationIdentity
 
+	// BuiltForApps marks a host the environment added to run an application a
+	// generator requires (see Environment.SystemFor).
+	BuiltForApps bool
+
 	// Clock is how the machine keeps time (populated by environment generation).
 	Clock *MachineClock
 }

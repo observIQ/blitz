@@ -1,7 +1,6 @@
 package datagen
 
 import (
-	"cmp"
 	"fmt"
 	"hash/fnv"
 	"math/rand"
@@ -41,10 +40,15 @@ type Environment struct {
 	// NewTimeCoordinator.
 	TimeServers []*TimeServer
 
-	// picks records pick's selections (hosts and devices) per key, so
-	// same-key entries never share one. Guarded by picksMu.
-	picksMu sync.Mutex
-	picks   map[string]map[int]any
+	// mu guards the fields below.
+	mu sync.Mutex
+	// hostPicks and devicePicks record pick's selections per key, so same-key
+	// entries never share one. They are separate because one generator (F5)
+	// describes both a host and a device.
+	hostPicks   picks[*SystemIdentity]
+	devicePicks picks[*NetworkSystemIdentity]
+	// bindings lists the generators bound to each machine, by Machine.Identity.
+	bindings map[any][]GeneratorBinding
 }
 
 // AllStorageSystems returns the environment's storage-array identities.
@@ -52,69 +56,6 @@ func (e *Environment) AllStorageSystems() []*StorageSystemIdentity { return e.St
 
 // AllNetworkSystems returns the environment's network-hardware identities.
 func (e *Environment) AllNetworkSystems() []*NetworkSystemIdentity { return e.NetworkSystems }
-
-// HostRequirement narrows which of the environment's hosts a generator may
-// describe, so an OS-limited generator is never handed a host it could not run
-// on (Windows Event Log on a Linux box, say). The zero value accepts any system.
-//
-// Appliance-backed generators (F5, Palo Alto) extend this with a host kind that
-// selects from NetworkSystems by vendor instead of from Systems; see
-// docs/environment.md.
-type HostRequirement struct {
-	// OS restricts selection to systems of this OS. Empty accepts any OS.
-	OS OSType
-	// Roles restricts selection to systems of one of these roles. Empty
-	// accepts any role.
-	Roles []SystemRole
-	// Apps restricts selection to systems that run applications, for
-	// generators describing server software.
-	Apps bool
-}
-
-// overlaps reports whether some system could meet both r and o.
-func (r HostRequirement) overlaps(o HostRequirement) bool {
-	if r.OS != "" && o.OS != "" && r.OS != o.OS {
-		return false
-	}
-	roles := r.Roles
-	switch {
-	case len(r.Roles) == 0:
-		roles = o.Roles
-	case len(o.Roles) > 0:
-		roles = nil
-		for _, role := range r.Roles {
-			if slices.Contains(o.Roles, role) {
-				roles = append(roles, role)
-			}
-		}
-		if len(roles) == 0 {
-			return false
-		}
-	}
-	osType := cmp.Or(r.OS, o.OS)
-	if !(r.Apps || o.Apps) || osType == "" {
-		return true
-	}
-	if len(roles) == 0 {
-		roles = []SystemRole{RoleServer, RoleWorkstation, RoleDC, RoleRouter}
-	}
-	for _, role := range roles {
-		if len(appTemplates(osType, role)) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func (r HostRequirement) accepts(s *SystemIdentity) bool {
-	if r.OS != "" && s.OSInfo.Type != r.OS {
-		return false
-	}
-	if r.Apps && len(appTemplates(s.OSInfo.Type, s.Role)) == 0 {
-		return false
-	}
-	return len(r.Roles) == 0 || slices.Contains(r.Roles, s.Role)
-}
 
 // SystemForKey is SystemFor with no requirement.
 func (e *Environment) SystemForKey(key string) *SystemIdentity {
@@ -130,8 +71,31 @@ func (e *Environment) SystemForKey(key string) *SystemIdentity {
 // given Environment and call order (loaders call in config order), so a
 // generator resolves its host identity once and attributes every record it
 // emits consistently. Returns nil when no system meets req.
+//
+// A requirement naming no application passes over hosts built to run one
+// (BuiltForApps) while any other host meets it, so these do not move the other
+// generators.
 func (e *Environment) SystemFor(key string, ordinal int, req HostRequirement) *SystemIdentity {
-	return pick(e, key, ordinal, e.Systems, req.accepts)
+	fits, built := e.hostsFor(req)
+	if len(fits) == 0 {
+		fits = built
+	}
+	return pick(e, &e.hostPicks, key, ordinal, fits, req.accepts)
+}
+
+// hostsFor lists the systems that meet req. The ones built to run an
+// application are apart when req names none.
+func (e *Environment) hostsFor(req HostRequirement) (fits, built []*SystemIdentity) {
+	for _, s := range e.Systems {
+		switch {
+		case !req.accepts(s):
+		case s.BuiltForApps && len(req.Applications) == 0:
+			built = append(built, s)
+		default:
+			fits = append(fits, s)
+		}
+	}
+	return fits, built
 }
 
 // pick deterministically selects, by key and ordinal, one of the candidates
@@ -140,7 +104,7 @@ func (e *Environment) SystemFor(key string, ordinal int, req HostRequirement) *S
 // key and ordinal returns its earlier selection. Returns the zero value when
 // no candidate is admitted, and shares a taken one when every admitted
 // candidate is taken, rather than fail.
-func pick[T comparable](e *Environment, key string, ordinal int, candidates []T, accepts func(T) bool) T {
+func pick[T comparable](e *Environment, made *picks[T], key string, ordinal int, candidates []T, accepts func(T) bool) T {
 	var eligible []T
 	for _, c := range candidates {
 		if accepts(c) {
@@ -151,23 +115,16 @@ func pick[T comparable](e *Environment, key string, ordinal int, candidates []T,
 	if len(eligible) == 0 {
 		return zero
 	}
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(key))
-	// int64 throughout: uint32->int64 and int->int64 are widening (never
-	// negative, never truncating), so this is correct on 32-bit targets and
-	// avoids an int->uint32 narrowing conversion.
-	// ordinal offsets same-key entries (two hostmetrics entries in one
-	// generators: list) onto distinct candidates while eligible ones remain.
-	idx := (int64(h.Sum32()) + int64(ordinal)) % int64(len(eligible))
+	idx := firstChoice(key, ordinal, len(eligible))
 
-	e.picksMu.Lock()
-	defer e.picksMu.Unlock()
-	if p, ok := e.picks[key][ordinal].(T); ok && accepts(p) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if p, ok := (*made)[key][ordinal]; ok && accepts(p) {
 		return p
 	}
 	taken := func(c T) bool {
-		for o, p := range e.picks[key] {
-			if o != ordinal && p == any(c) {
+		for o, p := range (*made)[key] {
+			if o != ordinal && p == c {
 				return true
 			}
 		}
@@ -180,14 +137,20 @@ func pick[T comparable](e *Environment, key string, ordinal int, candidates []T,
 			break
 		}
 	}
-	if e.picks == nil {
-		e.picks = map[string]map[int]any{}
-	}
-	if e.picks[key] == nil {
-		e.picks[key] = map[int]any{}
-	}
-	e.picks[key][ordinal] = chosen
+	made.set(key, ordinal, chosen)
 	return chosen
+}
+
+// firstChoice is which of n candidates, at least one, an entry tries first.
+// ordinal offsets same-key entries (two hostmetrics entries in one generators:
+// list) onto distinct candidates while eligible ones remain.
+func firstChoice(key string, ordinal, n int) int64 {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(key))
+	// int64 throughout: uint32->int64 and int->int64 are widening (never
+	// negative, never truncating), so this is correct on 32-bit targets and
+	// avoids an int->uint32 narrowing conversion.
+	return (int64(h.Sum32()) + int64(ordinal)) % int64(n)
 }
 
 // EnvironmentOpts controls the size and shape of the generated environment.
@@ -627,28 +590,40 @@ func generateSystems(systemSeed, servicesSeed, applicationsSeed int64, count int
 	}
 	// Each entry's requirement needs its own host: an entry needs one host
 	// beyond every earlier entry whose requirement overlaps its own, since
-	// any of those may have taken a host it accepts. Hosts the random draw is short of
-	// are appended from the same RNGs, so the drawn systems stay unchanged and
-	// the fleet stays deterministic per seed.
-	for i, req := range required {
-		need := 1
-		for _, prev := range required[:i] {
-			if prev.overlaps(req) {
-				need++
+	// any of those may have taken a host it accepts. Hosts the fleet is short
+	// of are appended from the same RNGs, so the systems before them stay
+	// unchanged and the fleet stays deterministic per seed. The first pass
+	// ignores named applications, so requiring one only adds hosts after a
+	// fleet that is otherwise the same as without it.
+	unnamed := slices.Clone(required)
+	for i := range unnamed {
+		unnamed[i].Applications = nil
+	}
+	for _, reqs := range [][]HostRequirement{unnamed, required} {
+		for i, req := range reqs {
+			need := 1
+			for _, prev := range reqs[:i] {
+				if prev.overlaps(req) {
+					need++
+				}
 			}
-		}
-		have := 0
-		for _, s := range systems {
-			if req.accepts(s) {
-				have++
+			have := 0
+			for _, s := range systems {
+				if req.accepts(s) {
+					have++
+				}
 			}
-		}
-		for ; have < need; have++ {
-			sys, err := build(specFor(r, req))
-			if err != nil {
-				return nil, err
+			for ; have < need; have++ {
+				sys, err := build(specFor(r, req))
+				if err != nil {
+					return nil, err
+				}
+				if len(req.Applications) > 0 {
+					installApplications(rApplications, sys, req.Applications)
+					sys.BuiltForApps = true
+				}
+				systems = append(systems, sys)
 			}
-			systems = append(systems, sys)
 		}
 	}
 
@@ -667,7 +642,7 @@ func specFor(r *rand.Rand, req HostRequirement) osRoleSpec {
 	for i, spec := range fleetSpecs {
 		if (req.OS == "" || req.OS == spec.os) &&
 			(len(req.Roles) == 0 || slices.Contains(req.Roles, spec.role)) &&
-			(!req.Apps || len(appTemplates(spec.os, spec.role)) > 0) {
+			req.runsOn(spec.os, spec.role) {
 			specs = append(specs, spec)
 			weights = append(weights, fleetWeights[i])
 		}
@@ -775,7 +750,7 @@ func interfaceName(os OSType) string {
 // nil when the environment has none; build it with RequiredRouters or
 // RequiredVendors to guarantee one.
 func (e *Environment) FlowExporterFor(key string, ordinal int, vendor ApplianceVendor) *NetworkSystemIdentity {
-	return pick(e, key, ordinal, e.NetworkSystems, func(n *NetworkSystemIdentity) bool {
+	return pick(e, &e.devicePicks, key, ordinal, e.NetworkSystems, func(n *NetworkSystemIdentity) bool {
 		return n.L3Routing != nil && (vendor == "" || n.Vendor == vendor)
 	})
 }
@@ -785,7 +760,7 @@ func (e *Environment) FlowExporterFor(key string, ordinal int, vendor ApplianceV
 // F5) describes. Returns nil when the environment has none; build it with
 // EnvironmentOpts.RequiredVendors to guarantee one.
 func (e *Environment) ApplianceFor(key string, ordinal int, vendor ApplianceVendor) *NetworkSystemIdentity {
-	return pick(e, key, ordinal, e.NetworkSystems, func(n *NetworkSystemIdentity) bool {
+	return pick(e, &e.devicePicks, key, ordinal, e.NetworkSystems, func(n *NetworkSystemIdentity) bool {
 		return n.Vendor == vendor
 	})
 }

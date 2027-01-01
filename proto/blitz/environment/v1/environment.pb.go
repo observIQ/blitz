@@ -847,6 +847,10 @@ type System struct {
 	Services []*Service `protobuf:"bytes,16,rep,name=services,proto3" json:"services,omitempty"`
 	// Applications on the machine.
 	Applications []*Application `protobuf:"bytes,17,rep,name=applications,proto3" json:"applications,omitempty"`
+	// Whether the machine was added to run an application a generator requires.
+	// Selection for a generator that names no application passes over it while
+	// any other machine fits.
+	BuiltForApps bool `protobuf:"varint,18,opt,name=built_for_apps,json=builtForApps,proto3" json:"built_for_apps,omitempty"`
 	// How the machine keeps time. Not set when it is always right.
 	Clock         *MachineClock `protobuf:"bytes,65,opt,name=clock,proto3" json:"clock,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1000,6 +1004,13 @@ func (x *System) GetApplications() []*Application {
 		return x.Applications
 	}
 	return nil
+}
+
+func (x *System) GetBuiltForApps() bool {
+	if x != nil {
+		return x.BuiltForApps
+	}
+	return false
 }
 
 func (x *System) GetClock() *MachineClock {
@@ -3958,7 +3969,7 @@ const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"\x04type\x18\x05 \x01(\tR\x04type\x12\x1f\n" +
 	"\vmember_sids\x18\x06 \x03(\tR\n" +
 	"memberSids\x12 \n" +
-	"\vdescription\x18\a \x01(\tR\vdescription\"\xba\x05\n" +
+	"\vdescription\x18\a \x01(\tR\vdescription\"\xe0\x05\n" +
 	"\x06System\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x12\n" +
 	"\x04fqdn\x18\x02 \x01(\tR\x04fqdn\x125\n" +
@@ -3979,7 +3990,8 @@ const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"\x04cert\x18\x0e \x01(\v2!.blitz.environment.v1.CertificateR\x04cert\x125\n" +
 	"\x05image\x18\x0f \x01(\v2\x1f.blitz.environment.v1.HostImageR\x05image\x129\n" +
 	"\bservices\x18\x10 \x03(\v2\x1d.blitz.environment.v1.ServiceR\bservices\x12E\n" +
-	"\fapplications\x18\x11 \x03(\v2!.blitz.environment.v1.ApplicationR\fapplications\x128\n" +
+	"\fapplications\x18\x11 \x03(\v2!.blitz.environment.v1.ApplicationR\fapplications\x12$\n" +
+	"\x0ebuilt_for_apps\x18\x12 \x01(\bR\fbuiltForApps\x128\n" +
 	"\x05clock\x18A \x01(\v2\".blitz.environment.v1.MachineClockR\x05clock\"b\n" +
 	"\n" +
 	"TimeServer\x12\x1a\n" +

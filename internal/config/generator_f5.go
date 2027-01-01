@@ -69,3 +69,12 @@ func (c *F5GeneratorConfig) Validate() error {
 	}
 	return nil
 }
+
+// LogsFrom reports whether an enabled product logs from a host of kind h.
+func (c *F5GeneratorConfig) LogsFrom(h catalog.Host) bool {
+	products := c.EnabledProducts
+	if len(products) == 0 {
+		products = catalog.Names
+	}
+	return slices.ContainsFunc(products, func(name string) bool { return catalog.HostOf(name) == h })
+}

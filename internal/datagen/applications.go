@@ -2,6 +2,7 @@ package datagen
 
 import (
 	"math/rand"
+	"slices"
 
 	"go.uber.org/zap"
 )
@@ -15,6 +16,13 @@ type ApplicationIdentity struct {
 	InstallDate string // "2024-06-15"
 	SystemRef   string // back-reference: hostname of owning system
 }
+
+// Names of the applications generators bind to, as the tables below spell them.
+const (
+	AppNginx            = "nginx"
+	AppApacheHTTPServer = "Apache HTTP Server"
+	AppPostgreSQL       = "PostgreSQL"
+)
 
 // appTemplate defines an application template.
 type appTemplate struct {
@@ -35,9 +43,9 @@ var windowsServerApps = []appTemplate{
 }
 
 var linuxServerApps = []appTemplate{
-	{"nginx", "1.24.0", "Nginx Inc.", "/usr/sbin/nginx"},
-	{"Apache HTTP Server", "2.4.58", "Apache Software Foundation", "/usr/sbin/apache2"},
-	{"PostgreSQL", "16.1", "PostgreSQL Global Development Group", "/usr/lib/postgresql/16"},
+	{AppNginx, "1.24.0", "Nginx Inc.", "/usr/sbin/nginx"},
+	{AppApacheHTTPServer, "2.4.58", "Apache Software Foundation", "/usr/sbin/apache2"},
+	{AppPostgreSQL, "16.1", "PostgreSQL Global Development Group", "/usr/lib/postgresql/16"},
 	{"MySQL", "8.0.35", "Oracle Corporation", "/usr/sbin/mysqld"},
 	{"Docker Engine", "24.0.7", "Docker Inc.", "/usr/bin/docker"},
 	{"OpenJDK Runtime Environment", "17.0.9", "Eclipse Adoptium", "/usr/lib/jvm/java-17-openjdk"},
@@ -88,15 +96,15 @@ var extendedServerApps = map[OSType][]appTemplate{
 	},
 	OSSolaris: {
 		{"Oracle Database 19c", "19.3.0.0.0", "Oracle Corporation", "/u01/app/oracle/product/19.0.0/dbhome_1"},
-		{"Apache HTTP Server", "2.4.58", "Apache Software Foundation", "/usr/apache2/2.4"},
+		{AppApacheHTTPServer, "2.4.58", "Apache Software Foundation", "/usr/apache2/2.4"},
 	},
 	OSFreeBSD: {
-		{"nginx", "1.24.0", "Nginx Inc.", "/usr/local/sbin/nginx"},
-		{"PostgreSQL", "16.1", "PostgreSQL Global Development Group", "/usr/local/bin/postgres"},
+		{AppNginx, "1.24.0", "Nginx Inc.", "/usr/local/sbin/nginx"},
+		{AppPostgreSQL, "16.1", "PostgreSQL Global Development Group", "/usr/local/bin/postgres"},
 	},
 	OSOpenBSD: {
-		{"nginx", "1.24.0", "Nginx Inc.", "/usr/local/sbin/nginx"},
-		{"PostgreSQL", "16.1", "PostgreSQL Global Development Group", "/usr/local/bin/postgres"},
+		{AppNginx, "1.24.0", "Nginx Inc.", "/usr/local/sbin/nginx"},
+		{AppPostgreSQL, "16.1", "PostgreSQL Global Development Group", "/usr/local/bin/postgres"},
 	},
 }
 
@@ -185,16 +193,30 @@ func GenerateApplicationsForSystem(r *rand.Rand, os OSType, role SystemRole, hos
 	indices := r.Perm(len(templates))
 	apps := make([]*ApplicationIdentity, count)
 	for i := 0; i < count; i++ {
-		tmpl := templates[indices[i]]
-		apps[i] = &ApplicationIdentity{
-			Name:        tmpl.name,
-			Version:     tmpl.version,
-			Vendor:      tmpl.vendor,
-			InstallPath: tmpl.installPath,
-			InstallDate: installDates.Random(r),
-			SystemRef:   hostname,
-		}
+		apps[i] = templates[indices[i]].install(r, hostname)
 	}
 
 	return apps
+}
+
+// install returns the application as installed on hostname, on a date from r.
+func (t appTemplate) install(r *rand.Rand, hostname string) *ApplicationIdentity {
+	return &ApplicationIdentity{
+		Name:        t.name,
+		Version:     t.version,
+		Vendor:      t.vendor,
+		InstallPath: t.installPath,
+		InstallDate: installDates.Random(r),
+		SystemRef:   hostname,
+	}
+}
+
+// installApplications adds the named applications s lacks. A name its OS and
+// role cannot run is left out.
+func installApplications(r *rand.Rand, s *SystemIdentity, names []string) {
+	for _, t := range appTemplates(s.OSInfo.Type, s.Role) {
+		if slices.Contains(names, t.name) && !s.runs(t.name) {
+			s.Applications = append(s.Applications, t.install(r, s.Hostname))
+		}
+	}
 }
