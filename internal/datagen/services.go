@@ -133,7 +133,7 @@ var extendedServerServices = map[OSType][]serviceTemplate{
 		{"xenstored", "Xen Store Daemon", "/usr/sbin/oxenstored", StartAutomatic, "root"},
 		{"xenconsoled", "Xen Console Daemon", "/usr/sbin/xenconsoled", StartAutomatic, "root"},
 		{"sshd", "OpenSSH Daemon", "/usr/sbin/sshd", StartAutomatic, "root"},
-		{"ntpd", "Network Time Protocol Daemon", "/usr/sbin/ntpd", StartAutomatic, "root"},
+		{"chronyd", "NTP Client (chrony)", "/usr/sbin/chronyd", StartAutomatic, "chrony"},
 	},
 	OSNutanixAHV: {
 		{"libvirtd", "libvirt Virtualization Daemon", "/usr/sbin/libvirtd", StartAutomatic, "root"},

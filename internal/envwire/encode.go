@@ -257,6 +257,10 @@ func (e *encoder) networkSystem(n *datagen.NetworkSystemIdentity) *environmentv1
 		LoadBalancing:       optional(n.LoadBalancing, encodeLoadBalancing),
 		Wireless:            optional(n.Wireless, encodeWireless),
 		AdminUsername:       e.username("network_systems.admin_username", n.AdminUserRef),
+		VpnTermination:      optional(n.VPNTermination, encodeVPNTermination),
+		WanOptimization:     optional(n.WANOptimization, encodeWANOptimization),
+		Proxy:               optional(n.Proxy, encodeProxy),
+		Dpi:                 optional(n.DPI, encodeDPI),
 	}
 }
 
@@ -301,4 +305,27 @@ func encodeWireless(w *datagen.WirelessCapability) *environmentv1.Wireless {
 		ControllerMode: w.ControllerMode,
 		MaxAps:         int64(w.MaxAPs),
 	}
+}
+
+func encodeVPNTermination(v *datagen.VPNTerminationCapability) *environmentv1.VpnTermination {
+	return &environmentv1.VpnTermination{
+		Protocols:         texts(v.Protocols),
+		SiteToSiteTunnels: int64(v.SiteToSiteTunnels),
+		RemoteAccessUsers: int64(v.RemoteAccessUsers),
+	}
+}
+
+func encodeWANOptimization(w *datagen.WANOptimizationCapability) *environmentv1.WanOptimization {
+	return &environmentv1.WanOptimization{
+		Compression:   w.Compression,
+		Deduplication: w.Deduplication,
+	}
+}
+
+func encodeProxy(p *datagen.ProxyCapability) *environmentv1.Proxy {
+	return &environmentv1.Proxy{Forward: p.Forward, Reverse: p.Reverse}
+}
+
+func encodeDPI(d *datagen.DPICapability) *environmentv1.Dpi {
+	return &environmentv1.Dpi{Engine: d.Engine}
 }

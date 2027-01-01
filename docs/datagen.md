@@ -339,19 +339,49 @@ A first-class storage array: vendor/model/serial, an `ApplianceOS`, storage
 fabric identifiers (`WWN`, `WWPN[]`, `NAA`, `IQN`), a capacity model
 (raw/usable/effective plus data-reduction ratio), and hardware inventory
 (controllers, shelves, drives). The first vendor pool covers HPE Nimble, 3PAR,
-Alletra, and StoreOnce. `Validate()` checks fabric-ID formats and capacity
-sanity.
+Alletra, and StoreOnce. An array has the drives that its raw capacity takes, so a
+small one has 8 and a large one 288. Their sizes and numbers, also in each shelf,
+are ones that HPE sells for the model, but not all that it sells: all drives of
+an array have one size, and no more shelves are there than they need. Drives for
+the cache or the system are not listed. The first shelf is the array itself if it
+has bays of its own. An array has two controllers, except that an Alletra MP
+X10000 has three, the fewest HPE sells, and a StoreOnce is a single server. One of
+the two is a standby in a Nimble and an Alletra 6000. All others are active.
+
+The usable capacity is the one that HPE publishes for the raw capacity. Between two
+published ones, it is on a straight line. Below the smallest and above the largest, it
+is the same share of raw as there. For the 3PAR, HPE publishes only rules, so it is
+that of RAID 6 in sets of 6+2 after the spares.
+
+The fabric identifiers have the form that HPE documents for the family. Some are
+empty: an X10000 has none, since it has only Ethernet and serves objects and files.
+Nimble, Alletra 6000 and StoreOnce have no `NAA`.
+
+`Validate()` checks the formats of the fabric identifiers that are there, and
+capacity sanity.
 
 ### `NetworkSystemIdentity` (`network_appliance.go`)
 
 A first-class network device composed from capability facets — any of
 `L2SwitchingCapability`, `L3RoutingCapability`, `FirewallCapability`,
-`LoadBalancingCapability`, `WirelessCapability` (a nil facet means the device
-lacks that capability). Real products compose facets: a Catalyst 9300 is L2 +
-L3, a BIG-IP is load-balancing + firewall + L3, a PA-3220 is firewall + L3. The
+`LoadBalancingCapability`, `WirelessCapability`, `VPNTerminationCapability`,
+`WANOptimizationCapability`, `ProxyCapability`, `DPICapability` (a nil facet
+means the device lacks that capability). Real products compose facets: a
+Catalyst 9300 is L2 + L3, a BIG-IP is load-balancing + firewall + L3, a PA-3220
+is firewall + L3. The last four facets are:
+
+| Facet | Devices that have it |
+|-------|----------------------|
+| VPN termination | Firewalls and BIG-IPs whose `Firewall.VPNTermination` is true, and some MX240s (it needs a services card). Tunnel and user counts stay within the vendor's limit for the model, and are 0 where it publishes none (BIG-IP, MX240). |
+| WAN optimization | Some BIG-IPs on version 15, the last with the module for it. |
+| Proxy | Firewalls and BIG-IPs. The PA-3220 only proxies forward, and a BIG-IP always proxies in reverse and sometimes forward. |
+| DPI | Firewalls, the Catalyst 9800, and some Catalyst 9300s, MX240s and BIG-IPs, where it needs a license or card. |
+
+What is drawn for them comes from the device's serial number, so they follow
+the `network_systems` seed without changing any other value it produces. The
 first vendor pool spans F5, Cisco (IOS-XE and NX-OS), Arista, Juniper, Palo
-Alto, and Fortinet. `Validate()` requires vendor/OS coherence and at least one
-facet.
+Alto, and Fortinet. `Validate()` requires vendor/OS coherence, at least one
+facet, and a VPN facet that agrees with the firewall.
 
 ### Appliance hostnames
 

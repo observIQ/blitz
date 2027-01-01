@@ -35,7 +35,7 @@ type OSInfo struct {
 	Type        OSType // os.type
 	Name        string // os.name        e.g. "Ubuntu", "Microsoft Windows Server 2022", "macOS"
 	Version     string // os.version     e.g. "22.04.5", "10.0.20348.2762", "14.6.1"
-	BuildID     string // os.build_id    e.g. "5.15.0-91-generic", "20348", "23G80"
+	BuildID     string // os.build_id    e.g. "5.15.0-119-generic", "20348", "23G80"
 	Description string // os.description e.g. "Ubuntu 22.04.5 LTS"
 }
 
@@ -59,10 +59,10 @@ type macRelease struct{ version, build string }
 // history. macOS: verified version→build pairs (Apple/Wikipedia).
 var (
 	linuxReleases = []linuxRelease{
-		{"Ubuntu", "22.04.5", "5.15.0-91-generic", "Ubuntu 22.04.5 LTS"},
+		{"Ubuntu", "22.04.5", "5.15.0-119-generic", "Ubuntu 22.04.5 LTS"},
 		{"Debian GNU/Linux", "12", "6.1.0-18-amd64", "Debian GNU/Linux 12 (bookworm)"},
 		{"Debian GNU/Linux", "11", "5.10.0-27-amd64", "Debian GNU/Linux 11 (bullseye)"},
-		{"Red Hat Enterprise Linux", "9.3", "5.14.0-362.el9.x86_64", "Red Hat Enterprise Linux 9.3 (Plow)"},
+		{"Red Hat Enterprise Linux", "9.3", "5.14.0-362.8.1.el9_3.x86_64", "Red Hat Enterprise Linux 9.3 (Plow)"},
 		{"Fedora Linux", "39", "6.6.9-200.fc39.x86_64", "Fedora Linux 39 (Server Edition)"},
 	}
 

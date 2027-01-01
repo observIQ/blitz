@@ -265,6 +265,10 @@ func (d *decoder) networkSystem(pb *environmentv1.NetworkSystem) *datagen.Networ
 		LoadBalancing:       optional(pb.GetLoadBalancing(), d.loadBalancing),
 		Wireless:            optional(pb.GetWireless(), d.wireless),
 		AdminUserRef:        d.user("network_systems.admin_username", pb.GetAdminUsername()),
+		VPNTermination:      optional(pb.GetVpnTermination(), d.vpnTermination),
+		WANOptimization:     optional(pb.GetWanOptimization(), decodeWANOptimization),
+		Proxy:               optional(pb.GetProxy(), decodeProxy),
+		DPI:                 optional(pb.GetDpi(), decodeDPI),
 	}
 }
 
@@ -309,4 +313,27 @@ func (d *decoder) wireless(pb *environmentv1.Wireless) *datagen.WirelessCapabili
 		ControllerMode: pb.GetControllerMode(),
 		MaxAPs:         d.int("wireless.max_aps", pb.GetMaxAps()),
 	}
+}
+
+func (d *decoder) vpnTermination(pb *environmentv1.VpnTermination) *datagen.VPNTerminationCapability {
+	return &datagen.VPNTerminationCapability{
+		Protocols:         texts(pb.GetProtocols()),
+		SiteToSiteTunnels: d.int("vpn_termination.site_to_site_tunnels", pb.GetSiteToSiteTunnels()),
+		RemoteAccessUsers: d.int("vpn_termination.remote_access_users", pb.GetRemoteAccessUsers()),
+	}
+}
+
+func decodeWANOptimization(pb *environmentv1.WanOptimization) *datagen.WANOptimizationCapability {
+	return &datagen.WANOptimizationCapability{
+		Compression:   pb.GetCompression(),
+		Deduplication: pb.GetDeduplication(),
+	}
+}
+
+func decodeProxy(pb *environmentv1.Proxy) *datagen.ProxyCapability {
+	return &datagen.ProxyCapability{Forward: pb.GetForward(), Reverse: pb.GetReverse()}
+}
+
+func decodeDPI(pb *environmentv1.Dpi) *datagen.DPICapability {
+	return &datagen.DPICapability{Engine: pb.GetEngine()}
 }
