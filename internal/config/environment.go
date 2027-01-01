@@ -35,35 +35,54 @@ type EnvironmentSeedConfig struct {
 	Domains        *int64 `yaml:"domains,omitempty" mapstructure:"domains,omitempty"`
 	StorageSystems *int64 `yaml:"storage_systems,omitempty" mapstructure:"storage_systems,omitempty"`
 	NetworkSystems *int64 `yaml:"network_systems,omitempty" mapstructure:"network_systems,omitempty"`
+	MachineTypes   *int64 `yaml:"machine_types,omitempty" mapstructure:"machine_types,omitempty"`
 }
 
 // EnvironmentCounts mirrors the count fields of datagen.EnvironmentOpts. A zero
 // (omitted) count uses the datagen package default for that type.
 type EnvironmentCounts struct {
-	Systems        int `yaml:"systems,omitempty" mapstructure:"systems,omitempty"`
-	Users          int `yaml:"users,omitempty" mapstructure:"users,omitempty"`
-	Groups         int `yaml:"groups,omitempty" mapstructure:"groups,omitempty"`
-	Networks       int `yaml:"networks,omitempty" mapstructure:"networks,omitempty"`
-	StorageSystems int `yaml:"storage_systems,omitempty" mapstructure:"storage_systems,omitempty"`
-	NetworkSystems int `yaml:"network_systems,omitempty" mapstructure:"network_systems,omitempty"`
-	DomainAdmins   int `yaml:"domain_admins,omitempty" mapstructure:"domain_admins,omitempty"`
+	Systems          int `yaml:"systems,omitempty" mapstructure:"systems,omitempty"`
+	Users            int `yaml:"users,omitempty" mapstructure:"users,omitempty"`
+	Groups           int `yaml:"groups,omitempty" mapstructure:"groups,omitempty"`
+	Networks         int `yaml:"networks,omitempty" mapstructure:"networks,omitempty"`
+	StorageSystems   int `yaml:"storage_systems,omitempty" mapstructure:"storage_systems,omitempty"`
+	NetworkSystems   int `yaml:"network_systems,omitempty" mapstructure:"network_systems,omitempty"`
+	ObjectStores     int `yaml:"object_stores,omitempty" mapstructure:"object_stores,omitempty"`
+	BackupAppliances int `yaml:"backup_appliances,omitempty" mapstructure:"backup_appliances,omitempty"`
+	HCINodes         int `yaml:"hci_nodes,omitempty" mapstructure:"hci_nodes,omitempty"`
+	Mainframes       int `yaml:"mainframes,omitempty" mapstructure:"mainframes,omitempty"`
+	EdgeGateways     int `yaml:"edge_gateways,omitempty" mapstructure:"edge_gateways,omitempty"`
+	DomainAdmins     int `yaml:"domain_admins,omitempty" mapstructure:"domain_admins,omitempty"`
 }
 
-// Validate checks the environment configuration: counts must not be negative.
+// Validate checks the environment configuration: counts must not be negative,
+// there must be addresses for the networks, and the hyperconverged nodes must be enough
+// for a cluster.
 func (e EnvironmentConfig) Validate() error {
 	counts := map[string]int{
-		"systems":         e.Counts.Systems,
-		"users":           e.Counts.Users,
-		"groups":          e.Counts.Groups,
-		"networks":        e.Counts.Networks,
-		"storage_systems": e.Counts.StorageSystems,
-		"network_systems": e.Counts.NetworkSystems,
-		"domain_admins":   e.Counts.DomainAdmins,
+		"systems":           e.Counts.Systems,
+		"users":             e.Counts.Users,
+		"groups":            e.Counts.Groups,
+		"networks":          e.Counts.Networks,
+		"storage_systems":   e.Counts.StorageSystems,
+		"network_systems":   e.Counts.NetworkSystems,
+		"object_stores":     e.Counts.ObjectStores,
+		"backup_appliances": e.Counts.BackupAppliances,
+		"hci_nodes":         e.Counts.HCINodes,
+		"mainframes":        e.Counts.Mainframes,
+		"edge_gateways":     e.Counts.EdgeGateways,
+		"domain_admins":     e.Counts.DomainAdmins,
 	}
 	for name, v := range counts {
 		if v < 0 {
 			return fmt.Errorf("environment count %q must not be negative, got %d", name, v)
 		}
+	}
+	if n := e.Counts.Networks; n > datagen.MaxNetworks {
+		return fmt.Errorf("environment count %q must be at most %d, got %d", "networks", datagen.MaxNetworks, n)
+	}
+	if n := e.Counts.HCINodes; n > 0 && n < datagen.MinHCICluster {
+		return fmt.Errorf("environment count %q must be at least %d, the smallest cluster, got %d", "hci_nodes", datagen.MinHCICluster, n)
 	}
 	return nil
 }
@@ -113,21 +132,29 @@ func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.Appliance
 	if sc.NetworkSystems != nil {
 		seeds.NetworkSystems = *sc.NetworkSystems
 	}
+	if sc.MachineTypes != nil {
+		seeds.MachineTypes = *sc.MachineTypes
+	}
 	seeds.Init(logger)
 
 	opts := &datagen.EnvironmentOpts{
-		DomainName:         e.DomainName,
-		SystemCount:        e.Counts.Systems,
-		UserCount:          e.Counts.Users,
-		GroupCount:         e.Counts.Groups,
-		NetworkCount:       e.Counts.Networks,
-		StorageSystemCount: e.Counts.StorageSystems,
-		NetworkSystemCount: e.Counts.NetworkSystems,
-		DomainAdminsCount:  e.Counts.DomainAdmins,
-		RequiredVendors:    vendors,
-		RequiredHosts:      hosts,
-		RequiredRouters:    routers,
-		Logger:             logger,
+		DomainName:           e.DomainName,
+		SystemCount:          e.Counts.Systems,
+		UserCount:            e.Counts.Users,
+		GroupCount:           e.Counts.Groups,
+		NetworkCount:         e.Counts.Networks,
+		StorageSystemCount:   e.Counts.StorageSystems,
+		NetworkSystemCount:   e.Counts.NetworkSystems,
+		ObjectStoreCount:     e.Counts.ObjectStores,
+		BackupApplianceCount: e.Counts.BackupAppliances,
+		HCINodeCount:         e.Counts.HCINodes,
+		MainframeCount:       e.Counts.Mainframes,
+		EdgeGatewayCount:     e.Counts.EdgeGateways,
+		DomainAdminsCount:    e.Counts.DomainAdmins,
+		RequiredVendors:      vendors,
+		RequiredHosts:        hosts,
+		RequiredRouters:      routers,
+		Logger:               logger,
 	}
 
 	env, err := genEnvironment(seeds, opts)

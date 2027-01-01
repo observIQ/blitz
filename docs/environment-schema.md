@@ -68,7 +68,7 @@ With a fixed seed and a fixed `EnvironmentOpts.Now`, so does a regenerated one.
 Protobuf does not promise the same bytes across library versions or languages,
 so compare decoded messages, not bytes, between processes.
 
-A default environment is about 77 KB on average, and larger when its arrays have many
+A default environment is about 81 KB on average, and larger when its arrays have many
 drives. One with 1,000 systems and 5,000 users is about 3.4 MB. Check that against the
 message size limit of the transport: by default 1 MB for NATS and 4 MB for a gRPC
 receiver.

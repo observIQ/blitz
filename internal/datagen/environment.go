@@ -31,6 +31,12 @@ type Environment struct {
 	StorageSystems []*StorageSystemIdentity
 	NetworkSystems []*NetworkSystemIdentity
 
+	ObjectStores     []*ObjectStoreIdentity
+	BackupAppliances []*BackupApplianceIdentity
+	HCINodes         []*HCINodeIdentity
+	Mainframes       []*MainframeIdentity
+	EdgeGateways     []*EdgeGatewayIdentity
+
 	// picks records pick's selections (hosts and devices) per key, so
 	// same-key entries never share one. Guarded by picksMu.
 	picksMu sync.Mutex
@@ -189,6 +195,13 @@ type EnvironmentOpts struct {
 	NetworkCount       int    // number of subnets. Default: 4. Values beyond the built-in default catalog are synthesized using IdentityNetworks.
 	StorageSystemCount int    // number of storage arrays. Default: 2.
 	NetworkSystemCount int    // number of network devices. Default: 4.
+
+	ObjectStoreCount     int // number of object stores. Default: 1.
+	BackupApplianceCount int // number of backup appliances. Default: 1.
+	HCINodeCount         int // number of hyperconverged nodes. Default: 3, the smallest cluster.
+	MainframeCount       int // number of mainframes. Default: 1.
+	EdgeGatewayCount     int // number of edge gateways. Default: 2.
+
 	// RequiredVendors are appliance vendors the configured generators
 	// describe, one per entry; the environment holds at least as many devices
 	// of each vendor as it is listed.
@@ -232,6 +245,21 @@ func defaultOpts(opts *EnvironmentOpts) *EnvironmentOpts {
 	if opts.NetworkSystemCount <= 0 {
 		opts.NetworkSystemCount = 4
 	}
+	if opts.ObjectStoreCount <= 0 {
+		opts.ObjectStoreCount = 1
+	}
+	if opts.BackupApplianceCount <= 0 {
+		opts.BackupApplianceCount = 1
+	}
+	if opts.HCINodeCount <= 0 {
+		opts.HCINodeCount = MinHCICluster
+	}
+	if opts.MainframeCount <= 0 {
+		opts.MainframeCount = 1
+	}
+	if opts.EdgeGatewayCount <= 0 {
+		opts.EdgeGatewayCount = 2
+	}
 	if opts.Now.IsZero() {
 		opts.Now = time.Now()
 	}
@@ -263,8 +291,11 @@ var (
 // IdentityDomains for the domain + CA, IdentityNetworks for any synthesized
 // subnets beyond the built-in defaults, IdentityUsers for users,
 // IdentityGroups for groups, IdentitySystems for system core identity,
-// IdentityServices for services attached to each system, and
-// IdentityApplications for applications attached to each system. Each stage
+// IdentityServices for services attached to each system,
+// IdentityApplications for applications attached to each system,
+// IdentityStorageSystems and IdentityNetworkSystems for storage arrays and
+// network devices, and IdentityMachineTypes for object stores, backup
+// appliances, hyperconverged nodes, mainframes and edge gateways. Each stage
 // uses a fresh RNG seeded from its own field, so changing one seed only
 // re-randomizes that slice of the output.
 func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment, error) {
@@ -314,7 +345,7 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 		n.FQDN = fqdnFor(n.Hostname, domain.Name)
 	}
 
-	return &Environment{
+	env := &Environment{
 		Domain:         domain,
 		Networks:       networks,
 		Users:          users,
@@ -322,7 +353,9 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 		Systems:        systems,
 		StorageSystems: storageSystems,
 		NetworkSystems: networkSystems,
-	}, nil
+	}
+	addMachineTypes(env, seeds.ResolveSeed(IdentityMachineTypes), opts)
+	return env, nil
 }
 
 // managementNetwork returns the subnet to bind appliance management interfaces
@@ -415,9 +448,47 @@ func vendorCount(ns []*NetworkSystemIdentity, v ApplianceVendor) int {
 	return n
 }
 
+// The networks after the default ones have the addresses from 10.30.0.0 to 10.255.255.255,
+// clear of the 10.10.x.0 of the default ones.
+const (
+	firstExtraOctet = 30
+	defaultNetworks = 4
+	// MaxNetworks is the most that EnvironmentOpts.NetworkCount can ask for.
+	MaxNetworks = defaultNetworks + (256-firstExtraOctet)*256
+)
+
+// The VLAN numbers that networks have. Switches use 1 for ports without a VLAN, and
+// IEEE 802.1Q reserves 4095.
+const (
+	minVLAN = 2
+	maxVLAN = 4094
+)
+
+// vlanNumbers are the VLAN numbers in use.
+type vlanNumbers map[int]bool
+
+// next takes the first free number after the given one, and goes on from the lowest
+// after the highest. When all are in use, it starts over, since a network with that
+// many subnets uses a number again at another site.
+func (v vlanNumbers) next(after int) int {
+	vlan := after
+	for tries := 0; ; tries++ {
+		if tries == maxVLAN-minVLAN+1 {
+			clear(v)
+		}
+		if vlan++; vlan < minVLAN || vlan > maxVLAN {
+			vlan = minVLAN
+		}
+		if !v[vlan] {
+			v[vlan] = true
+			return vlan
+		}
+	}
+}
+
 // generateNetworksList returns the requested number of NetworkIdentity entries,
 // starting with the built-in default catalog and synthesizing additional
-// subnets (using seed for randomized VLAN/zone selection) when count exceeds
+// subnets (using seed for randomized DHCP/zone selection) when count exceeds
 // the catalog size.
 func generateNetworksList(seed int64, count int) []*NetworkIdentity {
 	defaults := GenerateDefaultNetworks()
@@ -430,19 +501,23 @@ func generateNetworksList(seed int64, count int) []*NetworkIdentity {
 
 	networks := make([]*NetworkIdentity, len(defaults), count)
 	copy(networks, defaults)
+	vlans := vlanNumbers{}
+	for _, n := range defaults {
+		vlans[n.VLAN] = true
+	}
+	vlan := 999 // the added networks have the numbers from 1000 on
 	for i := len(defaults); i < count; i++ {
 		idx := i - len(defaults)
-		// Synthesize 10.30+/8 to avoid the default catalog's 10.10.X.0/24
-		// allocations. Octet rolls in 0-255 give >65k unique /24 subnets.
-		second := 30 + idx/256
+		second := firstExtraOctet + idx/256
 		third := idx % 256
 		cidr := fmt.Sprintf("10.%d.%d.0/24", second, third)
+		vlan = vlans.next(vlan)
 		networks = append(networks, &NetworkIdentity{
 			ID:          fmt.Sprintf("net-%02d", i+1),
 			Name:        fmt.Sprintf("Extended-Subnet-%02d", idx+1),
 			CIDR:        cidr,
 			Gateway:     fmt.Sprintf("10.%d.%d.1", second, third),
-			VLAN:        1000 + idx,
+			VLAN:        vlan,
 			DHCPEnabled: r.Intn(2) == 0,            // #nosec G404
 			Zone:        zones[r.Intn(len(zones))], // #nosec G404
 		})

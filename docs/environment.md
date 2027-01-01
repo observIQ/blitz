@@ -3,7 +3,7 @@
 Blitz can generate telemetry that describes a coherent, simulated fleet of hosts
 rather than the single machine the process runs on. A `datagen.Environment` is a
 cross-referenced graph of identities — a domain, networks, users, groups,
-systems, and storage/network appliances — built deterministically from seeds.
+systems, appliances, and other machines — built deterministically from seeds.
 When an environment is configured, every generator resolves a simulated host
 from it and stamps that host's identity onto each emitted record.
 
@@ -40,6 +40,7 @@ environment:
     domains: 106
     storage_systems: 107
     network_systems: 108
+    machine_types: 109  # the five machine types below network_systems in counts
 
   # How many of each identity type to generate. A zero (omitted) count uses the
   # datagen default shown below.
@@ -47,13 +48,23 @@ environment:
     systems: 20         # machines (default 20)
     users: 50           # default 50
     groups: 10          # default 10
-    networks: 4         # subnets (default 4)
+    networks: 4         # subnets (default 4, at most 57860)
     storage_systems: 2  # storage arrays (default 2)
     network_systems: 4  # network devices (default 4)
+    object_stores: 1    # object storage clusters (default 1)
+    backup_appliances: 1 # default 1
+    hci_nodes: 3        # hyperconverged nodes (default 3, the smallest cluster)
+    mainframes: 1       # default 1
+    edge_gateways: 2    # edge and IoT gateways (default 2)
     domain_admins: 0    # exact Domain Admins membership; 0 = user-count-scaled default
 ```
 
-Counts must not be negative; the config is rejected at load time otherwise.
+Counts must not be negative, `networks` must not be above 57860, and `hci_nodes` must not be 1 or 2, since a cluster
+has at least 3 nodes. The config is rejected at load time otherwise.
+
+No generator describes an object store, backup appliance, hyperconverged node,
+mainframe or edge gateway yet. They are part of the fleet, but they do not
+change the telemetry Blitz emits.
 
 Every `seed_config` key can also be set by a CLI flag or an environment
 variable, such as `--environment-seed-config-shared` or

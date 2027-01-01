@@ -54,8 +54,18 @@ type Environment struct {
 	StorageSystems []*StorageSystem `protobuf:"bytes,15,rep,name=storage_systems,json=storageSystems,proto3" json:"storage_systems,omitempty"`
 	// Network devices.
 	NetworkSystems []*NetworkSystem `protobuf:"bytes,16,rep,name=network_systems,json=networkSystems,proto3" json:"network_systems,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Object storage clusters.
+	ObjectStores []*ObjectStore `protobuf:"bytes,20,rep,name=object_stores,json=objectStores,proto3" json:"object_stores,omitempty"`
+	// Backup appliances.
+	BackupAppliances []*BackupAppliance `protobuf:"bytes,21,rep,name=backup_appliances,json=backupAppliances,proto3" json:"backup_appliances,omitempty"`
+	// Nodes of hyperconverged clusters.
+	HciNodes []*HciNode `protobuf:"bytes,22,rep,name=hci_nodes,json=hciNodes,proto3" json:"hci_nodes,omitempty"`
+	// Mainframes.
+	Mainframes []*Mainframe `protobuf:"bytes,23,rep,name=mainframes,proto3" json:"mainframes,omitempty"`
+	// Edge gateways.
+	EdgeGateways  []*EdgeGateway `protobuf:"bytes,24,rep,name=edge_gateways,json=edgeGateways,proto3" json:"edge_gateways,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Environment) Reset() {
@@ -147,6 +157,41 @@ func (x *Environment) GetStorageSystems() []*StorageSystem {
 func (x *Environment) GetNetworkSystems() []*NetworkSystem {
 	if x != nil {
 		return x.NetworkSystems
+	}
+	return nil
+}
+
+func (x *Environment) GetObjectStores() []*ObjectStore {
+	if x != nil {
+		return x.ObjectStores
+	}
+	return nil
+}
+
+func (x *Environment) GetBackupAppliances() []*BackupAppliance {
+	if x != nil {
+		return x.BackupAppliances
+	}
+	return nil
+}
+
+func (x *Environment) GetHciNodes() []*HciNode {
+	if x != nil {
+		return x.HciNodes
+	}
+	return nil
+}
+
+func (x *Environment) GetMainframes() []*Mainframe {
+	if x != nil {
+		return x.Mainframes
+	}
+	return nil
+}
+
+func (x *Environment) GetEdgeGateways() []*EdgeGateway {
+	if x != nil {
+		return x.EdgeGateways
 	}
 	return nil
 }
@@ -1695,7 +1740,7 @@ func (x *StorageSystem) GetManagementInterface() *NetworkInterface {
 	return nil
 }
 
-// StorageCapacity is the capacity accounting of a storage array.
+// StorageCapacity is the capacity accounting of a machine that stores data.
 type StorageCapacity struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Raw capacity, in TB. In an array that Blitz generates, the sizes of the
@@ -2771,11 +2816,812 @@ func (x *Dpi) GetEngine() string {
 	return ""
 }
 
+// ObjectStore is a cluster of object storage appliance nodes that serves one S3
+// endpoint.
+type ObjectStore struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Host name, unique among the object stores.
+	Hostname string `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	// Fully qualified domain name.
+	Fqdn string `protobuf:"bytes,2,opt,name=fqdn,proto3" json:"fqdn,omitempty"`
+	// Hardware vendor, such as "IBM".
+	Vendor string `protobuf:"bytes,3,opt,name=vendor,proto3" json:"vendor,omitempty"`
+	// Hardware model of the storage nodes.
+	Model string `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	// Embedded operating system.
+	Os *ApplianceOs `protobuf:"bytes,6,opt,name=os,proto3" json:"os,omitempty"`
+	// URL that S3 clients use.
+	S3Endpoint string `protobuf:"bytes,7,opt,name=s3_endpoint,json=s3Endpoint,proto3" json:"s3_endpoint,omitempty"`
+	// Number of buckets.
+	Buckets int64 `protobuf:"varint,8,opt,name=buckets,proto3" json:"buckets,omitempty"`
+	// Capacity totals.
+	Capacity *StorageCapacity `protobuf:"bytes,9,opt,name=capacity,proto3" json:"capacity,omitempty"`
+	// Storage nodes.
+	Nodes []*ObjectStoreNode `protobuf:"bytes,10,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	// Management port. Its name is empty when the vendor does not document one.
+	ManagementInterface *NetworkInterface `protobuf:"bytes,11,opt,name=management_interface,json=managementInterface,proto3" json:"management_interface,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *ObjectStore) Reset() {
+	*x = ObjectStore{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ObjectStore) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ObjectStore) ProtoMessage() {}
+
+func (x *ObjectStore) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ObjectStore.ProtoReflect.Descriptor instead.
+func (*ObjectStore) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ObjectStore) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *ObjectStore) GetFqdn() string {
+	if x != nil {
+		return x.Fqdn
+	}
+	return ""
+}
+
+func (x *ObjectStore) GetVendor() string {
+	if x != nil {
+		return x.Vendor
+	}
+	return ""
+}
+
+func (x *ObjectStore) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *ObjectStore) GetOs() *ApplianceOs {
+	if x != nil {
+		return x.Os
+	}
+	return nil
+}
+
+func (x *ObjectStore) GetS3Endpoint() string {
+	if x != nil {
+		return x.S3Endpoint
+	}
+	return ""
+}
+
+func (x *ObjectStore) GetBuckets() int64 {
+	if x != nil {
+		return x.Buckets
+	}
+	return 0
+}
+
+func (x *ObjectStore) GetCapacity() *StorageCapacity {
+	if x != nil {
+		return x.Capacity
+	}
+	return nil
+}
+
+func (x *ObjectStore) GetNodes() []*ObjectStoreNode {
+	if x != nil {
+		return x.Nodes
+	}
+	return nil
+}
+
+func (x *ObjectStore) GetManagementInterface() *NetworkInterface {
+	if x != nil {
+		return x.ManagementInterface
+	}
+	return nil
+}
+
+// ObjectStoreNode is one storage node of an object store.
+type ObjectStoreNode struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Node name, such as "node01".
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Number of drives that hold objects.
+	Drives        int64 `protobuf:"varint,3,opt,name=drives,proto3" json:"drives,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ObjectStoreNode) Reset() {
+	*x = ObjectStoreNode{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ObjectStoreNode) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ObjectStoreNode) ProtoMessage() {}
+
+func (x *ObjectStoreNode) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ObjectStoreNode.ProtoReflect.Descriptor instead.
+func (*ObjectStoreNode) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ObjectStoreNode) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ObjectStoreNode) GetDrives() int64 {
+	if x != nil {
+		return x.Drives
+	}
+	return 0
+}
+
+// BackupAppliance is a deduplicating backup target.
+type BackupAppliance struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Host name, unique among the backup appliances.
+	Hostname string `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	// Fully qualified domain name.
+	Fqdn string `protobuf:"bytes,2,opt,name=fqdn,proto3" json:"fqdn,omitempty"`
+	// Hardware vendor, such as "Quantum".
+	Vendor string `protobuf:"bytes,3,opt,name=vendor,proto3" json:"vendor,omitempty"`
+	// Hardware model.
+	Model string `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	// Serial number.
+	Serial string `protobuf:"bytes,5,opt,name=serial,proto3" json:"serial,omitempty"`
+	// Embedded operating system.
+	Os *ApplianceOs `protobuf:"bytes,6,opt,name=os,proto3" json:"os,omitempty"`
+	// What backups arrive over: "nfs", "smb", "ost" or "vtl".
+	Protocols []string `protobuf:"bytes,7,rep,name=protocols,proto3" json:"protocols,omitempty"`
+	// Capacity totals. raw_capacity_tb is 0 when the vendor does not publish it.
+	Capacity *StorageCapacity `protobuf:"bytes,8,opt,name=capacity,proto3" json:"capacity,omitempty"`
+	// Management port. Its name is empty when the vendor does not document one.
+	ManagementInterface *NetworkInterface `protobuf:"bytes,9,opt,name=management_interface,json=managementInterface,proto3" json:"management_interface,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *BackupAppliance) Reset() {
+	*x = BackupAppliance{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BackupAppliance) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BackupAppliance) ProtoMessage() {}
+
+func (x *BackupAppliance) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BackupAppliance.ProtoReflect.Descriptor instead.
+func (*BackupAppliance) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *BackupAppliance) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *BackupAppliance) GetFqdn() string {
+	if x != nil {
+		return x.Fqdn
+	}
+	return ""
+}
+
+func (x *BackupAppliance) GetVendor() string {
+	if x != nil {
+		return x.Vendor
+	}
+	return ""
+}
+
+func (x *BackupAppliance) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *BackupAppliance) GetSerial() string {
+	if x != nil {
+		return x.Serial
+	}
+	return ""
+}
+
+func (x *BackupAppliance) GetOs() *ApplianceOs {
+	if x != nil {
+		return x.Os
+	}
+	return nil
+}
+
+func (x *BackupAppliance) GetProtocols() []string {
+	if x != nil {
+		return x.Protocols
+	}
+	return nil
+}
+
+func (x *BackupAppliance) GetCapacity() *StorageCapacity {
+	if x != nil {
+		return x.Capacity
+	}
+	return nil
+}
+
+func (x *BackupAppliance) GetManagementInterface() *NetworkInterface {
+	if x != nil {
+		return x.ManagementInterface
+	}
+	return nil
+}
+
+// HciNode is one node of a hyperconverged cluster.
+type HciNode struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Host name, unique among the nodes.
+	Hostname string `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	// Fully qualified domain name.
+	Fqdn string `protobuf:"bytes,2,opt,name=fqdn,proto3" json:"fqdn,omitempty"`
+	// Hardware vendor, such as "Cisco".
+	Vendor string `protobuf:"bytes,3,opt,name=vendor,proto3" json:"vendor,omitempty"`
+	// Hardware model.
+	Model string `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	// Serial number.
+	Serial string `protobuf:"bytes,5,opt,name=serial,proto3" json:"serial,omitempty"`
+	// Name of the cluster. The nodes with the same name form the cluster.
+	ClusterName string `protobuf:"bytes,8,opt,name=cluster_name,json=clusterName,proto3" json:"cluster_name,omitempty"`
+	// Cluster software.
+	Os *ApplianceOs `protobuf:"bytes,9,opt,name=os,proto3" json:"os,omitempty"`
+	// Hypervisor release, one the cluster software supports.
+	Hypervisor *OsInfo `protobuf:"bytes,10,opt,name=hypervisor,proto3" json:"hypervisor,omitempty"`
+	// Number of CPU cores.
+	CpuCores int64 `protobuf:"varint,11,opt,name=cpu_cores,json=cpuCores,proto3" json:"cpu_cores,omitempty"`
+	// Memory in GiB.
+	MemoryGb int64 `protobuf:"varint,12,opt,name=memory_gb,json=memoryGb,proto3" json:"memory_gb,omitempty"`
+	// Drives that hold data. Their serial is empty.
+	Drives []*StorageDrive `protobuf:"bytes,13,rep,name=drives,proto3" json:"drives,omitempty"`
+	// Management port. Its name is empty when the vendor does not document one.
+	ManagementInterface *NetworkInterface `protobuf:"bytes,14,opt,name=management_interface,json=managementInterface,proto3" json:"management_interface,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *HciNode) Reset() {
+	*x = HciNode{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HciNode) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HciNode) ProtoMessage() {}
+
+func (x *HciNode) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HciNode.ProtoReflect.Descriptor instead.
+func (*HciNode) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *HciNode) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *HciNode) GetFqdn() string {
+	if x != nil {
+		return x.Fqdn
+	}
+	return ""
+}
+
+func (x *HciNode) GetVendor() string {
+	if x != nil {
+		return x.Vendor
+	}
+	return ""
+}
+
+func (x *HciNode) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *HciNode) GetSerial() string {
+	if x != nil {
+		return x.Serial
+	}
+	return ""
+}
+
+func (x *HciNode) GetClusterName() string {
+	if x != nil {
+		return x.ClusterName
+	}
+	return ""
+}
+
+func (x *HciNode) GetOs() *ApplianceOs {
+	if x != nil {
+		return x.Os
+	}
+	return nil
+}
+
+func (x *HciNode) GetHypervisor() *OsInfo {
+	if x != nil {
+		return x.Hypervisor
+	}
+	return nil
+}
+
+func (x *HciNode) GetCpuCores() int64 {
+	if x != nil {
+		return x.CpuCores
+	}
+	return 0
+}
+
+func (x *HciNode) GetMemoryGb() int64 {
+	if x != nil {
+		return x.MemoryGb
+	}
+	return 0
+}
+
+func (x *HciNode) GetDrives() []*StorageDrive {
+	if x != nil {
+		return x.Drives
+	}
+	return nil
+}
+
+func (x *HciNode) GetManagementInterface() *NetworkInterface {
+	if x != nil {
+		return x.ManagementInterface
+	}
+	return nil
+}
+
+// Mainframe is an IBM Z mainframe.
+type Mainframe struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Host name, unique among the mainframes.
+	Hostname string `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	// Fully qualified domain name.
+	Fqdn string `protobuf:"bytes,2,opt,name=fqdn,proto3" json:"fqdn,omitempty"`
+	// Hardware vendor, "IBM".
+	Vendor string `protobuf:"bytes,3,opt,name=vendor,proto3" json:"vendor,omitempty"`
+	// Machine type, such as "3931".
+	MachineType string `protobuf:"bytes,4,opt,name=machine_type,json=machineType,proto3" json:"machine_type,omitempty"`
+	// Hardware model, such as "z16 A01".
+	Model string `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
+	// Capacity identifier, such as "705" for five full-speed CPs.
+	CapacityModel string `protobuf:"bytes,6,opt,name=capacity_model,json=capacityModel,proto3" json:"capacity_model,omitempty"`
+	// Serial number as z/OS displays it, such as "0000000FD77D".
+	Serial string `protobuf:"bytes,7,opt,name=serial,proto3" json:"serial,omitempty"`
+	// Number of general purpose processors.
+	Cps int64 `protobuf:"varint,8,opt,name=cps,proto3" json:"cps,omitempty"`
+	// Number of zIIPs.
+	Ziips int64 `protobuf:"varint,9,opt,name=ziips,proto3" json:"ziips,omitempty"`
+	// Number of IFLs, the processors for Linux and z/VM.
+	Ifls int64 `protobuf:"varint,10,opt,name=ifls,proto3" json:"ifls,omitempty"`
+	// Memory in GiB.
+	MemoryGb int64 `protobuf:"varint,11,opt,name=memory_gb,json=memoryGb,proto3" json:"memory_gb,omitempty"`
+	// Name of the sysplex the z/OS partitions form.
+	Sysplex string `protobuf:"bytes,12,opt,name=sysplex,proto3" json:"sysplex,omitempty"`
+	// Logical partitions.
+	Lpars []*Lpar `protobuf:"bytes,13,rep,name=lpars,proto3" json:"lpars,omitempty"`
+	// Management port. Its name is empty when the vendor does not document one.
+	ManagementInterface *NetworkInterface `protobuf:"bytes,14,opt,name=management_interface,json=managementInterface,proto3" json:"management_interface,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *Mainframe) Reset() {
+	*x = Mainframe{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Mainframe) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Mainframe) ProtoMessage() {}
+
+func (x *Mainframe) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Mainframe.ProtoReflect.Descriptor instead.
+func (*Mainframe) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *Mainframe) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *Mainframe) GetFqdn() string {
+	if x != nil {
+		return x.Fqdn
+	}
+	return ""
+}
+
+func (x *Mainframe) GetVendor() string {
+	if x != nil {
+		return x.Vendor
+	}
+	return ""
+}
+
+func (x *Mainframe) GetMachineType() string {
+	if x != nil {
+		return x.MachineType
+	}
+	return ""
+}
+
+func (x *Mainframe) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *Mainframe) GetCapacityModel() string {
+	if x != nil {
+		return x.CapacityModel
+	}
+	return ""
+}
+
+func (x *Mainframe) GetSerial() string {
+	if x != nil {
+		return x.Serial
+	}
+	return ""
+}
+
+func (x *Mainframe) GetCps() int64 {
+	if x != nil {
+		return x.Cps
+	}
+	return 0
+}
+
+func (x *Mainframe) GetZiips() int64 {
+	if x != nil {
+		return x.Ziips
+	}
+	return 0
+}
+
+func (x *Mainframe) GetIfls() int64 {
+	if x != nil {
+		return x.Ifls
+	}
+	return 0
+}
+
+func (x *Mainframe) GetMemoryGb() int64 {
+	if x != nil {
+		return x.MemoryGb
+	}
+	return 0
+}
+
+func (x *Mainframe) GetSysplex() string {
+	if x != nil {
+		return x.Sysplex
+	}
+	return ""
+}
+
+func (x *Mainframe) GetLpars() []*Lpar {
+	if x != nil {
+		return x.Lpars
+	}
+	return nil
+}
+
+func (x *Mainframe) GetManagementInterface() *NetworkInterface {
+	if x != nil {
+		return x.ManagementInterface
+	}
+	return nil
+}
+
+// Lpar is a logical partition of a mainframe.
+type Lpar struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Partition name, up to 8 characters.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Operating system.
+	Os *ApplianceOs `protobuf:"bytes,2,opt,name=os,proto3" json:"os,omitempty"`
+	// Number of logical processors.
+	LogicalProcessors int64 `protobuf:"varint,3,opt,name=logical_processors,json=logicalProcessors,proto3" json:"logical_processors,omitempty"`
+	// Memory in GiB.
+	MemoryGb      int64 `protobuf:"varint,4,opt,name=memory_gb,json=memoryGb,proto3" json:"memory_gb,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Lpar) Reset() {
+	*x = Lpar{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Lpar) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Lpar) ProtoMessage() {}
+
+func (x *Lpar) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Lpar.ProtoReflect.Descriptor instead.
+func (*Lpar) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *Lpar) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Lpar) GetOs() *ApplianceOs {
+	if x != nil {
+		return x.Os
+	}
+	return nil
+}
+
+func (x *Lpar) GetLogicalProcessors() int64 {
+	if x != nil {
+		return x.LogicalProcessors
+	}
+	return 0
+}
+
+func (x *Lpar) GetMemoryGb() int64 {
+	if x != nil {
+		return x.MemoryGb
+	}
+	return 0
+}
+
+// EdgeGateway is a gateway between field devices and the network.
+type EdgeGateway struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Host name, unique among the edge gateways.
+	Hostname string `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	// Fully qualified domain name.
+	Fqdn string `protobuf:"bytes,2,opt,name=fqdn,proto3" json:"fqdn,omitempty"`
+	// Hardware vendor, such as "Cisco".
+	Vendor string `protobuf:"bytes,3,opt,name=vendor,proto3" json:"vendor,omitempty"`
+	// Hardware model.
+	Model string `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	// Serial number.
+	Serial string `protobuf:"bytes,5,opt,name=serial,proto3" json:"serial,omitempty"`
+	// Embedded operating system.
+	Os *ApplianceOs `protobuf:"bytes,6,opt,name=os,proto3" json:"os,omitempty"`
+	// Protocols spoken to field devices: "dnp3", "iec-101" or
+	// "iec-104".
+	Protocols []string `protobuf:"bytes,7,rep,name=protocols,proto3" json:"protocols,omitempty"`
+	// "ethernet" or "lte".
+	Uplink string `protobuf:"bytes,8,opt,name=uplink,proto3" json:"uplink,omitempty"`
+	// Management port. Its name is empty when the vendor does not document one.
+	ManagementInterface *NetworkInterface `protobuf:"bytes,10,opt,name=management_interface,json=managementInterface,proto3" json:"management_interface,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *EdgeGateway) Reset() {
+	*x = EdgeGateway{}
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EdgeGateway) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EdgeGateway) ProtoMessage() {}
+
+func (x *EdgeGateway) ProtoReflect() protoreflect.Message {
+	mi := &file_blitz_environment_v1_environment_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EdgeGateway.ProtoReflect.Descriptor instead.
+func (*EdgeGateway) Descriptor() ([]byte, []int) {
+	return file_blitz_environment_v1_environment_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *EdgeGateway) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *EdgeGateway) GetFqdn() string {
+	if x != nil {
+		return x.Fqdn
+	}
+	return ""
+}
+
+func (x *EdgeGateway) GetVendor() string {
+	if x != nil {
+		return x.Vendor
+	}
+	return ""
+}
+
+func (x *EdgeGateway) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *EdgeGateway) GetSerial() string {
+	if x != nil {
+		return x.Serial
+	}
+	return ""
+}
+
+func (x *EdgeGateway) GetOs() *ApplianceOs {
+	if x != nil {
+		return x.Os
+	}
+	return nil
+}
+
+func (x *EdgeGateway) GetProtocols() []string {
+	if x != nil {
+		return x.Protocols
+	}
+	return nil
+}
+
+func (x *EdgeGateway) GetUplink() string {
+	if x != nil {
+		return x.Uplink
+	}
+	return ""
+}
+
+func (x *EdgeGateway) GetManagementInterface() *NetworkInterface {
+	if x != nil {
+		return x.ManagementInterface
+	}
+	return nil
+}
+
 var File_blitz_environment_v1_environment_proto protoreflect.FileDescriptor
 
 const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"\n" +
-	"&blitz/environment/v1/environment.proto\x12\x14blitz.environment.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa9\x04\n" +
+	"&blitz/environment/v1/environment.proto\x12\x14blitz.environment.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8a\a\n" +
 	"\vEnvironment\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\rR\rschemaVersion\x12G\n" +
 	"\rtrace_context\x18\x02 \x01(\v2\".blitz.environment.v1.TraceContextR\ftraceContext\x124\n" +
@@ -2786,7 +3632,14 @@ const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"\x06groups\x18\r \x03(\v2\x1b.blitz.environment.v1.GroupR\x06groups\x126\n" +
 	"\asystems\x18\x0e \x03(\v2\x1c.blitz.environment.v1.SystemR\asystems\x12L\n" +
 	"\x0fstorage_systems\x18\x0f \x03(\v2#.blitz.environment.v1.StorageSystemR\x0estorageSystems\x12L\n" +
-	"\x0fnetwork_systems\x18\x10 \x03(\v2#.blitz.environment.v1.NetworkSystemR\x0enetworkSystems\"P\n" +
+	"\x0fnetwork_systems\x18\x10 \x03(\v2#.blitz.environment.v1.NetworkSystemR\x0enetworkSystems\x12F\n" +
+	"\robject_stores\x18\x14 \x03(\v2!.blitz.environment.v1.ObjectStoreR\fobjectStores\x12R\n" +
+	"\x11backup_appliances\x18\x15 \x03(\v2%.blitz.environment.v1.BackupApplianceR\x10backupAppliances\x12:\n" +
+	"\thci_nodes\x18\x16 \x03(\v2\x1d.blitz.environment.v1.HciNodeR\bhciNodes\x12?\n" +
+	"\n" +
+	"mainframes\x18\x17 \x03(\v2\x1f.blitz.environment.v1.MainframeR\n" +
+	"mainframes\x12F\n" +
+	"\redge_gateways\x18\x18 \x03(\v2!.blitz.environment.v1.EdgeGatewayR\fedgeGateways\"P\n" +
 	"\fTraceContext\x12 \n" +
 	"\vtraceparent\x18\x01 \x01(\tR\vtraceparent\x12\x1e\n" +
 	"\n" +
@@ -3024,7 +3877,81 @@ const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"\aforward\x18\x01 \x01(\bR\aforward\x12\x18\n" +
 	"\areverse\x18\x02 \x01(\bR\areverse\"\x1d\n" +
 	"\x03Dpi\x12\x16\n" +
-	"\x06engine\x18\x01 \x01(\tR\x06engineBDZBgithub.com/observiq/blitz/proto/blitz/environment/v1;environmentv1b\x06proto3"
+	"\x06engine\x18\x01 \x01(\tR\x06engine\"\xb4\x03\n" +
+	"\vObjectStore\x12\x1a\n" +
+	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x12\n" +
+	"\x04fqdn\x18\x02 \x01(\tR\x04fqdn\x12\x16\n" +
+	"\x06vendor\x18\x03 \x01(\tR\x06vendor\x12\x14\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model\x121\n" +
+	"\x02os\x18\x06 \x01(\v2!.blitz.environment.v1.ApplianceOsR\x02os\x12\x1f\n" +
+	"\vs3_endpoint\x18\a \x01(\tR\n" +
+	"s3Endpoint\x12\x18\n" +
+	"\abuckets\x18\b \x01(\x03R\abuckets\x12A\n" +
+	"\bcapacity\x18\t \x01(\v2%.blitz.environment.v1.StorageCapacityR\bcapacity\x12;\n" +
+	"\x05nodes\x18\n" +
+	" \x03(\v2%.blitz.environment.v1.ObjectStoreNodeR\x05nodes\x12Y\n" +
+	"\x14management_interface\x18\v \x01(\v2&.blitz.environment.v1.NetworkInterfaceR\x13managementInterface\"=\n" +
+	"\x0fObjectStoreNode\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06drives\x18\x03 \x01(\x03R\x06drives\"\xf6\x02\n" +
+	"\x0fBackupAppliance\x12\x1a\n" +
+	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x12\n" +
+	"\x04fqdn\x18\x02 \x01(\tR\x04fqdn\x12\x16\n" +
+	"\x06vendor\x18\x03 \x01(\tR\x06vendor\x12\x14\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model\x12\x16\n" +
+	"\x06serial\x18\x05 \x01(\tR\x06serial\x121\n" +
+	"\x02os\x18\x06 \x01(\v2!.blitz.environment.v1.ApplianceOsR\x02os\x12\x1c\n" +
+	"\tprotocols\x18\a \x03(\tR\tprotocols\x12A\n" +
+	"\bcapacity\x18\b \x01(\v2%.blitz.environment.v1.StorageCapacityR\bcapacity\x12Y\n" +
+	"\x14management_interface\x18\t \x01(\v2&.blitz.environment.v1.NetworkInterfaceR\x13managementInterface\"\xe4\x03\n" +
+	"\aHciNode\x12\x1a\n" +
+	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x12\n" +
+	"\x04fqdn\x18\x02 \x01(\tR\x04fqdn\x12\x16\n" +
+	"\x06vendor\x18\x03 \x01(\tR\x06vendor\x12\x14\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model\x12\x16\n" +
+	"\x06serial\x18\x05 \x01(\tR\x06serial\x12!\n" +
+	"\fcluster_name\x18\b \x01(\tR\vclusterName\x121\n" +
+	"\x02os\x18\t \x01(\v2!.blitz.environment.v1.ApplianceOsR\x02os\x12<\n" +
+	"\n" +
+	"hypervisor\x18\n" +
+	" \x01(\v2\x1c.blitz.environment.v1.OsInfoR\n" +
+	"hypervisor\x12\x1b\n" +
+	"\tcpu_cores\x18\v \x01(\x03R\bcpuCores\x12\x1b\n" +
+	"\tmemory_gb\x18\f \x01(\x03R\bmemoryGb\x12:\n" +
+	"\x06drives\x18\r \x03(\v2\".blitz.environment.v1.StorageDriveR\x06drives\x12Y\n" +
+	"\x14management_interface\x18\x0e \x01(\v2&.blitz.environment.v1.NetworkInterfaceR\x13managementInterface\"\xcb\x03\n" +
+	"\tMainframe\x12\x1a\n" +
+	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x12\n" +
+	"\x04fqdn\x18\x02 \x01(\tR\x04fqdn\x12\x16\n" +
+	"\x06vendor\x18\x03 \x01(\tR\x06vendor\x12!\n" +
+	"\fmachine_type\x18\x04 \x01(\tR\vmachineType\x12\x14\n" +
+	"\x05model\x18\x05 \x01(\tR\x05model\x12%\n" +
+	"\x0ecapacity_model\x18\x06 \x01(\tR\rcapacityModel\x12\x16\n" +
+	"\x06serial\x18\a \x01(\tR\x06serial\x12\x10\n" +
+	"\x03cps\x18\b \x01(\x03R\x03cps\x12\x14\n" +
+	"\x05ziips\x18\t \x01(\x03R\x05ziips\x12\x12\n" +
+	"\x04ifls\x18\n" +
+	" \x01(\x03R\x04ifls\x12\x1b\n" +
+	"\tmemory_gb\x18\v \x01(\x03R\bmemoryGb\x12\x18\n" +
+	"\asysplex\x18\f \x01(\tR\asysplex\x120\n" +
+	"\x05lpars\x18\r \x03(\v2\x1a.blitz.environment.v1.LparR\x05lpars\x12Y\n" +
+	"\x14management_interface\x18\x0e \x01(\v2&.blitz.environment.v1.NetworkInterfaceR\x13managementInterface\"\x99\x01\n" +
+	"\x04Lpar\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x121\n" +
+	"\x02os\x18\x02 \x01(\v2!.blitz.environment.v1.ApplianceOsR\x02os\x12-\n" +
+	"\x12logical_processors\x18\x03 \x01(\x03R\x11logicalProcessors\x12\x1b\n" +
+	"\tmemory_gb\x18\x04 \x01(\x03R\bmemoryGb\"\xc7\x02\n" +
+	"\vEdgeGateway\x12\x1a\n" +
+	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x12\n" +
+	"\x04fqdn\x18\x02 \x01(\tR\x04fqdn\x12\x16\n" +
+	"\x06vendor\x18\x03 \x01(\tR\x06vendor\x12\x14\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model\x12\x16\n" +
+	"\x06serial\x18\x05 \x01(\tR\x06serial\x121\n" +
+	"\x02os\x18\x06 \x01(\v2!.blitz.environment.v1.ApplianceOsR\x02os\x12\x1c\n" +
+	"\tprotocols\x18\a \x03(\tR\tprotocols\x12\x16\n" +
+	"\x06uplink\x18\b \x01(\tR\x06uplink\x12Y\n" +
+	"\x14management_interface\x18\n" +
+	" \x01(\v2&.blitz.environment.v1.NetworkInterfaceR\x13managementInterfaceBDZBgithub.com/observiq/blitz/proto/blitz/environment/v1;environmentv1b\x06proto3"
 
 var (
 	file_blitz_environment_v1_environment_proto_rawDescOnce sync.Once
@@ -3038,7 +3965,7 @@ func file_blitz_environment_v1_environment_proto_rawDescGZIP() []byte {
 	return file_blitz_environment_v1_environment_proto_rawDescData
 }
 
-var file_blitz_environment_v1_environment_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_blitz_environment_v1_environment_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
 var file_blitz_environment_v1_environment_proto_goTypes = []any{
 	(*Environment)(nil),           // 0: blitz.environment.v1.Environment
 	(*TraceContext)(nil),          // 1: blitz.environment.v1.TraceContext
@@ -3070,7 +3997,14 @@ var file_blitz_environment_v1_environment_proto_goTypes = []any{
 	(*WanOptimization)(nil),       // 27: blitz.environment.v1.WanOptimization
 	(*Proxy)(nil),                 // 28: blitz.environment.v1.Proxy
 	(*Dpi)(nil),                   // 29: blitz.environment.v1.Dpi
-	(*timestamppb.Timestamp)(nil), // 30: google.protobuf.Timestamp
+	(*ObjectStore)(nil),           // 30: blitz.environment.v1.ObjectStore
+	(*ObjectStoreNode)(nil),       // 31: blitz.environment.v1.ObjectStoreNode
+	(*BackupAppliance)(nil),       // 32: blitz.environment.v1.BackupAppliance
+	(*HciNode)(nil),               // 33: blitz.environment.v1.HciNode
+	(*Mainframe)(nil),             // 34: blitz.environment.v1.Mainframe
+	(*Lpar)(nil),                  // 35: blitz.environment.v1.Lpar
+	(*EdgeGateway)(nil),           // 36: blitz.environment.v1.EdgeGateway
+	(*timestamppb.Timestamp)(nil), // 37: google.protobuf.Timestamp
 }
 var file_blitz_environment_v1_environment_proto_depIdxs = []int32{
 	1,  // 0: blitz.environment.v1.Environment.trace_context:type_name -> blitz.environment.v1.TraceContext
@@ -3081,41 +4015,62 @@ var file_blitz_environment_v1_environment_proto_depIdxs = []int32{
 	7,  // 5: blitz.environment.v1.Environment.systems:type_name -> blitz.environment.v1.System
 	15, // 6: blitz.environment.v1.Environment.storage_systems:type_name -> blitz.environment.v1.StorageSystem
 	20, // 7: blitz.environment.v1.Environment.network_systems:type_name -> blitz.environment.v1.NetworkSystem
-	3,  // 8: blitz.environment.v1.Domain.ca:type_name -> blitz.environment.v1.CertAuthority
-	30, // 9: blitz.environment.v1.CertAuthority.valid_from:type_name -> google.protobuf.Timestamp
-	30, // 10: blitz.environment.v1.CertAuthority.valid_to:type_name -> google.protobuf.Timestamp
-	8,  // 11: blitz.environment.v1.System.os_info:type_name -> blitz.environment.v1.OsInfo
-	9,  // 12: blitz.environment.v1.System.interfaces:type_name -> blitz.environment.v1.NetworkInterface
-	10, // 13: blitz.environment.v1.System.cert:type_name -> blitz.environment.v1.Certificate
-	11, // 14: blitz.environment.v1.System.image:type_name -> blitz.environment.v1.HostImage
-	12, // 15: blitz.environment.v1.System.services:type_name -> blitz.environment.v1.Service
-	13, // 16: blitz.environment.v1.System.applications:type_name -> blitz.environment.v1.Application
-	30, // 17: blitz.environment.v1.Certificate.valid_from:type_name -> google.protobuf.Timestamp
-	30, // 18: blitz.environment.v1.Certificate.valid_to:type_name -> google.protobuf.Timestamp
-	14, // 19: blitz.environment.v1.StorageSystem.os:type_name -> blitz.environment.v1.ApplianceOs
-	16, // 20: blitz.environment.v1.StorageSystem.capacity:type_name -> blitz.environment.v1.StorageCapacity
-	17, // 21: blitz.environment.v1.StorageSystem.controllers:type_name -> blitz.environment.v1.StorageController
-	18, // 22: blitz.environment.v1.StorageSystem.shelves:type_name -> blitz.environment.v1.StorageShelf
-	19, // 23: blitz.environment.v1.StorageSystem.drives:type_name -> blitz.environment.v1.StorageDrive
-	9,  // 24: blitz.environment.v1.StorageSystem.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	19, // 25: blitz.environment.v1.StorageShelf.drives:type_name -> blitz.environment.v1.StorageDrive
-	14, // 26: blitz.environment.v1.NetworkSystem.os:type_name -> blitz.environment.v1.ApplianceOs
-	9,  // 27: blitz.environment.v1.NetworkSystem.interfaces:type_name -> blitz.environment.v1.NetworkInterface
-	9,  // 28: blitz.environment.v1.NetworkSystem.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	21, // 29: blitz.environment.v1.NetworkSystem.l2_switching:type_name -> blitz.environment.v1.L2Switching
-	22, // 30: blitz.environment.v1.NetworkSystem.l3_routing:type_name -> blitz.environment.v1.L3Routing
-	23, // 31: blitz.environment.v1.NetworkSystem.firewall:type_name -> blitz.environment.v1.Firewall
-	24, // 32: blitz.environment.v1.NetworkSystem.load_balancing:type_name -> blitz.environment.v1.LoadBalancing
-	25, // 33: blitz.environment.v1.NetworkSystem.wireless:type_name -> blitz.environment.v1.Wireless
-	26, // 34: blitz.environment.v1.NetworkSystem.vpn_termination:type_name -> blitz.environment.v1.VpnTermination
-	27, // 35: blitz.environment.v1.NetworkSystem.wan_optimization:type_name -> blitz.environment.v1.WanOptimization
-	28, // 36: blitz.environment.v1.NetworkSystem.proxy:type_name -> blitz.environment.v1.Proxy
-	29, // 37: blitz.environment.v1.NetworkSystem.dpi:type_name -> blitz.environment.v1.Dpi
-	38, // [38:38] is the sub-list for method output_type
-	38, // [38:38] is the sub-list for method input_type
-	38, // [38:38] is the sub-list for extension type_name
-	38, // [38:38] is the sub-list for extension extendee
-	0,  // [0:38] is the sub-list for field type_name
+	30, // 8: blitz.environment.v1.Environment.object_stores:type_name -> blitz.environment.v1.ObjectStore
+	32, // 9: blitz.environment.v1.Environment.backup_appliances:type_name -> blitz.environment.v1.BackupAppliance
+	33, // 10: blitz.environment.v1.Environment.hci_nodes:type_name -> blitz.environment.v1.HciNode
+	34, // 11: blitz.environment.v1.Environment.mainframes:type_name -> blitz.environment.v1.Mainframe
+	36, // 12: blitz.environment.v1.Environment.edge_gateways:type_name -> blitz.environment.v1.EdgeGateway
+	3,  // 13: blitz.environment.v1.Domain.ca:type_name -> blitz.environment.v1.CertAuthority
+	37, // 14: blitz.environment.v1.CertAuthority.valid_from:type_name -> google.protobuf.Timestamp
+	37, // 15: blitz.environment.v1.CertAuthority.valid_to:type_name -> google.protobuf.Timestamp
+	8,  // 16: blitz.environment.v1.System.os_info:type_name -> blitz.environment.v1.OsInfo
+	9,  // 17: blitz.environment.v1.System.interfaces:type_name -> blitz.environment.v1.NetworkInterface
+	10, // 18: blitz.environment.v1.System.cert:type_name -> blitz.environment.v1.Certificate
+	11, // 19: blitz.environment.v1.System.image:type_name -> blitz.environment.v1.HostImage
+	12, // 20: blitz.environment.v1.System.services:type_name -> blitz.environment.v1.Service
+	13, // 21: blitz.environment.v1.System.applications:type_name -> blitz.environment.v1.Application
+	37, // 22: blitz.environment.v1.Certificate.valid_from:type_name -> google.protobuf.Timestamp
+	37, // 23: blitz.environment.v1.Certificate.valid_to:type_name -> google.protobuf.Timestamp
+	14, // 24: blitz.environment.v1.StorageSystem.os:type_name -> blitz.environment.v1.ApplianceOs
+	16, // 25: blitz.environment.v1.StorageSystem.capacity:type_name -> blitz.environment.v1.StorageCapacity
+	17, // 26: blitz.environment.v1.StorageSystem.controllers:type_name -> blitz.environment.v1.StorageController
+	18, // 27: blitz.environment.v1.StorageSystem.shelves:type_name -> blitz.environment.v1.StorageShelf
+	19, // 28: blitz.environment.v1.StorageSystem.drives:type_name -> blitz.environment.v1.StorageDrive
+	9,  // 29: blitz.environment.v1.StorageSystem.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	19, // 30: blitz.environment.v1.StorageShelf.drives:type_name -> blitz.environment.v1.StorageDrive
+	14, // 31: blitz.environment.v1.NetworkSystem.os:type_name -> blitz.environment.v1.ApplianceOs
+	9,  // 32: blitz.environment.v1.NetworkSystem.interfaces:type_name -> blitz.environment.v1.NetworkInterface
+	9,  // 33: blitz.environment.v1.NetworkSystem.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	21, // 34: blitz.environment.v1.NetworkSystem.l2_switching:type_name -> blitz.environment.v1.L2Switching
+	22, // 35: blitz.environment.v1.NetworkSystem.l3_routing:type_name -> blitz.environment.v1.L3Routing
+	23, // 36: blitz.environment.v1.NetworkSystem.firewall:type_name -> blitz.environment.v1.Firewall
+	24, // 37: blitz.environment.v1.NetworkSystem.load_balancing:type_name -> blitz.environment.v1.LoadBalancing
+	25, // 38: blitz.environment.v1.NetworkSystem.wireless:type_name -> blitz.environment.v1.Wireless
+	26, // 39: blitz.environment.v1.NetworkSystem.vpn_termination:type_name -> blitz.environment.v1.VpnTermination
+	27, // 40: blitz.environment.v1.NetworkSystem.wan_optimization:type_name -> blitz.environment.v1.WanOptimization
+	28, // 41: blitz.environment.v1.NetworkSystem.proxy:type_name -> blitz.environment.v1.Proxy
+	29, // 42: blitz.environment.v1.NetworkSystem.dpi:type_name -> blitz.environment.v1.Dpi
+	14, // 43: blitz.environment.v1.ObjectStore.os:type_name -> blitz.environment.v1.ApplianceOs
+	16, // 44: blitz.environment.v1.ObjectStore.capacity:type_name -> blitz.environment.v1.StorageCapacity
+	31, // 45: blitz.environment.v1.ObjectStore.nodes:type_name -> blitz.environment.v1.ObjectStoreNode
+	9,  // 46: blitz.environment.v1.ObjectStore.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	14, // 47: blitz.environment.v1.BackupAppliance.os:type_name -> blitz.environment.v1.ApplianceOs
+	16, // 48: blitz.environment.v1.BackupAppliance.capacity:type_name -> blitz.environment.v1.StorageCapacity
+	9,  // 49: blitz.environment.v1.BackupAppliance.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	14, // 50: blitz.environment.v1.HciNode.os:type_name -> blitz.environment.v1.ApplianceOs
+	8,  // 51: blitz.environment.v1.HciNode.hypervisor:type_name -> blitz.environment.v1.OsInfo
+	19, // 52: blitz.environment.v1.HciNode.drives:type_name -> blitz.environment.v1.StorageDrive
+	9,  // 53: blitz.environment.v1.HciNode.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	35, // 54: blitz.environment.v1.Mainframe.lpars:type_name -> blitz.environment.v1.Lpar
+	9,  // 55: blitz.environment.v1.Mainframe.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	14, // 56: blitz.environment.v1.Lpar.os:type_name -> blitz.environment.v1.ApplianceOs
+	14, // 57: blitz.environment.v1.EdgeGateway.os:type_name -> blitz.environment.v1.ApplianceOs
+	9,  // 58: blitz.environment.v1.EdgeGateway.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	59, // [59:59] is the sub-list for method output_type
+	59, // [59:59] is the sub-list for method input_type
+	59, // [59:59] is the sub-list for extension type_name
+	59, // [59:59] is the sub-list for extension extendee
+	0,  // [0:59] is the sub-list for field type_name
 }
 
 func init() { file_blitz_environment_v1_environment_proto_init() }
@@ -3129,7 +4084,7 @@ func file_blitz_environment_v1_environment_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_blitz_environment_v1_environment_proto_rawDesc), len(file_blitz_environment_v1_environment_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   30,
+			NumMessages:   37,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

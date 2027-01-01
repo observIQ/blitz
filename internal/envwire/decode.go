@@ -38,6 +38,12 @@ func (d *decoder) environment(pb *environmentv1.Environment) *datagen.Environmen
 		Systems:        pointers(c, "systems", pb.GetSystems(), d.system),
 		StorageSystems: pointers(c, "storage_systems", pb.GetStorageSystems(), d.storageSystem),
 		NetworkSystems: pointers(c, "network_systems", pb.GetNetworkSystems(), d.networkSystem),
+
+		ObjectStores:     pointers(c, "object_stores", pb.GetObjectStores(), d.objectStore),
+		BackupAppliances: pointers(c, "backup_appliances", pb.GetBackupAppliances(), d.backupAppliance),
+		HCINodes:         pointers(c, "hci_nodes", pb.GetHciNodes(), d.hciNode),
+		Mainframes:       pointers(c, "mainframes", pb.GetMainframes(), d.mainframe),
+		EdgeGateways:     pointers(c, "edge_gateways", pb.GetEdgeGateways(), d.edgeGateway),
 	}
 }
 
@@ -199,25 +205,29 @@ func decodeApplianceOS(pb *environmentv1.ApplianceOs) *datagen.ApplianceOS {
 func (d *decoder) storageSystem(pb *environmentv1.StorageSystem) *datagen.StorageSystemIdentity {
 	c := &d.converter
 	return &datagen.StorageSystemIdentity{
-		Vendor: datagen.StorageVendor(pb.GetVendor()),
-		Model:  pb.GetModel(),
-		Serial: pb.GetSerial(),
-		OS:     optional(pb.GetOs(), decodeApplianceOS),
-		WWN:    pb.GetWwn(),
-		IQN:    pb.GetIqn(),
-		WWPN:   texts(pb.GetWwpn()),
-		NAA:    pb.GetNaa(),
-		Capacity: datagen.StorageCapacity{
-			RawCapacityTB:       pb.GetCapacity().GetRawCapacityTb(),
-			UsableCapacityTB:    pb.GetCapacity().GetUsableCapacityTb(),
-			EffectiveCapacityTB: pb.GetCapacity().GetEffectiveCapacityTb(),
-			DataReductionRatio:  pb.GetCapacity().GetDataReductionRatio(),
-		},
+		Vendor:              datagen.StorageVendor(pb.GetVendor()),
+		Model:               pb.GetModel(),
+		Serial:              pb.GetSerial(),
+		OS:                  optional(pb.GetOs(), decodeApplianceOS),
+		WWN:                 pb.GetWwn(),
+		IQN:                 pb.GetIqn(),
+		WWPN:                texts(pb.GetWwpn()),
+		NAA:                 pb.GetNaa(),
+		Capacity:            decodeStorageCapacity(pb.GetCapacity()),
 		Controllers:         pointers(c, "controllers", pb.GetControllers(), decodeStorageController),
 		Shelves:             pointers(c, "shelves", pb.GetShelves(), d.storageShelf),
 		Drives:              pointers(c, "drives", pb.GetDrives(), decodeStorageDrive),
 		AdminUserRef:        d.user("storage_systems.admin_username", pb.GetAdminUsername()),
 		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
+	}
+}
+
+func decodeStorageCapacity(pb *environmentv1.StorageCapacity) datagen.StorageCapacity {
+	return datagen.StorageCapacity{
+		RawCapacityTB:       pb.GetRawCapacityTb(),
+		UsableCapacityTB:    pb.GetUsableCapacityTb(),
+		EffectiveCapacityTB: pb.GetEffectiveCapacityTb(),
+		DataReductionRatio:  pb.GetDataReductionRatio(),
 	}
 }
 
@@ -336,4 +346,99 @@ func decodeProxy(pb *environmentv1.Proxy) *datagen.ProxyCapability {
 
 func decodeDPI(pb *environmentv1.Dpi) *datagen.DPICapability {
 	return &datagen.DPICapability{Engine: pb.GetEngine()}
+}
+
+func (d *decoder) objectStore(pb *environmentv1.ObjectStore) *datagen.ObjectStoreIdentity {
+	return &datagen.ObjectStoreIdentity{
+		Hostname:            pb.GetHostname(),
+		FQDN:                pb.GetFqdn(),
+		Vendor:              datagen.ApplianceVendor(pb.GetVendor()),
+		Model:               pb.GetModel(),
+		OS:                  optional(pb.GetOs(), decodeApplianceOS),
+		S3Endpoint:          pb.GetS3Endpoint(),
+		Buckets:             d.int("object_stores.buckets", pb.GetBuckets()),
+		Capacity:            decodeStorageCapacity(pb.GetCapacity()),
+		Nodes:               pointers(&d.converter, "nodes", pb.GetNodes(), d.objectStoreNode),
+		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
+	}
+}
+
+func (d *decoder) objectStoreNode(pb *environmentv1.ObjectStoreNode) datagen.ObjectStoreNode {
+	return datagen.ObjectStoreNode{
+		Name:   pb.GetName(),
+		Drives: d.int("nodes.drives", pb.GetDrives()),
+	}
+}
+
+func (d *decoder) backupAppliance(pb *environmentv1.BackupAppliance) *datagen.BackupApplianceIdentity {
+	return &datagen.BackupApplianceIdentity{
+		Hostname:            pb.GetHostname(),
+		FQDN:                pb.GetFqdn(),
+		Vendor:              datagen.ApplianceVendor(pb.GetVendor()),
+		Model:               pb.GetModel(),
+		Serial:              pb.GetSerial(),
+		OS:                  optional(pb.GetOs(), decodeApplianceOS),
+		Protocols:           texts(pb.GetProtocols()),
+		Capacity:            decodeStorageCapacity(pb.GetCapacity()),
+		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
+	}
+}
+
+func (d *decoder) hciNode(pb *environmentv1.HciNode) *datagen.HCINodeIdentity {
+	return &datagen.HCINodeIdentity{
+		Hostname:            pb.GetHostname(),
+		FQDN:                pb.GetFqdn(),
+		Vendor:              datagen.ApplianceVendor(pb.GetVendor()),
+		Model:               pb.GetModel(),
+		Serial:              pb.GetSerial(),
+		ClusterName:         pb.GetClusterName(),
+		OS:                  optional(pb.GetOs(), decodeApplianceOS),
+		Hypervisor:          decodeOSInfo(pb.GetHypervisor()),
+		CPUCores:            d.int("hci_nodes.cpu_cores", pb.GetCpuCores()),
+		MemoryGB:            d.int("hci_nodes.memory_gb", pb.GetMemoryGb()),
+		Drives:              pointers(&d.converter, "drives", pb.GetDrives(), decodeStorageDrive),
+		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
+	}
+}
+
+func (d *decoder) mainframe(pb *environmentv1.Mainframe) *datagen.MainframeIdentity {
+	return &datagen.MainframeIdentity{
+		Hostname:            pb.GetHostname(),
+		FQDN:                pb.GetFqdn(),
+		Vendor:              datagen.ApplianceVendor(pb.GetVendor()),
+		MachineType:         pb.GetMachineType(),
+		Model:               pb.GetModel(),
+		CapacityModel:       pb.GetCapacityModel(),
+		Serial:              pb.GetSerial(),
+		CPs:                 d.int("mainframes.cps", pb.GetCps()),
+		ZIIPs:               d.int("mainframes.ziips", pb.GetZiips()),
+		IFLs:                d.int("mainframes.ifls", pb.GetIfls()),
+		MemoryGB:            d.int("mainframes.memory_gb", pb.GetMemoryGb()),
+		Sysplex:             pb.GetSysplex(),
+		LPARs:               pointers(&d.converter, "lpars", pb.GetLpars(), d.lpar),
+		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
+	}
+}
+
+func (d *decoder) lpar(pb *environmentv1.Lpar) datagen.LPARIdentity {
+	return datagen.LPARIdentity{
+		Name:              pb.GetName(),
+		OS:                optional(pb.GetOs(), decodeApplianceOS),
+		LogicalProcessors: d.int("lpars.logical_processors", pb.GetLogicalProcessors()),
+		MemoryGB:          d.int("lpars.memory_gb", pb.GetMemoryGb()),
+	}
+}
+
+func (d *decoder) edgeGateway(pb *environmentv1.EdgeGateway) *datagen.EdgeGatewayIdentity {
+	return &datagen.EdgeGatewayIdentity{
+		Hostname:            pb.GetHostname(),
+		FQDN:                pb.GetFqdn(),
+		Vendor:              datagen.ApplianceVendor(pb.GetVendor()),
+		Model:               pb.GetModel(),
+		Serial:              pb.GetSerial(),
+		OS:                  optional(pb.GetOs(), decodeApplianceOS),
+		Protocols:           texts(pb.GetProtocols()),
+		Uplink:              pb.GetUplink(),
+		ManagementInterface: optional(pb.GetManagementInterface(), d.networkInterface),
+	}
 }
