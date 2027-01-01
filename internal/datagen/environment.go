@@ -305,8 +305,9 @@ var (
 // time servers and every machine's clock, IdentityPhysicalLocations for where
 // every machine sits, IdentitySecurity for accounts, credentials, certificates
 // and access rights, IdentityRelationships for which machines depend on,
-// talk to, replicate to and back up to which, and IdentityChangeEvents for what
-// changes while Blitz runs. Each stage uses a fresh RNG seeded
+// talk to, replicate to and back up to which, IdentityChangeEvents for what
+// changes while Blitz runs, and IdentityHardware for what every machine is built
+// from. Each stage uses a fresh RNG seeded
 // from its own field, so changing one seed only re-randomizes that slice of the
 // output.
 // The security identities, the relationships and the change events also follow what the stages
@@ -374,6 +375,7 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	assignSecurity(env, seeds.ResolveSeed(IdentitySecurity), opts.Now)
 	assignRelationships(env, seeds.ResolveSeed(IdentityRelationships))
 	assignChangeEvents(env, seeds.ResolveSeed(IdentityChangeEvents), opts.Now, opts.Changes)
+	assignHardware(env, seeds.ResolveSeed(IdentityHardware))
 	return env, nil
 }
 

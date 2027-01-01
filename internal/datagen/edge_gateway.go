@@ -22,6 +22,9 @@ type EdgeGatewayIdentity struct {
 	Clock *MachineClock
 	// Location is where the gateway is (populated by environment generation).
 	Location *PhysicalLocation
+	// Hardware is what the gateway is built from (populated by environment
+	// generation).
+	Hardware *Hardware
 }
 
 // The one edge gateway model is the Cisco IR1101. IOS XE translates the SCADA

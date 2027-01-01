@@ -358,6 +358,64 @@ message PhysicalLocation {
   int64 units = 7;
 }
 
+// Hardware is what a machine is built from, and the limits it works in.
+// The fields tell what 0 and "" mean.
+message Hardware {
+  // Vendor of the machine. Only set for a System, since the other machines have
+  // a vendor of their own.
+  string vendor = 1;
+  // Model of the machine. Only set for a System, as vendor is.
+  string model = 2;
+  // What the vendor calls the processor that watches the hardware while the
+  // operating system is down, such as "iDRAC9". Empty when none is known.
+  string management_controller = 3;
+  // How many power supplies have to work for the machine to run. 0 only for a
+  // machine without power supplies of its own.
+  int64 supplies_needed = 4;
+  // What the machine draws at no load, in watts, or typically where the vendor
+  // publishes that instead. 0 when neither this nor max_watts is known.
+  double min_watts = 5;
+  // What the machine draws at full load, in watts.
+  double max_watts = 6;
+  // Lowest air temperature that the vendor allows, in degrees Celsius. 0 is a real
+  // temperature when inlet_max_celsius is not 0.
+  int64 inlet_min_celsius = 7;
+  // Highest air temperature that the vendor allows. 0 when neither is known.
+  int64 inlet_max_celsius = 8;
+  // The parts that the machine monitors itself.
+  repeated Component components = 9;
+}
+
+// Component is a part of a machine that the machine monitors itself.
+message Component {
+  // Unique in the machine, and in all nodes of an object store together. A
+  // network port has the name of its interface.
+  string id = 1;
+  // Kind of component, as hw.type in the OpenTelemetry hardware conventions, such
+  // as "power_supply", "fan" or "physical_disk".
+  string type = 2;
+  // What the component is called elsewhere in this message: the slot of a
+  // StorageDrive, the id of a StorageController, the WWPN of a Fibre Channel
+  // port. For a sensor it is where the sensor is.
+  string name = 3;
+  // The id of the component this one is part of. Empty for one that is part of
+  // the machine itself.
+  string parent = 4;
+  // Model of the component, when it is known.
+  string model = 5;
+  // The power feed that a power supply is plugged in to, one of the power_feeds
+  // of the machine's rack. Empty for a machine outside a rack.
+  string feed = 6;
+  // The most that a power supply delivers. 0 when it is not known.
+  int64 watts = 7;
+  // Size of a disk or a memory module. 0 when it is not known.
+  int64 bytes = 8;
+  // The voltage that a voltage sensor should read.
+  int64 volts = 9;
+  // RAID level of a logical disk, such as "1".
+  string raid_level = 10;
+}
+
 // Site is a campus, a building or an outdoor location.
 message Site {
   // Site name, unique in the environment.
@@ -399,7 +457,8 @@ message Rack {
   // Height in rack units, from 1 to 100.
   int64 units = 2;
   // IDs of the power distribution units in the rack, unique in the
-  // environment. A machine in the rack runs as long as one of them does.
+  // environment. A machine in the rack stops without them when too few of its
+  // power supplies are on another one: see Component.feed.
   repeated string power_feeds = 3;
 }
 
@@ -562,6 +621,9 @@ message System {
 
   // How the machine keeps time. Not set when it is always right.
   MachineClock clock = 65;
+
+  // What the machine is built from. Not set when nothing is known.
+  Hardware hardware = 80;
 }
 
 // TimeServer is an NTP server that machines synchronize to, directly or through
@@ -741,6 +803,9 @@ message StorageSystem {
 
   // How the array keeps time. Not set when it is always right.
   MachineClock clock = 65;
+
+  // What the machine is built from. Not set when nothing is known.
+  Hardware hardware = 80;
 }
 
 // StorageCapacity is the capacity accounting of a machine that stores data.
@@ -842,6 +907,9 @@ message NetworkSystem {
 
   // How the device keeps time. Not set when it is always right.
   MachineClock clock = 65;
+
+  // What the machine is built from. Not set when nothing is known.
+  Hardware hardware = 80;
 }
 
 // L2Switching is a device's layer 2 switching capability.
@@ -978,6 +1046,9 @@ message ObjectStoreNode {
 
   // Where the node is. Not set when it is not known.
   PhysicalLocation location = 60;
+
+  // What the node is built from. Not set when nothing is known.
+  Hardware hardware = 80;
 }
 
 // BackupAppliance is a deduplicating backup target.
@@ -1006,6 +1077,9 @@ message BackupAppliance {
 
   // How the appliance keeps time. Not set when it is always right.
   MachineClock clock = 65;
+
+  // What the machine is built from. Not set when nothing is known.
+  Hardware hardware = 80;
 }
 
 // HciNode is one node of a hyperconverged cluster.
@@ -1043,6 +1117,9 @@ message HciNode {
 
   // How the node keeps time. Not set when it is always right.
   MachineClock clock = 65;
+
+  // What the machine is built from. Not set when nothing is known.
+  Hardware hardware = 80;
 }
 
 // Mainframe is an IBM Z mainframe.
@@ -1081,6 +1158,9 @@ message Mainframe {
 
   // How the mainframe keeps time. Not set when it is always right.
   MachineClock clock = 65;
+
+  // What the machine is built from. Not set when nothing is known.
+  Hardware hardware = 80;
 }
 
 // Lpar is a logical partition of a mainframe.
@@ -1122,4 +1202,7 @@ message EdgeGateway {
 
   // How the gateway keeps time. Not set when it is always right.
   MachineClock clock = 65;
+
+  // What the machine is built from. Not set when nothing is known.
+  Hardware hardware = 80;
 }

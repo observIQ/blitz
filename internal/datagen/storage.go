@@ -80,6 +80,9 @@ type StorageSystemIdentity struct {
 	Clock *MachineClock
 	// Location is where the array is (populated by environment generation).
 	Location *PhysicalLocation
+	// Hardware is what the array is built from (populated by environment
+	// generation).
+	Hardware *Hardware
 }
 
 // storageModelSpec describes a concrete storage model: its vendor, the OS

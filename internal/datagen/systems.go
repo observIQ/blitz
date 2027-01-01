@@ -142,6 +142,9 @@ type SystemIdentity struct {
 	Clock *MachineClock
 	// Location is where the machine is (populated by environment generation).
 	Location *PhysicalLocation
+	// Hardware is what the machine is built from (populated by environment
+	// generation).
+	Hardware *Hardware
 }
 
 // WithHostname returns the identity with its hostname replaced, for an explicit

@@ -53,9 +53,9 @@ environment:
     users: 88888
     # groups, services, applications, networks, domains, storage_systems,
     # network_systems, machine_types, time, physical_locations, security,
-    # relationships, and change_events fall back to shared when omitted or set to
-    # -1; setting any of them to 0 or a positive int gives that type its own
-    # deterministic seed.
+    # relationships, change_events, and hardware fall back to shared when omitted
+    # or set to -1; setting any of them to 0 or a positive int gives that type its
+    # own deterministic seed.
 ```
 
 Each key also has a CLI flag and an environment variable named after its YAML
@@ -475,11 +475,13 @@ for _, m := range env.Machines() {
 }
 ```
 
-A new kind of machine needs a line in `Machines()`. It also needs a `Clock` and a
-`Location` field, a case in `Machine.clock()` and `Machine.location()`, and a
-place in `assignLocations`. A new model of an existing kind needs its height in
-`modelMounts` (`rack_units.go`), and an array with a new kind of shelf also needs that
-shelf's in `shelfUnits`. A test fails until it has them. Decide too what
+A new kind of machine needs a line in `Machines()`. It also needs a `Clock`, a
+`Location` and a `Hardware` field, a case in `Machine.clock()`,
+`Machine.location()` and `Machine.hardware()`, and a place in `assignLocations`
+and `assignHardware`. A new model of an existing kind needs its height in
+`modelMounts` (`rack_units.go`) and its parts in `modelHardware`
+(`hardware_models.go`). An array with a new kind of shelf also needs the height of that
+shelf in `shelfUnits`. A test fails until it has them. Decide too what
 the kind [relates to](#machine-relationships). `network` connects it to a switch
 without further work.
 
@@ -535,7 +537,9 @@ if server.Location.ProximityTo(array.Location) >= datagen.SameRow {
 }
 ```
 
-A machine in a rack with two feeds runs until both fail.
+`MachinesPoweredBy` lists every machine in the feed's rack. Which of them stop
+without the feed depends on their power supplies: see
+[Machine hardware](#machine-hardware).
 
 A location goes only as deep as is known. What an empty field means:
 
@@ -557,6 +561,39 @@ the end of its list therefore leaves the others where they were. That includes
 the hosts and devices added for the configured generators. Hyperconverged nodes
 are the exception: a cluster is placed as a whole, so one more node can move its
 cluster to other racks, and with it other clusters.
+
+## Machine hardware
+
+At its end, `GenerateEnvironment` gives every machine its `Hardware`: the parts
+that the machine monitors itself, how many power supplies it needs, what it draws
+and which air temperature it allows. [environment.md](environment.md#hardware)
+describes the parts of each model and where the numbers come from.
+
+```go
+for _, m := range env.Machines() {
+    for _, h := range m.Hardware() { // one, or one for each node of an object store
+        for _, fan := range h.OfType(datagen.ComponentFan) {
+            fmt.Println(m.ID, fan.ID, fan.Parent) // "psu-1-fan psu-1" for the fan of a supply
+        }
+        feedFailed := func(feed string) bool { return feed == dark }
+        partFailed := func(id string) bool { return id == "psu-2" }
+        h.Runs(feedFailed, partFailed)    // whether its operating system can run
+        h.Powered(feedFailed, partFailed) // whether its management controller can
+    }
+}
+```
+
+- `Component.Type` is a value of `hw.type` in the OpenTelemetry hardware
+  conventions.
+- A component does not repeat what the machine already says. `Name` is the slot of
+  a `StorageDrive`, the ID of a `StorageController` or a WWPN, and the ID of a
+  network port is the name of its interface.
+- A `Watts`, `Bytes`, `Model` or limit of `0` or `""` is not known. Do not
+  read it as "none". An `InletMinCelsius` of 0 next to a maximum is a real temperature. `Parent` and
+  `Feed` are empty when there is none.
+- The `hardware` seed only decides how many power supplies a machine has where its
+  model leaves a choice, and which feed a single one is on. The rest follows from
+  the model, and the feeds from where the machine is.
 
 ## Security identities
 
@@ -669,8 +706,9 @@ well under a microsecond and `Affected` a few microseconds for most machines.
   nodes. Domain controllers replicate both ways. `Affected` handles circles. A
   walk of your own needs to remember where it was.
 - **Power.** A power feed is not a machine. Get the machines from
-  `PhysicalLayout`, leave out those whose rack has another working feed, and pass
-  the rest to `Affected`.
+  `PhysicalLayout`, leave out those that `Hardware.Runs` without the feed, and pass
+  the rest to `Affected`. One with a single power supply stops, also when its rack
+  has another feed.
 
 `NewRelationshipGraph` fails when a relationship breaks one of
 [the rules](environment-schema.md#rules-for-relationships), such as one that names a

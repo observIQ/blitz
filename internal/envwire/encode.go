@@ -148,6 +148,7 @@ func (e *encoder) system(s *datagen.SystemIdentity) *environmentv1.System {
 		BuiltForApps: s.BuiltForApps,
 		Clock:        optional(s.Clock, encodeMachineClock),
 		Location:     optional(s.Location, encodeLocation),
+		Hardware:     optional(s.Hardware, encodeHardware),
 	}
 }
 
@@ -249,6 +250,7 @@ func (e *encoder) storageSystem(s *datagen.StorageSystemIdentity) *environmentv1
 		ManagementInterface: optional(s.ManagementInterface, encodeInterface),
 		Clock:               optional(s.Clock, encodeMachineClock),
 		Location:            optional(s.Location, encodeLocation),
+		Hardware:            optional(s.Hardware, encodeHardware),
 	}
 }
 
@@ -311,6 +313,7 @@ func (e *encoder) networkSystem(n *datagen.NetworkSystemIdentity) *environmentv1
 		Dpi:                 optional(n.DPI, encodeDPI),
 		Clock:               optional(n.Clock, encodeMachineClock),
 		Location:            optional(n.Location, encodeLocation),
+		Hardware:            optional(n.Hardware, encodeHardware),
 	}
 }
 
@@ -402,6 +405,7 @@ func encodeObjectStoreNode(v *datagen.ObjectStoreNode) *environmentv1.ObjectStor
 		Name:     v.Name,
 		Drives:   int64(v.Drives),
 		Location: optional(v.Location, encodeLocation),
+		Hardware: optional(v.Hardware, encodeHardware),
 	}
 }
 
@@ -418,6 +422,7 @@ func encodeBackupAppliance(v *datagen.BackupApplianceIdentity) *environmentv1.Ba
 		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
 		Clock:               optional(v.Clock, encodeMachineClock),
 		Location:            optional(v.Location, encodeLocation),
+		Hardware:            optional(v.Hardware, encodeHardware),
 	}
 }
 
@@ -437,6 +442,7 @@ func encodeHCINode(v *datagen.HCINodeIdentity) *environmentv1.HciNode {
 		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
 		Clock:               optional(v.Clock, encodeMachineClock),
 		Location:            optional(v.Location, encodeLocation),
+		Hardware:            optional(v.Hardware, encodeHardware),
 	}
 }
 
@@ -458,6 +464,7 @@ func encodeMainframe(v *datagen.MainframeIdentity) *environmentv1.Mainframe {
 		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
 		Clock:               optional(v.Clock, encodeMachineClock),
 		Location:            optional(v.Location, encodeLocation),
+		Hardware:            optional(v.Hardware, encodeHardware),
 	}
 }
 
@@ -483,6 +490,7 @@ func encodeEdgeGateway(v *datagen.EdgeGatewayIdentity) *environmentv1.EdgeGatewa
 		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
 		Clock:               optional(v.Clock, encodeMachineClock),
 		Location:            optional(v.Location, encodeLocation),
+		Hardware:            optional(v.Hardware, encodeHardware),
 	}
 }
 
@@ -495,6 +503,35 @@ func encodeLocation(l *datagen.PhysicalLocation) *environmentv1.PhysicalLocation
 		Rack:       l.Rack,
 		Unit:       int64(l.Unit),
 		Units:      int64(l.Units),
+	}
+}
+
+func encodeHardware(h *datagen.Hardware) *environmentv1.Hardware {
+	return &environmentv1.Hardware{
+		Vendor:               h.Vendor,
+		Model:                h.Model,
+		ManagementController: h.ManagementController,
+		SuppliesNeeded:       int64(h.SuppliesNeeded),
+		MinWatts:             h.MinWatts,
+		MaxWatts:             h.MaxWatts,
+		InletMinCelsius:      int64(h.InletMinCelsius),
+		InletMaxCelsius:      int64(h.InletMaxCelsius),
+		Components:           values(h.Components, encodeComponent),
+	}
+}
+
+func encodeComponent(v *datagen.Component) *environmentv1.Component {
+	return &environmentv1.Component{
+		Id:        v.ID,
+		Type:      string(v.Type),
+		Name:      v.Name,
+		Parent:    v.Parent,
+		Model:     v.Model,
+		Feed:      v.Feed,
+		Watts:     int64(v.Watts),
+		Bytes:     v.Bytes,
+		Volts:     int64(v.Volts),
+		RaidLevel: v.RAIDLevel,
 	}
 }
 

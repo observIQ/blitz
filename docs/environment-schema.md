@@ -88,6 +88,17 @@ a writer always sets it. A reader follows two rules:
   `rate`, `latency` or `peer_rate` above 1000. When several hold at once, their combined
   factors stop at 1000 too. A reader can meet a `kind` that it does not know, and still
   apply its other fields.
+- **`hardware` says 0 for a number that is not known.** That goes for the `watts` of a
+  supply and the `bytes` of a disk, for `min_watts` and `max_watts` together, and for
+  `inlet_min_celsius` and `inlet_max_celsius` together. With only one of a pair, leave out both, since Blitz
+  refuses a maximum below its minimum. A machine without a fan in its
+  `components` may have fans that nobody publishes.
+- **`hardware` has to fit together.** `supplies_needed` is at least 1 and at most the
+  number of power supplies, and 0 only when there are none. Each component has a `type`
+  and an `id` of its own, a `parent` that is there, and a `feed` that is in the
+  machine's rack. The numbers of a component are not negative, nor are the watts
+  of the machine. A lowest air temperature can be. Blitz also refuses a system
+  with more than 8192 `cpu_cores`, 268435456 `memory_mb` or 1073741824 `disk_gb`.
 - **Vocabularies are open.** Values such as `role`, `arch` and `vendor` are
   strings, not enums, so a new operating system or vendor is not a schema
   change. Expect values you do not know. A few values have to be ones that Blitz knows,
@@ -107,8 +118,8 @@ With a fixed seed and a fixed `EnvironmentOpts.Now`, so does a regenerated one.
 Protobuf does not promise the same bytes across library versions or languages,
 so compare decoded messages, not bytes, between processes.
 
-A default environment is about 124 KB on average, and larger when its arrays have many
-drives. One with 1,000 systems and 5,000 users is about 5.5 MB. Check that against the
+A default environment is about 172 KB on average, and larger when its arrays have many
+drives. One with 1,000 systems and 5,000 users is about 6.3 MB. Check that against the
 message size limit of the transport: by default 1 MB for NATS and 4 MB for a gRPC
 receiver.
 
