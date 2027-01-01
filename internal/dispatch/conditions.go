@@ -112,7 +112,7 @@ func (c *Conditions) peers(g config.Generator, ordinal int, requirement string) 
 			active = append(active, c.set.Hook(r.To))
 		}
 	}
-	return condition.Peers{Servers: append(active, standby...), Link: c.set.Hook(link(from, requirement))}
+	return condition.Peers{Servers: append(active, standby...), Link: c.set.Hook(condition.Link(from, requirement))}
 }
 
 // CanGoOn returns a function that reports whether a generator can still send

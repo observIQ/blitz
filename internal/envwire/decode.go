@@ -63,6 +63,7 @@ func (d *decoder) environment(pb *environmentv1.Environment) *datagen.Environmen
 		UserPrograms: pointers(c, "user_programs", pb.GetUserPrograms(), decodeUserProgram),
 		Failures:     pointers(c, "failures", pb.GetFailures(), d.failure),
 		Partitions:   pointers(c, "partitions", pb.GetPartitions(), decodePartition),
+		Traffic:      optional(pb.GetTraffic(), d.traffic),
 	}
 }
 
@@ -719,6 +720,10 @@ func (d *decoder) failure(pb *environmentv1.Failure) *datagen.Failure {
 		Component:  pb.GetComponent(),
 		Feeds:      texts(pb.GetFeeds()),
 	}
+}
+
+func (d *decoder) traffic(pb *environmentv1.Traffic) *datagen.Traffic {
+	return &datagen.Traffic{Start: d.time("traffic.start", pb.GetStart()), Seed: pb.GetSeed()}
 }
 
 func decodePartition(pb *environmentv1.Partition) *datagen.Partition {

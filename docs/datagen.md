@@ -825,6 +825,14 @@ for _, c := range consequences {
   or software that is not there, or that has a value outside its range. A generated or
   decoded environment always passes.
 
+## Traffic
+
+With `EnvironmentOpts.Traffic` set, `Environment.Traffic` has the origin in time and
+the seed of the connections between the machines. The origin is
+`EnvironmentOpts.Now`, as for the change events. `internal/traffic` works the
+connections out from that and the relationship graph. [traffic.md](traffic.md)
+describes what they are.
+
 ## Partitions
 
 With `EnvironmentOpts.Partitions`, `GenerateEnvironment` divides the machines among

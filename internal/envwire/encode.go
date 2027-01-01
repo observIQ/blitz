@@ -59,6 +59,7 @@ func (e *encoder) environment(env *datagen.Environment) *environmentv1.Environme
 		UserPrograms: pointers(c, "user_programs", env.UserPrograms, encodeUserProgram),
 		Failures:     pointers(c, "failures", env.Failures, e.failure),
 		Partitions:   pointers(c, "partitions", env.Partitions, encodePartition),
+		Traffic:      optional(env.Traffic, e.traffic),
 	}
 }
 
@@ -702,6 +703,10 @@ func (e *encoder) failure(f *datagen.Failure) *environmentv1.Failure {
 		Component:  f.Component,
 		Feeds:      texts(f.Feeds),
 	}
+}
+
+func (e *encoder) traffic(t *datagen.Traffic) *environmentv1.Traffic {
+	return &environmentv1.Traffic{Start: e.timestamp("traffic.start", t.Start), Seed: t.Seed}
 }
 
 func encodePartition(p *datagen.Partition) *environmentv1.Partition {

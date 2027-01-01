@@ -82,6 +82,10 @@ type Environment struct {
 	// machine. See NewPartitionMap.
 	Partitions []*Partition
 
+	// Traffic describes the traffic between the machines. Nil unless
+	// EnvironmentOpts.Traffic is set.
+	Traffic *Traffic
+
 	// graph is what RelationshipGraph returns, built on its first call.
 	graph sharedGraph
 
@@ -251,9 +255,11 @@ type EnvironmentOpts struct {
 	Changes ChangeOpts
 	// Failures turns the failures on.
 	Failures FailureOpts
+	// Traffic turns the traffic between the machines on.
+	Traffic bool
 	// Bind, when set, binds the generators to their machines (see
-	// Environment.Bind). It runs once everything but Failures is there, so that one
-	// of those can reach what a generator describes. An error from it fails
+	// Environment.Bind). It runs once everything but Failures and Traffic is there,
+	// so that a failure can reach what a generator describes. An error from it fails
 	// GenerateEnvironment.
 	Bind   func(*Environment) error
 	Logger *zap.Logger // logger for datagen diagnostics; nil disables logging (no global-logger fallback).
@@ -303,6 +309,7 @@ func defaultOpts(opts *EnvironmentOpts) *EnvironmentOpts {
 	if opts.Now.IsZero() {
 		opts.Now = time.Now()
 	}
+	opts.Now = opts.Now.Round(0) // the wall clock, which the simulated times are in
 	return opts
 }
 
@@ -341,7 +348,8 @@ var (
 // and access rights, IdentityRelationships for which machines depend on,
 // talk to, replicate to and back up to which, IdentityChangeEvents for what
 // changes while Blitz runs, IdentityHardware for what every machine is built
-// from, and IdentityFailures for what breaks. Each stage uses a fresh RNG seeded
+// from, IdentityFailures for what breaks, and IdentityTraffic for the traffic
+// between the machines. Each stage uses a fresh RNG seeded
 // from its own field, so changing one seed only re-randomizes that slice of the
 // output.
 // The security identities, the relationships, the change events and the failures
@@ -433,6 +441,9 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	}
 	if err := assignFailures(env, seeds.ResolveSeed(IdentityFailures), opts.Now, opts.Failures, opts.Logger); err != nil {
 		return nil, err
+	}
+	if opts.Traffic {
+		env.Traffic = &Traffic{Start: opts.Now, Seed: seeds.ResolveSeed(IdentityTraffic)}
 	}
 	return env, nil
 }

@@ -79,7 +79,7 @@ func failureEffects(env *datagen.Environment) []condition.Effect {
 		out = append(out, inState(e, c.State))
 		if c.Failover {
 			// Its calls must not reach the standby before it has turned to that.
-			out = append(out, condition.Effect{Target: link(c.On, c.Requirement), From: c.From, Until: c.Until, Absent: true, Isolated: true})
+			out = append(out, condition.Effect{Target: condition.Link(c.On, c.Requirement), From: c.From, Until: c.Until, Absent: true, Isolated: true})
 		}
 	}
 	return out
@@ -89,12 +89,6 @@ func failureEffects(env *datagen.Environment) []condition.Effect {
 func inState(e condition.Effect, s datagen.FailureState) condition.Effect {
 	e.Absent, e.Isolated = s.Silent(), s == datagen.FailureUnreachable
 	return e
-}
-
-// link stands for the way from a program to the servers that meet one of its
-// requirements.
-func link(from datagen.Endpoint, requirement string) datagen.Endpoint {
-	return datagen.Endpoint{MachineID: from.MachineID, Software: from.Software + "\x00" + requirement}
 }
 
 // logFailures writes the failures and all that follows from them to the log. It

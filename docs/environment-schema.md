@@ -116,6 +116,11 @@ a writer always sets it. A reader follows two rules:
   there, that have a `rate` or `latency` above 1000, or that name a `component` their
   target does not have. A `kind` can be new to a reader, but `state` is one of the
   four in the schema.
+- **`traffic` holds no connections.** It has only their origin in time and their
+  seed. `internal/traffic` works them out. See [traffic.md](traffic.md). Blitz
+  refuses a `start` that is not set, not in the years 1970 to 2200, or before the
+  `start` of the environment. The machines booted at that one. This one is a little
+  later, when the environment was built, and an older Blitz takes it for both.
 - **`partitions` is all or nothing.** When there are any, every machine is in
   exactly one, by kind and name. Blitz refuses to encode or decode anything else.
   A reader that speaks for one instance calls `Environment.SpeakFor` with its
