@@ -93,6 +93,12 @@ message Environment {
   // schema, see docs/environment-schema.md. Empty unless the sender has failures
   // turned on.
   repeated Failure failures = 60;
+
+  // Which Blitz instance speaks for each machine, when several divide the
+  // environment. Every machine is then in exactly one partition, and a reader
+  // refuses anything else. Without partitions, every instance may speak for
+  // every machine.
+  repeated Partition partitions = 65;
 }
 
 // UserProgram is one of the user's own programs. The same one runs on every system
@@ -190,6 +196,14 @@ message Failure {
   // failure with feeds has no power at all. One of a "degraded" failure stops when
   // fewer of its power supplies have power than its Hardware.supplies_needed.
   repeated string feeds = 14;
+}
+
+// Partition is the part of the environment that one Blitz instance speaks for.
+message Partition {
+  // Name of the instance.
+  string instance = 1;
+  // The machines, by kind and name, as in ServerCertificate.
+  repeated string machine_ids = 2;
 }
 
 // Relationship is a typed, directed relationship between two machines, or

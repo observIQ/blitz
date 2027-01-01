@@ -42,7 +42,7 @@ func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.L
 		Provider: coord.EnvironmentProvider,
 		Timeout:  coord.StartTimeout,
 		Build: func() (*datagen.Environment, error) {
-			built, err := buildSharedEnvironment(logger, cfg.Environment, gens)
+			built, err := buildSharedEnvironment(logger, cfg.Environment, gens, coord.Partitions...)
 			built.SetLaunched(launched)
 			return built, err
 		},
@@ -51,16 +51,67 @@ func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.L
 	if err != nil {
 		return nil, err
 	}
+	var instances []string
+	for _, p := range env.Partitions {
+		instances = append(instances, p.Instance)
+	}
+	if !slices.Equal(instances, coord.Partitions) {
+		return nil, fmt.Errorf("coordination.partitions is %v here, but the running simulation was started with %v: use the same list everywhere, and restart every instance to change it",
+			coord.Partitions, instances)
+	}
+	if len(instances) > 0 {
+		if err := describePartition(logger, env, coord, gens); err != nil {
+			return nil, err
+		}
+		return env, nil
+	}
+	logger.Info("this instance may describe every machine of the simulation, and so may the others: run different generators on each, or set coordination.partitions",
+		zap.String("instance", coord.Instance))
 	if err := BindGenerators(env, gens); err != nil {
 		return nil, fmt.Errorf("the environment of instance %q does not suit this one: %w", coord.EnvironmentProvider, err)
 	}
 	return env, nil
 }
 
+// describePartition binds gens to machines of this instance's partition, and
+// logs what the partition is.
+func describePartition(logger *zap.Logger, env *datagen.Environment, coord config.Coordination, gens []config.Generator) error {
+	if err := env.SpeakFor(coord.Instance); err != nil {
+		return err // safety net: the partitions were checked when env was decoded
+	}
+	if err := BindGenerators(env, gens); err != nil {
+		return fmt.Errorf("the partition of instance %q does not suit it: %w; every partition has enough machines for the generators of instance %q, so list the same ones there, and restart every instance to build the environment again",
+			coord.Instance, err, coord.EnvironmentProvider)
+	}
+	partitions, err := datagen.NewPartitionMap(env)
+	if err != nil {
+		return err // safety net, as above
+	}
+	machines := partitions.Machines(coord.Instance)
+	var datacenters, silent []string
+	for _, m := range machines {
+		if at := m.Location(); at != nil && at.Datacenter != "" && !slices.Contains(datacenters, at.Datacenter) {
+			datacenters = append(datacenters, at.Datacenter)
+		}
+		if len(env.GeneratorsOn(m)) == 0 {
+			silent = append(silent, m.ID)
+		}
+	}
+	slices.Sort(datacenters)
+	logger.Info("this instance describes only the machines of its partition",
+		zap.String("instance", coord.Instance), zap.Strings("partitions", coord.Partitions), zap.Strings("datacenters", datacenters),
+		zap.Int("machines", len(machines)), zap.Int("without_generator", len(silent)))
+	if len(silent) > 0 {
+		logger.Debug("no generator describes these machines of the partition", zap.Strings("machines", silent))
+	}
+	return nil
+}
+
 // buildSharedEnvironment builds an environment for gens and for whatever the
 // other instances run, which the provider cannot know: on top of what gens
-// need, it has one host or device for each kind a generator can require.
-func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator) (*datagen.Environment, error) {
+// need, it has one host or device for each kind a generator can require. With
+// partitions, each of them has all of these.
+func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig, gens []config.Generator, partitions ...string) (*datagen.Environment, error) {
 	placements, err := config.Placements(gens)
 	if err != nil {
 		return nil, err
@@ -81,7 +132,7 @@ func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig,
 			hosts = append(hosts, h)
 		}
 	}
-	return envCfg.Build(logger, vendors, hosts, max(RequiredRouters(gens), 1))
+	return envCfg.BuildFor(logger, vendors, hosts, max(RequiredRouters(gens), 1), hardwareKinds(gens), nil, partitions...)
 }
 
 // otherGenerators holds one generator for each distinct requirement that

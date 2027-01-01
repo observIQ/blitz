@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,6 +24,10 @@ type Coordination struct {
 	// EnvironmentProvider names the instance that builds the simulated
 	// environment, which every other instance then uses.
 	EnvironmentProvider string `yaml:"environmentProvider,omitempty" mapstructure:"environmentProvider,omitempty"`
+	// Partitions are the names of the instances that divide the machines of the
+	// environment, the same list everywhere. Empty means that every instance
+	// may describe every machine.
+	Partitions []string `yaml:"partitions,omitempty" mapstructure:"partitions,omitempty"`
 	// HeartbeatInterval is how often this instance reports that it is alive.
 	HeartbeatInterval time.Duration `yaml:"heartbeatInterval,omitempty" mapstructure:"heartbeatInterval,omitempty"`
 	// MemberTimeout is how long a silent instance stays a member.
@@ -66,6 +71,9 @@ func (c Coordination) Validate() error {
 	if err := coordination.ValidateInstance(c.EnvironmentProvider); err != nil {
 		return fmt.Errorf("coordination: environmentProvider: %w", err)
 	}
+	if err := c.validatePartitions(); err != nil {
+		return err
+	}
 	if c.CredentialsFile != "" {
 		if _, err := os.Stat(c.CredentialsFile); err != nil {
 			return fmt.Errorf("coordination: credentialsFile: %w", err)
@@ -85,6 +93,27 @@ func (c Coordination) Validate() error {
 		if strings.HasPrefix(strings.ToLower(s), "tls:") {
 			return fmt.Errorf("coordination: servers[%d] is a tls:// URL, which needs coordination.enableTLS", i)
 		}
+	}
+	return nil
+}
+
+func (c Coordination) validatePartitions() error {
+	if len(c.Partitions) == 0 {
+		return nil
+	}
+	for i, name := range c.Partitions {
+		if err := coordination.ValidateInstance(name); err != nil {
+			return fmt.Errorf("coordination: partitions[%d]: %w", i, err)
+		}
+		if slices.Contains(c.Partitions[:i], name) {
+			return fmt.Errorf("coordination.partitions lists %q twice", name)
+		}
+	}
+	if !slices.Contains(c.Partitions, c.Instance) {
+		return fmt.Errorf("coordination.partitions does not list this instance, %q", c.Instance)
+	}
+	if !slices.Contains(c.Partitions, c.EnvironmentProvider) {
+		return fmt.Errorf("coordination.partitions does not list the environment provider, %q", c.EnvironmentProvider)
 	}
 	return nil
 }
@@ -110,6 +139,7 @@ func (c Coordination) firstSet() string {
 	if name := firstSet([]setting{
 		{"instance", c.Instance != ""},
 		{"environmentProvider", c.EnvironmentProvider != ""},
+		{"partitions", len(c.Partitions) > 0},
 		{"simulation", c.Simulation != "" && c.Simulation != coordination.DefaultSimulation},
 		{"heartbeatInterval", c.HeartbeatInterval != 0 && c.HeartbeatInterval != coordination.DefaultHeartbeatInterval},
 		{"memberTimeout", c.MemberTimeout != 0 && c.MemberTimeout != coordination.DefaultMemberTimeout},
@@ -172,6 +202,7 @@ func coordinationOverrides() []*Override {
 		NewOverride("coordination.simulation", "name of the simulation, which isolates it from others on the same NATS servers", coordination.DefaultSimulation),
 		NewOverride("coordination.instance", "name of this instance, unique in the simulation", ""),
 		NewOverride("coordination.environmentProvider", "name of the instance that builds the simulated environment for all of them", ""),
+		NewOverride("coordination.partitions", "names of all instances, to give each its own part of the simulated machines (empty = every instance may describe every machine)", []string{}),
 		NewOverride("coordination.heartbeatInterval", "how often this instance reports that it is alive", coordination.DefaultHeartbeatInterval),
 		NewOverride("coordination.memberTimeout", "how long a silent instance stays part of the simulation", coordination.DefaultMemberTimeout),
 		NewOverride("coordination.startTimeout", "how long to wait at startup for a NATS server, and then for the simulated environment", coordination.DefaultStartTimeout),

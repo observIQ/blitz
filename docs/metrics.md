@@ -16,6 +16,11 @@ The metrics are exposed on the following endpoint:
 http://localhost:9100/metrics
 ```
 
+The port is 9100 unless you set [`metrics.port`](configuration.md#run-configuration). If
+another program uses it, Blitz logs an error and exits before it generates anything. So
+give each Blitz on one computer a port of its own. The Prometheus node exporter also has
+9100 as its default.
+
 ### Example: Fetching Metrics with curl
 
 ```bash

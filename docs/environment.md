@@ -87,8 +87,8 @@ variable, such as `--environment-seed-config-shared` or
 `BLITZ_ENVIRONMENT_SEED_CONFIG_SHARED`. See
 [Environment Seed Configuration](configuration.md#environment-seed-configuration).
 
-Several instances can share one environment. See
-[Coordinating Several Instances](coordination.md).
+Several instances can share one environment, or divide its machines among them.
+See [Coordinating Several Instances](coordination.md).
 
 ## How generators map to hosts
 
@@ -178,7 +178,8 @@ described above. The key is YAML only and has no flag or environment variable.
 It is also accepted under `generator:`, where there is nothing to group.
 
 In a [coordinated simulation](coordination.md#the-shared-environment), only the
-instance that provides the environment can add a host for a placement.
+instance that provides the environment can add a host for a placement. With
+[partitions](coordination.md#partitions), every host comes from the instance's own.
 
 A placement no machine can satisfy is rejected when the config loads, naming
 the entries in conflict and the reason:
@@ -316,6 +317,11 @@ Some things are simpler than in a real fleet:
   its own, one or two rack units high.
 - A mainframe is one frame, although large ones have up to four.
 - The four `ntp` servers have no location.
+
+When [several instances divide the environment](coordination.md#partitions), the
+machines added for one of them are at the site of its own datacenter,
+workstations and wiring closets included. A full datacenter gets another room for
+them. An added edge gateway has a field site of its own, as all of them have.
 
 The sites are not the Active Directory sites of the domain. A domain controller
 belongs to one of each: see [Security identities](#security-identities).

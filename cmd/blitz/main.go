@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -137,7 +138,7 @@ func (c *countTrackers) forEntry(n int) (t *count.Tracker, created bool) {
 	return c.entry, false
 }
 
-func run(cmd *cobra.Command, args []string) error {
+func run(cmd *cobra.Command, args []string) (failure error) {
 	// Mark process start so the blitz.startup.duration metric can measure the
 	// full standalone startup: config load, provider construction, output
 	// wiring, and bringing every generator up.
@@ -196,10 +197,12 @@ func run(cmd *cobra.Command, args []string) error {
 	config.LogGeneratorDeprecations(logger, cfg)
 	config.LogRemovedSettings(logger, cfg)
 
-	if err := setupMetrics(ctx, cfg, logger); err != nil {
+	stopMetrics, err := setupMetrics(ctx, cfg, logger)
+	if err != nil {
 		logger.Error("Failed to setup metrics", zap.Error(err))
 		return err
 	}
+	defer stopMetrics()
 
 	// Listen for OS signals
 	sigChan := make(chan os.Signal, 1)
@@ -259,8 +262,15 @@ func run(cmd *cobra.Command, args []string) error {
 		env, err = dispatch.BuildEnvironment(logger, cfg.Environment, cfg.EffectiveGenerators())
 	} else {
 		defer stopCoordination(logger, node)
+		defer func() { failure = withReason(node, failure) }()
 		err = node.Start(ctx)
 		if err == nil {
+			// The node ends by itself when an earlier process turns out to have
+			// this instance's name. Two of them must not generate.
+			go func() {
+				<-node.Done()
+				cancel()
+			}()
 			load := envshare.NewLoad(node)
 			env, err = dispatch.SharedEnvironment(ctx, logger, load, cfg, launched)
 			if err == nil {
@@ -269,7 +279,7 @@ func run(cmd *cobra.Command, args []string) error {
 		} else {
 			err = fmt.Errorf("join the simulation: %w", err)
 		}
-		if err != nil && ctx.Err() != nil {
+		if err != nil && ctx.Err() != nil && node.Err() == nil {
 			logger.Info("stopped while waiting for the simulation")
 			return nil
 		}
@@ -393,7 +403,7 @@ func run(cmd *cobra.Command, args []string) error {
 
 	if err := svc.Stop(); err != nil {
 		logger.Error("Failed to stop service", zap.Error(err))
-		return err
+		return errors.Join(lost, err)
 	}
 
 	if tracker != nil {
@@ -402,8 +412,20 @@ func run(cmd *cobra.Command, args []string) error {
 			zap.Int64("records_delivered", tracker.Emitted()))
 	}
 
-	logger.Info("blitz shutdown complete")
+	if node == nil || node.Err() == nil {
+		logger.Info("blitz shutdown complete")
+	}
 	return lost
+}
+
+// withReason returns err, with which a run ended, together with why the node ended by
+// itself, if it did. That stops the run, so err is often only what followed from it.
+func withReason(node *coordination.Node, err error) error {
+	reason := node.Err()
+	if reason == nil || errors.Is(err, coordination.ErrDuplicateInstance) {
+		return err
+	}
+	return errors.Join(fmt.Errorf("stopped generating: %w", reason), err)
 }
 
 func stopCoordination(logger *zap.Logger, node *coordination.Node) {
@@ -446,45 +468,58 @@ func nilOnError[T embed.ProducerModule](gen T, err error) (embed.ProducerModule,
 	return gen, nil
 }
 
-func setupMetrics(ctx context.Context, cfg *config.Config, logger *zap.Logger) error {
-	logger.Info("starting metrics server")
+// setupMetrics serves the metrics until stop is called.
+func setupMetrics(ctx context.Context, cfg *config.Config, logger *zap.Logger) (stop func(), err error) {
+	addr := net.JoinHostPort("0.0.0.0", strconv.Itoa(cfg.Metrics.Port))
+	logger.Info("starting metrics server", zap.String("addr", addr))
+
+	// Listen here and not in the goroutine, so that a port that is taken ends the run
+	// before it generates anything.
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		if portTaken(err) {
+			return nil, fmt.Errorf("something else uses the port of the metrics endpoint %s, so set another one with metrics.port: %w", addr, err)
+		}
+		return nil, fmt.Errorf("listen on %s for the metrics endpoint (metrics.port): %w", addr, err)
+	}
+	server := &http.Server{
+		Handler:           promhttp.Handler(),
+		IdleTimeout:       5 * time.Second,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       5 * time.Second,
+		WriteTimeout:      5 * time.Second,
+	}
+	stop = func() {
+		_ = server.Close()
+		_ = listener.Close() // The server knows it only once it serves.
+	}
 
 	prometheus, err := metrics.NewPrometheus()
 	if err != nil {
-		return fmt.Errorf("new prometheus: %w", err)
+		stop()
+		return nil, fmt.Errorf("new prometheus: %w", err)
 	}
 
 	if err := prometheus.Start(ctx); err != nil {
-		return fmt.Errorf("start prometheus exporter: %w", err)
+		stop()
+		return nil, fmt.Errorf("start prometheus exporter: %w", err)
 	}
 
 	go func() {
-		err := httpServer(cfg.Metrics.Port, logger)
-		if err != nil {
+		if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("http server", zap.Error(err))
 		}
 	}()
 
 	logger.Info("metrics server started")
 
-	return nil
+	return stop, nil
 }
 
-func httpServer(port int, logger *zap.Logger) error {
-	addr := net.JoinHostPort("0.0.0.0", strconv.Itoa(port))
-
-	s := &http.Server{
-		Addr:              addr,
-		IdleTimeout:       5 * time.Second,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       5 * time.Second,
-		WriteTimeout:      5 * time.Second,
-	}
-
-	s.Handler = promhttp.Handler()
-
-	logger.Info("starting metrics HTTP server", zap.String("addr", addr))
-	return s.ListenAndServe()
+// portTaken reports whether err says that another socket has the port. Windows has a
+// number of its own for that, WSAEADDRINUSE.
+func portTaken(err error) bool {
+	return errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, syscall.Errno(10048))
 }
 
 // buildOutput constructs a single output from its config.

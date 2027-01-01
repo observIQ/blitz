@@ -36,6 +36,7 @@ var checks = []func(*datagen.Environment) error{
 	datagen.ValidateChangeEvents,
 	datagen.ValidateHardware,
 	datagen.ValidateFailures,
+	builds(datagen.NewPartitionMap),
 }
 
 // builds is the check that build succeeds.

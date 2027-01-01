@@ -368,6 +368,18 @@ func RequiredRouters(gens []config.Generator) int {
 	return n
 }
 
+// hardwareKinds lists the kind of machine that each hardware generator describes, also
+// for one that is placed on a machine, since no other one gets that host.
+func hardwareKinds(gens []config.Generator) []datagen.MachineKind {
+	var out []datagen.MachineKind
+	for _, g := range gens {
+		if g.Type == config.GeneratorTypeHardware {
+			out = append(out, g.Hardware.MachineKind())
+		}
+	}
+	return out
+}
+
 // exporterVendor is a flow generator's configured exporter vendor, or "" for
 // any vendor (and for every other generator type). Validate has already
 // rejected an unknown spelling.
@@ -398,7 +410,7 @@ func BuildEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig, gens 
 	if err != nil {
 		return nil, err
 	}
-	return envCfg.BuildFor(logger, RequiredAppliances(gens), RequiredHosts(gens, placements), RequiredRouters(gens),
+	return envCfg.BuildFor(logger, RequiredAppliances(gens), RequiredHosts(gens, placements), RequiredRouters(gens), nil,
 		func(env *datagen.Environment) error { return BindGenerators(env, gens) })
 }
 

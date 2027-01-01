@@ -33,6 +33,8 @@ BLITZ_GENERATOR_COUNT=10000
 
 The count is shared across all workers. For example, with 4 workers and a count of 10000, each worker competes to acquire permits from the shared pool. The run counts exactly 10000 delivered entries. The destination can receive a few more, since a replacement can duplicate an entry that was in fact delivered (see [Delivery](#delivery)).
 
+In a [coordinated simulation](coordination.md), the count is per instance. Three instances with a count of 10000 deliver 30000 entries in total, with or without `coordination.partitions`. Each exits, or idles, when it reaches its own count.
+
 ### Delivery
 
 The count is of entries delivered to the destination, not attempts. Most outputs queue an entry and send it later, so an entry counts only once its send succeeds. When a send fails, or an output drops a queued entry, its permit goes back to the pool and the generator makes a replacement. The run ends, and `onFinish` applies, only after the last entry is delivered, so a run against a destination that never accepts keeps retrying until blitz is stopped.

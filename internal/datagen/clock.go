@@ -332,8 +332,14 @@ func assignClocks(env *Environment, seed int64) {
 		}
 		return added
 	}
-	primaries := addServers(2, referenceClock, []upstreamClock{{}})
-	secondaries := addServers(2, ntpClock, primaries)
+	if len(env.TimeServers) == 0 {
+		addServers(2, ntpClock, addServers(2, referenceClock, []upstreamClock{{}}))
+	}
+	var servers []upstreamClock
+	for _, s := range env.TimeServers {
+		servers = append(servers, upstreamClock{s.Hostname, s.Clock.Stratum})
+	}
+	primaries, secondaries := servers[:2], servers[2:]
 
 	machines := env.Machines()
 	var controllers []upstreamClock
@@ -346,13 +352,15 @@ func assignClocks(env *Environment, seed int64) {
 		if len(controllers) > 0 {
 			upstreams = controllers[:1]
 		}
-		s.Clock = draw(m.ID, domainControllerClock, upstreams)
+		if s.Clock == nil {
+			s.Clock = draw(m.ID, domainControllerClock, upstreams)
+		}
 		controllers = append(controllers, upstreamClock{s.Hostname, s.Clock.Stratum})
 	}
 	for _, m := range machines {
 		clock := m.clock()
 		if *clock != nil {
-			continue // a domain controller
+			continue // a domain controller, or there before
 		}
 		kind, upstreams := applianceClock, secondaries
 		var os OSType // empty for an appliance

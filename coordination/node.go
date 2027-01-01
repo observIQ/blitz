@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"math/rand/v2"
 	"net"
 	"slices"
 	"strings"
@@ -26,8 +27,8 @@ const (
 	// it. NATS then drops messages: states are repaired, events are counted.
 	inboundQueueSize = 8192
 
-	// defaultClaimTimeout is how long Start waits for a running instance of
-	// the same name to answer.
+	// defaultClaimTimeout is how long Start waits for an answer before it asks
+	// again whether the instance name is free.
 	defaultClaimTimeout = 2 * time.Second
 	// defaultFetchTimeout is how long Fetch waits for each chunk.
 	defaultFetchTimeout = 5 * time.Second
@@ -65,7 +66,8 @@ type Node struct {
 	claimTimeout time.Duration
 	fetchTimeout time.Duration // for each chunk
 
-	// ctx ends when Stop is called or Start fails.
+	// ctx ends when Stop is called, Start fails, or the instance name turns out
+	// to belong to another process.
 	ctx    context.Context
 	cancel context.CancelFunc
 
@@ -146,7 +148,7 @@ func New(cfg Config, opts Options) (*Node, error) {
 		})),
 		clock:        clock,
 		metrics:      metrics,
-		incarnation:  uint64(max(clock.Now().UnixNano(), 1)), // #nosec G115 -- positive
+		incarnation:  newIncarnation(clock.Now()),
 		claimTimeout: defaultClaimTimeout,
 		fetchTimeout: defaultFetchTimeout,
 		ctx:          ctx,
@@ -165,8 +167,10 @@ func New(cfg Config, opts Options) (*Node, error) {
 }
 
 // Start connects and joins the simulation. It waits up to StartTimeout for a
-// NATS server, and returns ErrDuplicateInstance if the instance name is taken.
-// It does not wait to learn of the other instances.
+// NATS server, and returns ErrDuplicateInstance if a live process has the
+// instance name. When a crashed one still seems to have it, Start waits until
+// that has been silent for MemberTimeout. It does not wait to learn of the other
+// instances.
 //
 // ctx bounds Start only. The Node runs until Stop, and can be started once.
 func (n *Node) Start(ctx context.Context) error {
@@ -188,6 +192,7 @@ func (n *Node) Start(ctx context.Context) error {
 		}
 		if err != nil {
 			n.mu.Lock()
+			n.superseded = errors.Is(err, ErrDuplicateInstance)
 			n.running = false
 			n.mu.Unlock()
 			// First, so that closing is not logged as a lost connection.
@@ -236,6 +241,9 @@ func (n *Node) connect() (*nats.Conn, error) {
 		// Keep trying for as long as the Node runs, whatever the server says.
 		nats.MaxReconnects(-1),
 		nats.IgnoreAuthErrorAbort(),
+		// Without its own messages, a claim that nobody else hears comes back
+		// as one without responders.
+		nats.NoEcho(),
 		// Never hold messages back while disconnected: states are synced
 		// after the reconnect, and an event sent late would be misleading.
 		nats.ReconnectBufSize(-1),
@@ -298,26 +306,16 @@ func isAuthError(err error) bool {
 
 // join claims the instance name, subscribes, and announces the instance.
 func (n *Node) join(nc *nats.Conn) error {
-	ctx, cancel := context.WithTimeout(n.ctx, n.claimTimeout)
-	defer cancel()
-	claim, err := n.envelope(kindClaim).encode(n.directSubject(n.cfg.Instance))
-	if err == nil {
-		_, err = nc.RequestMsgWithContext(ctx, claim)
+	// First, so that of two processes that start together, at least one hears
+	// the other's claim.
+	for _, subject := range []string{n.memberSubject(), n.directSubject(n.cfg.Instance)} {
+		if _, err := nc.ChanSubscribe(subject, n.inbound); err != nil {
+			return fmt.Errorf("subscribe to %s: %w", subject, err)
+		}
 	}
-	switch {
-	case err == nil:
-		return fmt.Errorf("%w: %q in simulation %q", ErrDuplicateInstance, n.cfg.Instance, n.cfg.Simulation)
-	case errors.Is(err, nats.ErrNoResponders):
-		// The usual case: nobody listens under this name.
-	case errors.Is(err, context.DeadlineExceeded):
-		// Most likely a crashed run whose connection the server still holds.
-		n.logger.Warn("an earlier connection for this instance name did not answer, taking over",
-			zap.String("instance", n.cfg.Instance))
-	default:
-		// Safety net, as are the errors below: the connection was up a moment ago.
-		return fmt.Errorf("claim the instance name: %w", err)
+	if err := n.claim(nc); err != nil {
+		return err
 	}
-
 	if err := n.subscribeAll(nc); err != nil {
 		return err
 	}
@@ -336,16 +334,108 @@ func (n *Node) join(nc *nats.Conn) error {
 	return nil
 }
 
-// subscribeAll subscribes to everything the Node reads, including the topics
-// registered before Start, and marks the Node as running. One channel takes
+// claim returns nil once the instance name is this Node's, and
+// ErrDuplicateInstance when another process has it or claims it with an earlier
+// incarnation. The answer usually comes at once. Only a connection that does not
+// answer, most likely that of a crashed run, takes until it has been silent for
+// MemberTimeout. The time in which no claim can be sent does not count.
+func (n *Node) claim(nc *nats.Conn) error {
+	answers := make(chan *nats.Msg, 1)
+	inbox := nc.NewInbox()
+	sub, err := nc.ChanSubscribe(inbox, answers)
+	if err != nil {
+		return fmt.Errorf("claim the instance name: %w", err)
+	}
+	defer func() { _ = sub.Unsubscribe() }() // fails only when the connection is closed
+
+	begun := n.clock.Now()
+	silentSince := begun
+	for attempt := 0; ; attempt++ {
+		sendErr := n.sendClaim(nc, inbox)
+		if sendErr != nil && (nc.IsClosed() || n.clock.Since(begun) >= n.cfg.StartTimeout) {
+			return fmt.Errorf("claim the instance name: %w", sendErr)
+		}
+		retry := n.clock.After(n.claimTimeout)
+		for waiting := true; waiting; {
+			select {
+			case <-n.ctx.Done():
+				return n.ctx.Err()
+			case m := <-answers:
+				if len(m.Data) == 0 && m.Header.Get("Status") == "503" {
+					return nil // nobody listens under this name
+				}
+				if e, err := n.read(m); err == nil && e.kind == kindClaimed {
+					return n.duplicateError()
+				}
+			case m := <-n.inbound:
+				if n.losesClaim(nc, m) {
+					return n.duplicateError()
+				}
+			case <-retry:
+				waiting = false
+			}
+		}
+		if sendErr != nil {
+			silentSince = n.clock.Now() // the client is connecting again
+			continue
+		}
+		if n.clock.Since(silentSince) >= n.cfg.MemberTimeout {
+			n.logger.Warn("nobody answered under this instance name, taking over", zap.String("instance", n.cfg.Instance))
+			return nil
+		}
+		if attempt == 0 {
+			n.logger.Warn("something listens under this instance name but does not answer, such as the connection of a crashed run or a tool that reads every message: waiting for it to time out",
+				zap.String("instance", n.cfg.Instance), zap.Duration("timeout", n.cfg.MemberTimeout))
+		}
+	}
+}
+
+// sendClaim asks every other process of this instance name to answer on reply.
+func (n *Node) sendClaim(nc *nats.Conn, reply string) error {
+	m, err := n.envelope(kindClaim).encode(n.directSubject(n.cfg.Instance))
+	if err != nil {
+		// Safety net: every name was validated, so encoding cannot fail.
+		return err
+	}
+	m.Reply = reply
+	if err := nc.PublishMsg(m); err != nil {
+		return err
+	}
+	n.metrics.BlitzCoordinationMessagesCounter.Add(n.ctx, 1, "sent", string(kindClaim))
+	return nil
+}
+
+// losesClaim reports whether a message received during the claim shows that the
+// name belongs to another live process. Messages from other instances do not
+// matter yet: they repeat what does in answer to the join.
+func (n *Node) losesClaim(nc *nats.Conn, m *nats.Msg) bool {
+	e, err := n.read(m)
+	var other *versionError
+	switch {
+	case errors.As(err, &other):
+		return other.instance == n.cfg.Instance
+	case err != nil || e.instance != n.cfg.Instance || e.incarnation == n.incarnation || e.kind == kindLeave:
+		return false
+	case e.kind != kindClaim || m.Reply == n.directSubject(n.cfg.Instance):
+		return true // from one that has joined
+	case e.incarnation < n.incarnation:
+		return true // it started together with this one
+	}
+	if err := n.send(nc, n.envelope(kindClaimed), m.Reply); err != nil {
+		// Safety net: the connection was lost. The other one asks again.
+		n.logger.Debug("coordination message not sent", zap.String("kind", string(kindClaimed)), zap.Error(err))
+	}
+	return false
+}
+
+// subscribeAll subscribes to everything else the Node reads, including the
+// topics registered before Start, and marks the Node as running. One channel takes
 // every subject, which keeps each sender's messages in the order it sent them.
 func (n *Node) subscribeAll(nc *nats.Conn) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	for _, subject := range []string{n.memberSubject(), n.stateSubject(), n.directSubject(n.cfg.Instance)} {
-		if _, err := nc.ChanSubscribe(subject, n.inbound); err != nil {
-			return fmt.Errorf("subscribe to %s: %w", subject, err)
-		}
+	if _, err := nc.ChanSubscribe(n.stateSubject(), n.inbound); err != nil {
+		return fmt.Errorf("subscribe to %s: %w", n.stateSubject(), err)
 	}
 	for topic, ts := range n.topics {
 		sub, err := nc.ChanSubscribe(n.eventSubject(topic), n.inbound)
@@ -375,8 +465,9 @@ func (n *Node) Stop(ctx context.Context) error {
 	if running {
 		if err := wait(ctx, n.loopDone); err != nil {
 			// The loop waits for no handler, but it can wait for the server: for
-			// flushTimeout behind an Offer, which holds publishing, and for a minute,
-			// the limit of NATS, to write to a server that has stopped reading.
+			// flushTimeout in stepAside or behind an Offer, which holds publishing,
+			// and for a minute, the limit of NATS, to write to a server that has
+			// stopped reading.
 			nc.Close()
 			return fmt.Errorf("stop coordination: %w", err)
 		}
@@ -410,9 +501,34 @@ func (n *Node) Stop(ctx context.Context) error {
 	return nil
 }
 
-// Done returns a channel that is closed when the Node begins to stop, or fails
-// to start.
+// Done returns a channel that is closed when the Node begins to stop, fails to
+// start, or finds that another process keeps its instance name. Err tells the
+// last case apart. Whoever generates for this instance should then stop, since
+// the other process does the same work.
 func (n *Node) Done() <-chan struct{} { return n.ctx.Done() }
+
+// Err returns why the Node ended by itself: an ErrDuplicateInstance when it did
+// not get, or lost, its instance name to another process. Otherwise it returns
+// nil.
+func (n *Node) Err() error {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	if n.superseded {
+		return n.duplicateError()
+	}
+	return nil
+}
+
+func (n *Node) duplicateError() error {
+	return fmt.Errorf("%w: %q in simulation %q", ErrDuplicateInstance, n.cfg.Instance, n.cfg.Simulation)
+}
+
+// newIncarnation numbers a run by its start time. The random lowest 20 bits,
+// about a millisecond, tell runs that start at the same moment apart.
+func newIncarnation(now time.Time) uint64 {
+	const random = 1 << 20
+	return uint64(max(now.UnixNano(), random))&^(random-1) | uint64(rand.N(int64(random)-1)+1) // #nosec G115,G404 -- positive, and no secret
+}
 
 // wait waits for done, preferring it when both are ready.
 func wait(ctx context.Context, done <-chan struct{}) error {
@@ -696,36 +812,59 @@ func (n *Node) receive(m *nats.Msg) {
 	}
 }
 
-// receiveOwnName handles a message sent under this instance's name: usually
-// its own echo, otherwise another process using the same name.
+// receiveOwnName handles a message sent under this instance's name by another
+// process. Normally that is one trying to start, and its claim is refused. Two
+// that both run met only now, after a network split. The one with the lower
+// incarnation, which started first, stays.
 func (n *Node) receiveOwnName(m *nats.Msg, e envelope) {
+	direct := n.directSubject(n.cfg.Instance)
 	switch {
-	case e.incarnation == n.incarnation:
-		return
+	case e.incarnation == n.incarnation || e.kind == kindLeave:
 	case e.kind == kindClaim:
 		n.tell(kindClaimed, m.Reply)
-		return
-	case e.incarnation < n.incarnation:
-		// Left over from an earlier run. If it is alive, it gives way.
-		return
-	}
-	// The claim normally prevents this. It takes two starts at the same moment,
-	// or a claim this instance could not answer in time. The newest one wins on
-	// every instance, so step aside.
-	n.mu.Lock()
-	first := !n.superseded
-	n.superseded = true
-	for _, o := range n.offers {
-		// Fails only when the connection is already closed.
-		for _, sub := range o.subs {
-			_ = sub.Unsubscribe()
+	case e.incarnation > n.incarnation:
+		if e.kind != kindClaimed {
+			n.tell(kindClaimed, direct)
+		}
+	case e.kind == kindClaimed:
+		n.stepAside()
+	default:
+		// Perhaps left over from a dead run. Only a live one answers.
+		nc, err := n.conn()
+		if err == nil {
+			err = n.sendClaim(nc, direct)
+		}
+		if err != nil {
+			// Safety net: the connection was lost. The next message leads here again.
+			n.logger.Debug("coordination message not sent", zap.String("kind", string(kindClaim)), zap.Error(err))
 		}
 	}
+}
+
+// stepAside ends the Node because another process keeps its name.
+func (n *Node) stepAside() {
+	n.mu.Lock()
+	again := n.superseded
 	n.mu.Unlock()
-	if first {
-		n.logger.Error("a newer process uses the same instance name, this one no longer takes part in the simulation",
-			zap.String("instance", n.cfg.Instance))
+	if again {
+		return // a second Claimed had arrived already
 	}
+	n.logger.Error("an earlier process uses the same instance name, this one no longer takes part in the simulation",
+		zap.String("instance", n.cfg.Instance))
+	// The others then listen to the earlier one again.
+	n.tell(kindLeave, n.memberSubject())
+	n.mu.Lock()
+	n.superseded = true
+	nc := n.nc
+	n.mu.Unlock()
+	n.cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), flushTimeout)
+	defer cancel()
+	if err := nc.FlushWithContext(ctx); err != nil {
+		// Safety net: the connection was lost, and the others time this run out.
+		n.logger.Debug("could not announce leaving", zap.Error(err))
+	}
+	nc.Close()
 }
 
 // memberSeen records a live instance and asks for the states it has that this

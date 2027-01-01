@@ -205,15 +205,17 @@ func (e EnvironmentConfig) Validate() error {
 // vendors are appliance vendors and hosts are host requirements the
 // configured generators describe; the environment always holds a device of
 // each vendor and a system meeting each requirement (see
-// dispatch.BuildEnvironment).
-func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.ApplianceVendor, hosts []datagen.HostRequirement, routers int) (*datagen.Environment, error) {
-	return e.BuildFor(logger, vendors, hosts, routers, nil)
+// dispatch.BuildEnvironment). partitions are the instances that divide the
+// environment, if any do. Each then has such machines of its own.
+func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.ApplianceVendor, hosts []datagen.HostRequirement, routers int, partitions ...string) (*datagen.Environment, error) {
+	return e.BuildFor(logger, vendors, hosts, routers, nil, nil, partitions...)
 }
 
 // BuildFor is Build for generators that are known already: bind binds them to
 // their machines, and one of the failures then reaches what they describe. See
-// datagen.EnvironmentOpts.Bind.
-func (e EnvironmentConfig) BuildFor(logger *zap.Logger, vendors []datagen.ApplianceVendor, hosts []datagen.HostRequirement, routers int, bind func(*datagen.Environment) error) (*datagen.Environment, error) {
+// datagen.EnvironmentOpts.Bind. kinds are the kinds of machine that their hardware
+// generators describe, which matters only with partitions.
+func (e EnvironmentConfig) BuildFor(logger *zap.Logger, vendors []datagen.ApplianceVendor, hosts []datagen.HostRequirement, routers int, kinds []datagen.MachineKind, bind func(*datagen.Environment) error, partitions ...string) (*datagen.Environment, error) {
 	if logger == nil {
 		logger = zap.NewNop()
 	}
@@ -293,8 +295,10 @@ func (e EnvironmentConfig) BuildFor(logger *zap.Logger, vendors []datagen.Applia
 		RequiredVendors:      vendors,
 		RequiredHosts:        hosts,
 		RequiredRouters:      routers,
+		RequiredKinds:        kinds,
 		Changes:              e.ChangeEvents.opts(),
 		Failures:             e.Failures.opts(e.ChangeEvents),
+		Partitions:           partitions,
 		Logger:               logger,
 		Bind:                 bind,
 	}

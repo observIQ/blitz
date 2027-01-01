@@ -9,9 +9,10 @@ This guide shows a simple pattern for running Blitz at scale in Kubernetes:
 
 ### How the ConfigMaps and Deployment work together
 
-- **Collector config**: Each collector sidecar listens on a unique OTLP/gRPC port (4317–4324) and Prometheus (own metrics) port. There ports are defined in the collector config.
+- **Collector config**: Each collector sidecar listens on a unique OTLP/gRPC port (4317–4324) and Prometheus (own metrics) port. These ports are defined in the collector config.
 - **ConfigMap → volume**: Each collector mounts its config from a ConfigMap via `volumes[].configMap` + `volumeMounts[].subPath`.
 - **Blitz → localhost**: Each Blitz container is configured to send to `127.0.0.1:<port>`, matching its paired collector.
+- **Blitz metrics**: The containers of a Pod share one network, so each Blitz container has its own `--metrics-port` (9100–9107). Blitz does not start when its port is taken.
 
 In one Pod, the pairs look like this:
 

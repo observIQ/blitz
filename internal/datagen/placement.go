@@ -2,8 +2,10 @@ package datagen
 
 import (
 	"fmt"
+	"maps"
 	"math/rand"
 	"slices"
+	"strings"
 )
 
 const (
@@ -20,6 +22,8 @@ const (
 
 // mainSite has the first datacenter, and the offices.
 const mainSite = "site-01"
+
+const datacenterPrefix = "datacenter-"
 
 // rackPool is a use that racks are set aside for. Each kind of machine has its
 // own, so more machines of one kind never move those of another. It also keeps
@@ -51,7 +55,7 @@ var floorPlan = [][]rackPool{
 // rackSpace is a rack that is being filled, from the bottom up.
 type rackSpace struct {
 	place    PhysicalLocation
-	order    [3]int // room, row and rack number
+	order    [4]int // datacenter, room, row and rack number
 	used     int
 	switched bool           // has a top-of-rack switch, above the used units
 	groups   map[string]int // enclosures of each group
@@ -109,20 +113,33 @@ type placer struct {
 	bays map[rackPool][]*rackBay
 	// first is what firstBay returned last.
 	first map[search]int
+	// extra holds the bays of the rooms added to a datacenter that is full.
+	extra map[extraPool][]*rackBay
+	// closets are the wiring closets of each site, by its name.
+	closets map[string][]*rackSpace
+	// racked counts the devices in the network racks.
+	racked map[deviceModel]int
+	// datacenter, when set, is the only one that machines go in, or near.
+	datacenter string
 }
+
+// deviceModel is a model of network device in one datacenter, or "" for the machines that
+// were drawn without one set.
+type deviceModel struct{ datacenter, model string }
 
 // search is what a bay is looked for: to take an enclosure of a height, a share of a
 // cluster, or something else that not every bay can.
 type search struct {
-	pool  rackPool
-	what  string
-	units int
+	datacenter string
+	pool       rackPool
+	what       string
+	units      int
 }
 
 // firstBay returns the number of the first bay that is not full for a search. Nothing
 // ever leaves a bay, so the next one goes on from there.
 func (p *placer) firstBay(pool rackPool, what string, units int, full func(*rackBay) bool) int {
-	s := search{pool, what, units}
+	s := search{p.datacenter, pool, what, units}
 	i := p.first[s]
 	for full(p.bay(pool, i)) {
 		i++
@@ -131,43 +148,79 @@ func (p *placer) firstBay(pool rackPool, what string, units int, full func(*rack
 	return i
 }
 
-// assignLocations gives every machine of env its location, and env the sites
-// they are in.
-func assignLocations(env *Environment, seed int64) {
-	p := &placer{seed: seed, bays: map[rackPool][]*rackBay{}, first: map[search]int{}}
+type extraPool struct {
+	datacenter string
+	pool       rackPool
+}
+
+func newPlacer(seed int64) *placer {
+	return &placer{seed: seed, bays: map[rackPool][]*rackBay{}, first: map[search]int{}, extra: map[extraPool][]*rackBay{}, closets: map[string][]*rackSpace{}, racked: map[deviceModel]int{}}
+}
+
+// place gives every machine of env its location.
+func (p *placer) place(env *Environment) {
 	for _, m := range env.Machines() {
-		var at PhysicalLocation
-		switch id := m.Identity.(type) {
-		case *SystemIdentity:
-			at = p.system(m.ID, id)
-		case *StorageSystemIdentity:
-			at = p.enclosure(m.ID, poolStorage, "arrays", arrayUnits(id))
-		case *BackupApplianceIdentity:
-			at = p.enclosure(m.ID, poolBackup, "backups", backupUnits(id.Model, id.Capacity.UsableCapacityTB))
-		case *ObjectStoreIdentity:
-			at = p.objectStore(m.ID, id)
-		case *MainframeIdentity:
-			at = p.reserveRack(poolMainframes).place
-		default:
-			continue // placed below
-		}
-		if at != (PhysicalLocation{}) {
-			*m.location() = &at
-		}
+		p.machine(m)
 	}
 	p.hciNodes(env.HCINodes)
-	closets := p.networkSystems(env.NetworkSystems)
-
-	if len(env.Machines()) > len(env.EdgeGateways) {
-		env.Sites = p.sites(closets)
+	for _, n := range env.NetworkSystems {
+		p.networkSystem(n)
 	}
-	// A gateway is next to the field devices it connects, each at a place of
-	// its own.
 	for i, g := range env.EdgeGateways {
-		name := fmt.Sprintf("field-%02d", i+1)
-		env.Sites = append(env.Sites, &Site{Name: name})
-		g.Location = &PhysicalLocation{Site: name}
+		g.Location = fieldSite(i)
 	}
+}
+
+// machine places a machine of a kind that is placed one at a time, and leaves the
+// others, which place does after them.
+func (p *placer) machine(m Machine) {
+	var at PhysicalLocation
+	switch id := m.Identity.(type) {
+	case *SystemIdentity:
+		at = p.system(m.ID, id)
+	case *StorageSystemIdentity:
+		at = p.enclosure(m.ID, poolStorage, "arrays", arrayUnits(id))
+	case *BackupApplianceIdentity:
+		at = p.enclosure(m.ID, poolBackup, "backups", backupUnits(id.Model, id.Capacity.UsableCapacityTB))
+	case *ObjectStoreIdentity:
+		at = p.objectStore(m.ID, id)
+	case *MainframeIdentity:
+		at = p.reserveRack(poolMainframes).place
+	default:
+		return
+	}
+	if at != (PhysicalLocation{}) {
+		*m.location() = &at
+	}
+}
+
+// fieldSite is where gateway i is: next to the field devices it connects, each at
+// a place of its own.
+func fieldSite(i int) *PhysicalLocation {
+	return &PhysicalLocation{Site: fmt.Sprintf("field-%02d", i+1)}
+}
+
+// addSites adds the sites of the machines, once all are placed.
+func (p *placer) addSites(env *Environment) {
+	if len(env.Machines()) > len(env.EdgeGateways) {
+		env.Sites = p.sites()
+	}
+	for _, g := range env.EdgeGateways {
+		env.Sites = append(env.Sites, &Site{Name: g.Location.Site})
+	}
+}
+
+// site is where a machine goes that is in no datacenter.
+func (p *placer) site() string {
+	if p.datacenter == "" {
+		return mainSite
+	}
+	return siteOf(p.datacenter)
+}
+
+// siteOf returns the site of a datacenter. Each has one of its own.
+func siteOf(datacenter string) string {
+	return "site-" + strings.TrimPrefix(datacenter, datacenterPrefix)
 }
 
 // rng returns the RNG of one machine, so that a machine more or less does not
@@ -177,48 +230,78 @@ func (p *placer) rng(id string) *rand.Rand {
 	return seededRNG(p.seed, "location/"+id)
 }
 
+// spots lists where in a room the floor plan has the bays of a pool, by row and
+// bay.
+func spots(pool rackPool) [][2]int {
+	var out [][2]int
+	for row, uses := range floorPlan {
+		for bay, use := range uses {
+			if use == pool {
+				out = append(out, [2]int{row, bay})
+			}
+		}
+	}
+	return out
+}
+
 // bay returns bay number i of a pool. The rooms all follow the floor plan, so
 // the number fixes where it is.
+//
+// With a datacenter set, it is bay number i of the pool there. One that is full
+// gets more rooms.
 func (p *placer) bay(pool rackPool, i int) *rackBay {
-	for len(p.bays[pool]) <= i {
-		var spots [][2]int
-		for row, uses := range floorPlan {
-			for bay, use := range uses {
-				if use == pool {
-					spots = append(spots, [2]int{row, bay})
-				}
-			}
+	places := spots(pool)
+	if p.datacenter == "" {
+		for n := len(p.bays[pool]); n <= i; n++ {
+			room := n / len(places)
+			p.bays[pool] = append(p.bays[pool], newBay(room/roomsPerDatacenter+1, room%roomsPerDatacenter+1, places[n%len(places)]))
 		}
-		n := len(p.bays[pool])
-		room, spot := n/len(spots), spots[n%len(spots)]
-		datacenter := room/roomsPerDatacenter + 1
-		b := &rackBay{}
-		for k := range b {
-			rack := spot[1]*racksPerBay + k + 1
-			b[k] = &rackSpace{
-				place: PhysicalLocation{
-					Site:       fmt.Sprintf("site-%02d", datacenter),
-					Datacenter: fmt.Sprintf("datacenter-%02d", datacenter),
-					Room:       fmt.Sprintf("room-%02d", room%roomsPerDatacenter+1),
-					Row:        fmt.Sprintf("row-%02d", spot[0]+1),
-					Rack:       fmt.Sprintf("rack-%02d", rack),
-				},
-				order:  [3]int{room, spot[0], rack},
-				groups: map[string]int{},
-			}
-		}
-		p.bays[pool] = append(p.bays[pool], b)
+		return p.bays[pool][i]
 	}
-	return p.bays[pool][i]
+	var number int
+	_, _ = fmt.Sscanf(p.datacenter, datacenterPrefix+"%d", &number) // one of bay's own names
+	planned := roomsPerDatacenter * len(places)
+	if i < planned {
+		at := *p
+		at.datacenter = ""
+		return at.bay(pool, (number-1)*planned+i)
+	}
+	i -= planned
+	key := extraPool{p.datacenter, pool}
+	for n := len(p.extra[key]); n <= i; n++ {
+		p.extra[key] = append(p.extra[key], newBay(number, roomsPerDatacenter+n/len(places)+1, places[n%len(places)]))
+	}
+	return p.extra[key][i]
+}
+
+// newBay returns an empty bay at a spot of a room.
+func newBay(datacenter, room int, spot [2]int) *rackBay {
+	name := fmt.Sprintf(datacenterPrefix+"%02d", datacenter)
+	b := &rackBay{}
+	for k := range b {
+		rack := spot[1]*racksPerBay + k + 1
+		b[k] = &rackSpace{
+			place: PhysicalLocation{
+				Site:       siteOf(name),
+				Datacenter: name,
+				Room:       fmt.Sprintf("room-%02d", room),
+				Row:        fmt.Sprintf("row-%02d", spot[0]+1),
+				Rack:       fmt.Sprintf("rack-%02d", rack),
+			},
+			order:  [4]int{datacenter, room, spot[0], rack},
+			groups: map[string]int{},
+		}
+	}
+	return b
 }
 
 // rack puts one enclosure in a rack of the pool.
 func (p *placer) rack(r *rand.Rand, pool rackPool, group string, units int) PhysicalLocation {
 	if units < 1 || units > usableUnits {
 		// Safety net: hardware of unknown height, or higher than a rack, is somewhere on the
-		// main site. TestEveryModelHasAHeight and TestTheLargestEnclosuresFitInARack keep
+		// site. TestEveryModelHasAHeight and TestTheLargestEnclosuresFitInARack keep
 		// generated machines out of here.
-		return PhysicalLocation{Site: mainSite}
+		return PhysicalLocation{Site: p.site()}
 	}
 	full := func(b *rackBay) bool {
 		return !slices.ContainsFunc(b[:], func(s *rackSpace) bool { return s.free() >= units })
@@ -275,7 +358,7 @@ func (p *placer) firstRack(pool rackPool, what string, fits func(*rackSpace) boo
 // environment says that one is virtual, so each is hardware of its own.
 func (p *placer) system(id string, s *SystemIdentity) PhysicalLocation {
 	if s.Role == RoleWorkstation {
-		return PhysicalLocation{Site: mainSite} // at a desk
+		return PhysicalLocation{Site: p.site()} // at a desk
 	}
 	group := "" // no two servers are known to stand in for each other
 	if s.Role == RoleDC || s.Role == RoleRouter {
@@ -328,49 +411,48 @@ func (p *placer) hciNodes(nodes []*HCINodeIdentity) {
 	}
 }
 
-// networkSystems places network devices and returns the closets it filled.
-// Access switches go in a closet near the desks. Top-of-rack switches go one to
-// a server rack in the order the racks fill up, whether or not a rack has
-// servers yet: a switch that waited for them would move when servers are added.
-// The rest are in the network racks. The first and second of a model are a redundant
-// pair, then the third and fourth, and the two of a pair are in different racks.
-func (p *placer) networkSystems(devices []*NetworkSystemIdentity) []*rackSpace {
-	var closets []*rackSpace
-	access, top := 0, 0
-	racked := map[string]int{} // devices in the network racks, by model
-	for _, n := range devices {
-		switch m := modelMounts[n.Model]; m.mount {
-		case inCloset:
-			if access%closetSwitches == 0 {
-				closets = append(closets, &rackSpace{
-					place:  PhysicalLocation{Site: mainSite, Room: fmt.Sprintf("closet-%02d", len(closets)+1), Row: "row-01", Rack: "rack-01"},
-					groups: map[string]int{},
-				})
-			}
-			access++
-			at := closets[len(closets)-1].add(n.Model, m.units)
-			n.Location = &at
-		case topOfRack:
-			rack := p.bay(poolServers, top/racksPerBay)[top%racksPerBay]
-			rack.switched = true
-			at := rack.place
-			at.Unit, at.Units = rackHeight-m.units+1, m.units
-			n.Location = &at
-			top++
-		default:
-			pair := fmt.Sprintf("%s/%d", n.Model, racked[n.Model]/2)
-			racked[n.Model]++
-			at := p.enclosure(string(KindNetworkSystem)+"/"+n.Hostname, poolNetwork, pair, m.units)
-			n.Location = &at
+// networkSystem places a network device. An access switch goes in a closet near
+// the desks. A top-of-rack switch goes in the next server rack without one, in
+// the order the racks fill up, whether or not the rack has servers yet: a switch
+// that waited for them would move when servers are added. The rest are in the
+// network racks. The first and second of a model are a redundant pair, then the third
+// and fourth, and the two of a pair are in different racks.
+func (p *placer) networkSystem(n *NetworkSystemIdentity) {
+	var at PhysicalLocation
+	switch m := modelMounts[n.Model]; m.mount {
+	case inCloset:
+		closets := p.closets[p.site()]
+		if len(closets) == 0 || closets[len(closets)-1].used >= closetSwitches*m.units {
+			closets = append(closets, &rackSpace{
+				place:  PhysicalLocation{Site: p.site(), Room: fmt.Sprintf("closet-%02d", len(closets)+1), Row: "row-01", Rack: "rack-01"},
+				groups: map[string]int{},
+			})
+			p.closets[p.site()] = closets
 		}
+		at = closets[len(closets)-1].add(n.Model, m.units)
+	case topOfRack:
+		rack := p.switchless()
+		rack.switched = true
+		at = rack.place
+		at.Unit, at.Units = rackHeight-m.units+1, m.units
+	default:
+		of := deviceModel{p.datacenter, n.Model}
+		pair := fmt.Sprintf("%s/%s/%d", of.datacenter, of.model, p.racked[of]/2)
+		p.racked[of]++
+		at = p.enclosure(string(KindNetworkSystem)+"/"+n.Hostname, poolNetwork, pair, m.units)
 	}
-	return closets
+	n.Location = &at
+}
+
+// switchless returns the first server rack without a top-of-rack switch.
+func (p *placer) switchless() *rackSpace {
+	return p.firstRack(poolServers, "rack without a switch", func(s *rackSpace) bool { return !s.switched })
 }
 
 // sites returns the sites with the racks in use, in the order of the floor.
-func (p *placer) sites(closets []*rackSpace) []*Site {
+func (p *placer) sites() []*Site {
 	var racks []*rackSpace
-	for _, bays := range p.bays {
+	for _, bays := range slices.Concat(slices.Collect(maps.Values(p.bays)), slices.Collect(maps.Values(p.extra))) {
 		for _, b := range bays {
 			for _, s := range b {
 				if s.used > 0 || s.switched {
@@ -381,17 +463,18 @@ func (p *placer) sites(closets []*rackSpace) []*Site {
 	}
 	slices.SortFunc(racks, func(a, b *rackSpace) int { return slices.Compare(a.order[:], b.order[:]) })
 
-	main := &Site{Name: mainSite}
-	sites := []*Site{main}
-	for _, s := range closets {
-		main.Rooms = append(main.Rooms, &Room{Name: s.place.Room, Rows: []*Row{{Name: s.place.Row, Racks: []*Rack{s.rack("pdu-a")}}}})
-	}
+	sites := []*Site{{Name: mainSite}}
 	for _, s := range racks {
 		site := lastNamed(&sites, s.place.Site, func(name string) *Site { return &Site{Name: name} }, func(v *Site) string { return v.Name })
 		datacenter := lastNamed(&site.Datacenters, s.place.Datacenter, func(name string) *Datacenter { return &Datacenter{Name: name} }, func(v *Datacenter) string { return v.Name })
 		room := lastNamed(&datacenter.Rooms, s.place.Room, func(name string) *Room { return &Room{Name: name} }, func(v *Room) string { return v.Name })
 		row := lastNamed(&room.Rows, s.place.Row, func(name string) *Row { return &Row{Name: name} }, func(v *Row) string { return v.Name })
 		row.Racks = append(row.Racks, s.rack("pdu-a", "pdu-b"))
+	}
+	for _, site := range sites {
+		for _, s := range p.closets[site.Name] {
+			site.Rooms = append(site.Rooms, &Room{Name: s.place.Room, Rows: []*Row{{Name: s.place.Row, Racks: []*Rack{s.rack("pdu-a")}}}})
+		}
 	}
 	return sites
 }

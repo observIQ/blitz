@@ -20,6 +20,7 @@ DomainIdentity (1 per run)
 ├── ServiceAccount[], Credential[], ServerCertificate[]
 ├── AccessRole[], AccessPolicy[] (object store administration and vaults)
 ├── Relationship[] (which machines depend on, talk to, replicate to and back up to which)
+├── Partition[] (which Blitz instance speaks for which machines)
 └── SystemIdentity[] (machines in the domain)
     ├── CertInfo (TLS cert issued by domain CA)
     ├── ServiceIdentity[] (services running on this system)
@@ -477,7 +478,7 @@ for _, m := range env.Machines() {
 
 A new kind of machine needs a line in `Machines()`. It also needs a `Clock`, a
 `Location` and a `Hardware` field, a case in `Machine.clock()`,
-`Machine.location()` and `Machine.hardware()`, and a place in `assignLocations`
+`Machine.location()` and `Machine.hardware()`, and a place in `placer.place`
 and `assignHardware`. A new model of an existing kind needs its height in
 `modelMounts` (`rack_units.go`) and its parts in `modelHardware`
 (`hardware_models.go`). An array with a new kind of shelf also needs the height of that
@@ -801,3 +802,34 @@ for _, c := range consequences {
 - `ValidateFailures` refuses a failure that is out of order, that happens to a machine
   or software that is not there, or that has a value outside its range. A generated or
   decoded environment always passes.
+
+## Partitions
+
+With `EnvironmentOpts.Partitions`, `GenerateEnvironment` divides the machines among
+the Blitz instances it names. [coordination.md](coordination.md#partitions) says
+how. `NewPartitionMap` answers who speaks for a machine:
+
+```go
+partitions, err := datagen.NewPartitionMap(env)
+if err != nil {
+    return err
+}
+partitions.Owner("system/thor-web-01") // "east-1", or "" without partitions
+for _, m := range partitions.Machines("east-1") {
+    fmt.Println(m.ID)
+}
+```
+
+The map does not change, and any number of goroutines can use it. Build it once.
+`Owner` does not allocate, so it can run for every record.
+
+`Environment.SpeakFor` limits `SystemFor`, `ApplianceFor`, `FlowExporterFor` and
+`Place` to one instance's machines. Nothing else is limited: `Machines`, the
+relationship graph and the lists still hold the whole environment. Code that picks
+the machine a record is about has to use those functions or ask the map.
+
+The hosts and devices that `RequiredHosts`, `RequiredVendors`, `RequiredRouters` and
+`RequiredKinds` ask for are there once for each instance. They are drawn after
+the fleet, instance by instance and from RNGs of their own, so an instance added
+at the end of the list changes no other machine. Keep it so: a new draw for
+partitions belongs in `partition_assign.go`, after the fleet.
