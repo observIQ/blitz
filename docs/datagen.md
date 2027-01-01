@@ -11,22 +11,38 @@ Rather than each generator maintaining its own embedded data pools (hostnames, I
 A single `Environment` is generated at startup and contains all identities with proper cross-references:
 
 ```
-DomainIdentity (1 per run)
-├── CertAuthority (enterprise CA for the domain)
+DomainIdentity (1 per run when one is requested)
+├── CertAuthority (enterprise CA for the domain, unless that is a Samba domain)
 ├── NetworkIdentity[] (subnets/VLANs the domain spans)
 ├── GroupIdentity[] (AD groups, referencing UserIdentities as members)
-├── UserIdentity[] (domain users)
+├── UserIdentity[] (domain users, or only people without a domain)
 ├── Directory (OUs, domain controllers, computer accounts)
 ├── ServiceAccount[], Credential[], ServerCertificate[]
 ├── AccessRole[], AccessPolicy[] (object store administration and vaults)
 ├── Relationship[] (which machines depend on, talk to, replicate to and back up to which)
 ├── Partition[] (which Blitz instance speaks for which machines)
-└── SystemIdentity[] (machines in the domain)
+└── SystemIdentity[] (machines)
     ├── CertInfo (TLS cert issued by domain CA)
     ├── ServiceIdentity[] (services running on this system)
     ├── ApplicationIdentity[] (software installed on this system)
     └── NetworkInterface[] (NIC bound to a NetworkIdentity subnet)
 ```
+
+`EnvironmentOpts.DomainType` requests the domain. Without it, `Environment.Domain` and
+`Environment.Directory` are nil, `Groups` is empty, and so are `Domain`, `OUPath` and
+`Cert` of a system and `SID`, `UPN`, `DN` and `GroupSIDs` of a user. Read the machines'
+DNS domain from `Environment.DNSSuffix`, which is always set, and whether a machine is
+in a domain from `SystemIdentity.Domain`. The domain is generated either way and then
+left out, so the other identities of a seed are the same with and without it. What a
+[domain changes](environment.md#domain) is in the user documentation.
+
+`DomainIdentity.Type` tells what the domain controllers run: `DomainWindows`, or
+`DomainSamba` for Samba on Linux. A [Samba domain](environment.md#samba-domains) has no
+`DomainIdentity.CA`, and the only entries of `Certificates` are those that the
+controllers made for themselves, whose issuer is their own subject. `SambaReleases`
+lists the Linux releases that have a controller, and `SambaReleaseOf` gives the facts of
+one. `ValidateDomain(env)` checks the type and the names. Call it after changing them by
+hand.
 
 ## Seed Configuration
 
@@ -216,11 +232,15 @@ import "github.com/observiq/blitz/internal/datagen"
 // Generate a full environment
 seeds := datagen.NewSeedConfig() // all fields default to -1 (randomize)
 seeds.Shared = 12345             // override with a deterministic shared seed
-env := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{
+env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{
+    DomainType:  datagen.DomainWindows,
     DomainName:  "contoso.com",
     SystemCount: 20,
     UserCount:   50,
 })
+if err != nil {
+    return err
+}
 
 // Use shared pools directly
 r := rand.New(rand.NewSource(42))
@@ -451,10 +471,13 @@ that is full. The machine types have counts too: `ObjectStoreCount` (default 1),
 `HCINodeCount` (3), `MainframeCount` (1) and `EdgeGatewayCount` (2).
 
 ```go
-env := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{
+env, err := datagen.GenerateEnvironment(seeds, &datagen.EnvironmentOpts{
     StorageSystemCount: 3,
     NetworkSystemCount: 5,
 })
+if err != nil {
+    return err
+}
 for _, array := range env.AllStorageSystems() {
     fmt.Println(array.Model, array.OS) // e.g. "Nimble AF40 NimbleOS 6.1.2.0"
 }

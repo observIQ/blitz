@@ -63,7 +63,7 @@ func init() {
 		Level:    LevelInformation,
 		MinRole:  RoleMember,
 		Generate: func(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-			user := fmt.Sprintf(`%s\%s`, opts.DomainName, PickUsername(r, opts.Usernames))
+			user := opts.pickQualified(r)
 			ip := PickIP(r, opts.IPs)
 			data := []EventDataField{
 				{Name: "Login", Value: user},

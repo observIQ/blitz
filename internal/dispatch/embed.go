@@ -6,8 +6,10 @@
 package dispatch
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 
 	"github.com/observiq/blitz/embed"
 	"github.com/observiq/blitz/generator"
@@ -118,7 +120,7 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := paloalto.New(logger, genCfg.PaloAlto.Workers, genCfg.PaloAlto.Rate, consumers.LogConsumer, tel, generator.WithAppliance(applianceIdentity(env, genCfg, ordinal)), generator.WithApplianceHook(conds.device(genCfg, ordinal)), generator.WithLaunched(env.Booted()))
+		mod, err := paloalto.New(logger, genCfg.PaloAlto.Workers, genCfg.PaloAlto.Rate, consumers.LogConsumer, tel, generator.WithAppliance(applianceIdentity(env, genCfg, ordinal)), generator.WithApplianceHook(conds.device(genCfg, ordinal)), generator.WithLaunched(env.Booted()), generator.WithLocalUsers(env != nil && env.Domain == nil))
 		return module(mod, err)
 	case config.GeneratorTypeApache:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
@@ -430,6 +432,14 @@ func BindGenerators(env *datagen.Environment, gens []config.Generator) error {
 	placements, err := config.Placements(gens)
 	if err != nil {
 		return err
+	}
+	if slices.ContainsFunc(RequiredHosts(gens, placements), datagen.HostRequirement.NeedsController) {
+		switch {
+		case env.Domain == nil:
+			return errors.New("the environment has no domain, so a wel generator with the role dc has no domain controller to describe: set environment.domain_name on the instance that provides the environment")
+		case env.Domain.Type == datagen.DomainSamba:
+			return errors.New("the domain controllers of the environment run Samba on Linux, so a wel generator with the role dc has none to describe: set environment.domain_type to windows on the instance that provides the environment")
+		}
 	}
 	claimPinnedExporters(env, gens)
 	refs := make([]datagen.GeneratorRef, len(gens))

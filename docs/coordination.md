@@ -134,6 +134,7 @@ To see it, save this as `a.yaml`, the file of the provider:
 
 ```yaml
 environment:                 # only in a.yaml
+  domain_name: corp.example.com
   seed_config: {shared: 69129}
   failures: {enabled: true}
   change_events: {duration: 5m}
@@ -266,13 +267,17 @@ On a server with permissions, an instance publishes and subscribes to
 - **Only the provider configures it.** An `environment` setting on any other
   instance is an error, wherever it comes from: the file, a flag or a variable.
 - **It suits every generator.** The provider cannot know what the others run. So
-  it adds one host or device of each kind that a generator can require (a domain
-  controller, an AIX host, a Linux host running PostgreSQL, a Palo Alto firewall)
-  unless the fleet already has enough. Two kinds that one host could be, such as a
-  PostgreSQL and an nginx host, count as two. A coordinated environment is
-  therefore usually larger than the configured counts. An instance with several
-  entries that need the same kind of host may get the same host for two of them.
-  Raise the provider's `environment.counts` to avoid it.
+  it adds one host or device of each kind that a generator can require (an AIX
+  host, a Linux host running PostgreSQL, a Palo Alto firewall) unless the fleet
+  already has enough. Two kinds that one host could be, such as a PostgreSQL and
+  an nginx host, count as two. A coordinated environment is therefore usually
+  larger than the configured counts. An instance with several entries that need the same
+  kind of host may get the same host for two of them. Raise the provider's
+  `environment.counts` to avoid it.
+- **A domain controller is there only on request.** The provider has to ask for a
+  [domain](environment.md#domain). Set `environment.domain_name` on it when any instance
+  runs `wel` with `role: dc`, and leave `environment.domain_type` at `windows`. That
+  instance exits with an error otherwise.
 - **A `machine` group needs one host that suits all of it.** The provider makes
   sure of that for its own groups (see
   [Placing generators on one machine](environment.md#placing-generators-on-one-machine)),

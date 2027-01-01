@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/observiq/blitz/internal/datagen"
@@ -15,8 +16,12 @@ import (
 // generators draw their host identities from. The block is optional; an
 // omitted environment yields a randomized default Environment.
 type EnvironmentConfig struct {
-	// DomainName is the AD/DNS domain for the environment. Empty = datagen default.
+	// DomainName is the DNS name of the domain. It asks for one.
 	DomainName string `yaml:"domain_name,omitempty" mapstructure:"domain_name,omitempty"`
+	// DomainType is what the domain's controllers run, one of datagen.DomainTypes.
+	// It asks for a domain. Empty = Windows Active Directory, when something else
+	// asks for one.
+	DomainType string `yaml:"domain_type,omitempty" mapstructure:"domain_type,omitempty"`
 	// SeedConfig controls per-identity-type determinism.
 	SeedConfig EnvironmentSeedConfig `yaml:"seed_config,omitempty" mapstructure:"seed_config,omitempty"`
 	// Counts controls how many of each identity type are generated.
@@ -173,8 +178,9 @@ type EnvironmentCounts struct {
 }
 
 // Validate checks the environment configuration: counts must not be negative or too
-// high, the hyperconverged nodes must be enough for a cluster, there must not be too
-// many failures, and the change events must fit in their time.
+// high, the hyperconverged nodes must be enough for a cluster, the domain type must
+// exist and its name be valid, there must not be too many failures, and the change events
+// must fit in their time.
 func (e EnvironmentConfig) Validate() error {
 	counts := map[string]int{
 		"systems":           e.Counts.Systems,
@@ -204,7 +210,35 @@ func (e EnvironmentConfig) Validate() error {
 	if n := e.Counts.HCINodes; n > 0 && n < datagen.MinHCICluster {
 		return fmt.Errorf("environment count %q must be at least %d, the smallest cluster, got %d", "hci_nodes", datagen.MinHCICluster, n)
 	}
+	if e.DomainName != "" {
+		if _, err := datagen.ParseDomainName(e.DomainName); err != nil {
+			return fmt.Errorf("environment domain_name: %w", err)
+		}
+	}
+	if _, err := e.RequestedDomain(nil); err != nil {
+		return fmt.Errorf("environment domain_type: %w", err)
+	}
 	return errors.Join(e.ChangeEvents.validate(e.ChangeEvents.Enabled || e.Failures.Enabled), e.Failures.validate())
+}
+
+// RequestedDomain returns the type of the domain that the configuration asks for, or ""
+// when nothing in it does. hosts are the requirements of its generators, one of which
+// can be a domain controller. This is the only place that decides what a request is.
+func (e EnvironmentConfig) RequestedDomain(hosts []datagen.HostRequirement) (datagen.DomainType, error) {
+	switch {
+	case e.DomainType != "":
+		kind, err := datagen.ParseDomainType(e.DomainType)
+		if err != nil {
+			return "", err
+		}
+		if kind == datagen.DomainSamba && slices.ContainsFunc(hosts, datagen.HostRequirement.NeedsController) {
+			return "", errors.New("a wel generator with the role dc describes a Windows domain controller, and those of a samba domain run Linux")
+		}
+		return kind, nil
+	case e.DomainName != "", e.Counts.DomainAdmins > 0, slices.ContainsFunc(hosts, datagen.HostRequirement.NeedsController):
+		return datagen.DomainTypes()[0], nil
+	}
+	return "", nil
 }
 
 // Build resolves the configured Environment, hydrating a datagen.SeedConfig
@@ -227,6 +261,11 @@ func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.Appliance
 func (e EnvironmentConfig) BuildFor(logger *zap.Logger, vendors []datagen.ApplianceVendor, hosts []datagen.HostRequirement, routers int, kinds []datagen.MachineKind, bind func(*datagen.Environment) error, partitions ...string) (*datagen.Environment, error) {
 	if logger == nil {
 		logger = zap.NewNop()
+	}
+
+	domainType, err := e.RequestedDomain(hosts)
+	if err != nil {
+		return nil, fmt.Errorf("environment domain_type: %w", err)
 	}
 
 	seeds := datagen.NewSeedConfig()
@@ -291,6 +330,7 @@ func (e EnvironmentConfig) BuildFor(logger *zap.Logger, vendors []datagen.Applia
 	seeds.Init(logger)
 
 	opts := &datagen.EnvironmentOpts{
+		DomainType:           domainType,
 		DomainName:           e.DomainName,
 		SystemCount:          e.Counts.Systems,
 		UserCount:            e.Counts.Users,

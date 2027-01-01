@@ -104,13 +104,13 @@ const (
 // SystemIdentity represents a machine in the simulated environment.
 type SystemIdentity struct {
 	Hostname string
-	FQDN     string // hostname + domain
+	FQDN     string // hostname + DNS suffix
 	OSInfo   OSInfo // os.type / os.name / os.version / os.build_id / os.description
 	HostID   string // host.id (OS-appropriate machine identifier)
 	Arch     Arch
 	Role     SystemRole
 	Tier     DeploymentTier // deployment.environment.name
-	Domain   string         // back-reference to DomainIdentity.Name
+	Domain   string         // back-reference to DomainIdentity.Name, empty in no domain
 	OUPath   string         // "OU=Servers,DC=contoso,DC=com"
 
 	// Hardware
@@ -121,7 +121,7 @@ type SystemIdentity struct {
 	// Network interfaces (populated by environment generation)
 	Interfaces []NetworkInterface
 
-	// TLS cert issued by the domain CA
+	// TLS cert issued by the domain CA, nil without one, as in a Samba domain
 	Cert *CertInfo
 
 	// Image is the host's OS/VM image provenance (host.image.*). It is a
@@ -163,10 +163,13 @@ func (s *SystemIdentity) WithHostname(hostname string) *SystemIdentity {
 	}
 	c := *s
 	c.Hostname = hostname
-	// A workgroup host's FQDN is its bare name, so it follows the rename too.
+	suffix := c.Domain
+	if after, ok := strings.CutPrefix(s.FQDN, s.Hostname+"."); ok && suffix == "" {
+		suffix = after // in a workgroup, where the FQDN can also be the bare name
+	}
 	c.FQDN = hostname
-	if c.Domain != "" {
-		c.FQDN = fqdnFor(hostname, c.Domain)
+	if suffix != "" {
+		c.FQDN = fqdnFor(hostname, suffix)
 	}
 	if s.Cert != nil {
 		cert := *s.Cert
@@ -212,15 +215,16 @@ type NetworkInterface struct {
 	VLAN       int
 }
 
-// CertInfo represents a TLS certificate issued by the domain CA.
+// CertInfo represents a TLS certificate. The domain CA issued it, or in a Samba domain,
+// which has none, the domain controller that it is for.
 type CertInfo struct {
-	SubjectCN    string // = FQDN
-	Issuer       string // = DomainIdentity.CA.CommonName
+	SubjectCN    string // = FQDN, with the host in capitals when Samba made it
+	Issuer       string // = DomainIdentity.CA.CommonName, or SubjectCN when Samba made it
 	SerialNumber string // hex serial
 	Thumbprint   string // SHA1 hex (40 chars)
 	ValidFrom    time.Time
 	ValidTo      time.Time
-	SANs         []string // [FQDN, hostname], never an address
+	SANs         []string // FQDN and sometimes hostname, never an address, none when Samba made it
 }
 
 // GenerateSystemIdentity creates a system with the given OS, role, and domain context.

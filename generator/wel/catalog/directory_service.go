@@ -56,7 +56,7 @@ func generateNTDSStopped(_ *rand.Rand, _ *GenerateOpts) ([]EventDataField, strin
 }
 
 func generateNTDSReplication(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	partitions := []string{"DC=contoso,DC=com", "CN=Configuration,DC=contoso,DC=com", "CN=Schema,CN=Configuration,DC=contoso,DC=com"}
+	partitions := []string{opts.under(""), opts.under("CN=Configuration"), opts.under("CN=Schema,CN=Configuration")}
 	partition := partitions[r.Intn(len(partitions))] // #nosec G404
 	source := PickHostname(r, opts.Hostnames)
 	data := []EventDataField{
@@ -80,7 +80,7 @@ func generateNTDSReplicationWarning(r *rand.Rand, opts *GenerateOpts) ([]EventDa
 func generateNTDSBackupWarning(_ *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 	data := []EventDataField{
 		{Name: "Server", Value: opts.Computer},
-		{Name: "Partition", Value: "DC=contoso,DC=com"},
+		{Name: "Partition", Value: opts.under("")},
 		{Name: "DaysSinceBackup", Value: "45"},
 	}
 	return data, fmt.Sprintf("Active Directory Domain Services on %s has not been backed up since at least 45 days.", opts.Computer)

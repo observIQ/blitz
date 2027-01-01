@@ -131,6 +131,11 @@ func New(cfg Config) (*Generator, error) {
 	if cfg.Role == "" {
 		cfg.Role = roleFor(cfg.Identity)
 	}
+	if cfg.Computer != "" {
+		if err := datagen.ValidateHostname(cfg.Computer); err != nil {
+			return nil, fmt.Errorf("computer: %w", err)
+		}
+	}
 	// Resolve the one hostname: a set Computer wins and replaces only the
 	// identity's hostname; else the identity's; else BLITZ-WEL.
 	sys := cfg.Identity.WithHostname(cfg.Computer)
@@ -139,30 +144,40 @@ func New(cfg Config) (*Generator, error) {
 	}
 	cfg.Computer = sys.Hostname
 	// A domain-joined host writes its FQDN in <Computer> and its NetBIOS
-	// domain as the account domain; a workgroup host its bare name and
-	// WORKGROUP. A set Domain is the DNS domain the host is joined to (so it
-	// drives both), or WORKGROUP for a workgroup machine.
+	// domain as the account domain. A workgroup host writes its bare name, WORKGROUP
+	// as its own domain and its name as that of its users, who are local. A set
+	// Domain is the DNS domain the host is joined to (so it drives both), or
+	// WORKGROUP for a workgroup machine.
 	dnsDomain := sys.Domain
-	if cfg.Domain != "" {
-		dnsDomain = strings.ToLower(cfg.Domain)
-		switch {
-		case strings.EqualFold(cfg.Domain, workgroup):
-			dnsDomain = ""
-		case !strings.Contains(cfg.Domain, "."):
+	if strings.EqualFold(cfg.Domain, workgroup) {
+		dnsDomain = ""
+	} else if cfg.Domain != "" {
+		name, err := datagen.ParseDomainName(cfg.Domain)
+		if err != nil {
+			return nil, fmt.Errorf("domain: %w", err)
+		}
+		dnsDomain = strings.ToLower(name)
+		if !strings.Contains(name, ".") {
 			// Earlier releases took a NetBIOS name here.
 			cfg.Logger.Warn("wel domain has no dot; reading it as a single-label DNS domain, not a NetBIOS name",
 				zap.String("domain", cfg.Domain))
 		}
 	}
-	var fqdn string
-	cfg.Domain = workgroup
-	if dnsDomain != "" {
-		fqdn = sys.Hostname + "." + dnsDomain
-		cfg.Domain = datagen.NetBIOSDomainName(dnsDomain)
-	}
-
 	// Build registry filtered by role and channels
 	reg := catalog.DefaultRegistry(cfg.Role)
+	fqdn, group := "", workgroup
+	cfg.Domain = workgroup
+	accountDomain := sys.Hostname
+	if dnsDomain != "" {
+		fqdn, group = sys.Hostname+"."+dnsDomain, ""
+		cfg.Domain = datagen.NetBIOSDomainName(dnsDomain)
+		accountDomain = cfg.Domain
+	} else {
+		reg = reg.WithoutDomain()
+		if cfg.Role == catalog.RoleDC {
+			cfg.Logger.Warn("the wel role is dc, but the host is in no domain: it logs only what a standalone server does")
+		}
+	}
 	if len(cfg.Channels) > 0 {
 		reg = reg.FilterChannels(cfg.Channels)
 	}
@@ -190,7 +205,9 @@ func New(cfg Config) (*Generator, error) {
 	opts := &catalog.GenerateOpts{
 		Computer:   cfg.Computer,
 		FQDN:       fqdn,
-		DomainName: cfg.Domain,
+		DomainName: accountDomain,
+		DNSDomain:  dnsDomain,
+		Workgroup:  group,
 		Role:       cfg.Role,
 		Usernames:  cloneStrings(cfg.Usernames),
 		IPs:        cloneStrings(cfg.IPs),

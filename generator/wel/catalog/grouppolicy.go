@@ -38,24 +38,24 @@ func init() {
 }
 
 func generateGPOProcessingStarted(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickQualified(r)
 	data := []EventDataField{
-		{Name: "PrincipalSamName", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "PrincipalSamName", Value: user},
 		{Name: "IsMachine", Value: "false"},
 		{Name: "IsBackgroundProcessing", Value: "true"},
 	}
-	return data, fmt.Sprintf("Starting Group Policy processing for user %s\\%s.", opts.DomainName, user)
+	return data, fmt.Sprintf("Starting Group Policy processing for user %s.", user)
 }
 
 func generateGPOProcessingCompleted(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickQualified(r)
 	data := []EventDataField{
-		{Name: "PrincipalSamName", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "PrincipalSamName", Value: user},
 		{Name: "IsMachine", Value: "false"},
 		{Name: "IsBackgroundProcessing", Value: "true"},
 		{Name: "ProcessingTimeInMilliseconds", Value: fmt.Sprintf("%d", r.Intn(5000)+500)}, // #nosec G404
 	}
-	return data, fmt.Sprintf("Completed Group Policy processing for user %s\\%s.", opts.DomainName, user)
+	return data, fmt.Sprintf("Completed Group Policy processing for user %s.", user)
 }
 
 func generateGPOListRetrieved(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
@@ -63,7 +63,7 @@ func generateGPOListRetrieved(r *rand.Rand, opts *GenerateOpts) ([]EventDataFiel
 	gpo := gpoNames[r.Intn(len(gpoNames))] // #nosec G404
 	data := []EventDataField{
 		{Name: "GPOName", Value: gpo},
-		{Name: "GPOLink", Value: "DC=" + opts.DomainName},
+		{Name: "GPOLink", Value: opts.under("")},
 		{Name: "SOMOrder", Value: "1"},
 	}
 	return data, fmt.Sprintf("List of applicable Group Policy objects retrieved: %s", gpo)

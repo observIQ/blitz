@@ -52,6 +52,7 @@ func (e *encoder) environment(env *datagen.Environment) *environmentv1.Environme
 		Certificates:    pointers(c, "certificates", env.Certificates, e.serverCertificate),
 		AccessRoles:     pointers(c, "access_roles", env.AccessRoles, encodeAccessRole),
 		AccessPolicies:  pointers(c, "access_policies", env.AccessPolicies, encodeAccessPolicy),
+		DnsSuffix:       env.DNSSuffix,
 
 		Relationships: pointers(c, "relationships", env.Relationships, encodeRelationship),
 
@@ -72,6 +73,7 @@ func (e *encoder) domain(d *datagen.DomainIdentity) *environmentv1.Domain {
 		FunctionalLevel: d.FunctionalLevel,
 		Sites:           texts(d.Sites),
 		Ca:              optional(d.CA, e.certAuthority),
+		Type:            string(d.Type),
 	}
 }
 

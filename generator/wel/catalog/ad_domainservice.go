@@ -40,14 +40,14 @@ func generateADExpensiveSearch(r *rand.Rand, opts *GenerateOpts) ([]EventDataFie
 	filters := []string{
 		"(&(objectCategory=person)(objectClass=user))",
 		"(&(objectClass=computer)(operatingSystem=Windows*))",
-		"(memberOf=CN=Domain Admins,CN=Users,DC=contoso,DC=com)",
+		"(memberOf=" + opts.under("CN=Domain Admins,CN=Users") + ")",
 	}
 	filter := filters[r.Intn(len(filters))] // #nosec G404
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickQualified(r)
 	ip := PickIP(r, opts.IPs)
 	data := []EventDataField{
 		{Name: "Client", Value: fmt.Sprintf("%s:%s", ip, RandomPort(r))},
-		{Name: "StartingNode", Value: "DC=contoso,DC=com"},
+		{Name: "StartingNode", Value: opts.under("")},
 		{Name: "Filter", Value: filter},
 		{Name: "SearchScope", Value: "Subtree"},
 		{Name: "VisitedEntries", Value: fmt.Sprintf("%d", r.Intn(50000)+10000)}, // #nosec G404
@@ -57,10 +57,10 @@ func generateADExpensiveSearch(r *rand.Rand, opts *GenerateOpts) ([]EventDataFie
 		{Name: "PagesReadFromDisk", Value: fmt.Sprintf("%d", r.Intn(100))},    // #nosec G404
 		{Name: "PagesPreReadFromDisk", Value: "0"},
 		{Name: "SortedPages", Value: "0"},
-		{Name: "User", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "User", Value: user},
 	}
-	return data, fmt.Sprintf("Internal event: An LDAP search with a potentially expensive filter was executed.\nFilter: %s\nUser: %s\\%s",
-		filter, opts.DomainName, user)
+	return data, fmt.Sprintf("Internal event: An LDAP search with a potentially expensive filter was executed.\nFilter: %s\nUser: %s",
+		filter, user)
 }
 
 func generateADInsecureLDAP(_ *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {

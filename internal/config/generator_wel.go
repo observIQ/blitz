@@ -2,7 +2,10 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"time"
+
+	"github.com/observiq/blitz/internal/datagen"
 )
 
 // WelGeneratorConfig contains configuration for the Windows Event Log generator.
@@ -38,6 +41,16 @@ func (c *WelGeneratorConfig) Validate() error {
 		// valid
 	default:
 		return fmt.Errorf("wel generator role must be one of: workstation, member, dc; got %q", c.Role)
+	}
+	if c.Computer != "" {
+		if err := datagen.ValidateHostname(c.Computer); err != nil {
+			return fmt.Errorf("wel generator computer: %w", err)
+		}
+	}
+	if c.Domain != "" && !strings.EqualFold(c.Domain, "WORKGROUP") {
+		if _, err := datagen.ParseDomainName(c.Domain); err != nil {
+			return fmt.Errorf("wel generator domain: %w", err)
+		}
 	}
 	return nil
 }

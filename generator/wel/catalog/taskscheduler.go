@@ -18,6 +18,12 @@ var taskNames = []string{
 	`\CompanyBackup\DailyReport`,
 }
 
+// pickTask draws a task. Windows Server has neither System Restore nor the assessment tool.
+func (o *GenerateOpts) pickTask(r *rand.Rand) string {
+	return chooseIf(r, taskNames, !o.Role.Includes(RoleMember),
+		`\Microsoft\Windows\SystemRestore\SR`, `\Microsoft\Windows\Maintenance\WinSAT`)
+}
+
 func init() {
 	tsProvider := "Microsoft-Windows-TaskScheduler"
 	tsGUID := "{de7b24ea-73c8-4a09-985d-5bdadcfa9017}"
@@ -52,8 +58,8 @@ func init() {
 	}
 }
 
-func generateTaskStarted(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {
-	task := taskNames[r.Intn(len(taskNames))] // #nosec G404
+func generateTaskStarted(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
+	task := opts.pickTask(r)
 	data := []EventDataField{
 		{Name: "TaskName", Value: task},
 		{Name: "InstanceId", Value: RandomGUID(r)},
@@ -61,8 +67,8 @@ func generateTaskStarted(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, strin
 	return data, fmt.Sprintf("Task Scheduler started \"%s\" instance.", task)
 }
 
-func generateTaskStartFailed(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {
-	task := taskNames[r.Intn(len(taskNames))] // #nosec G404
+func generateTaskStartFailed(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
+	task := opts.pickTask(r)
 	data := []EventDataField{
 		{Name: "TaskName", Value: task},
 		{Name: "ResultCode", Value: "2147942402"},
@@ -70,8 +76,8 @@ func generateTaskStartFailed(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, s
 	return data, fmt.Sprintf("Task Scheduler failed to start \"%s\". Error value: 2147942402.", task)
 }
 
-func generateTaskCompleted(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {
-	task := taskNames[r.Intn(len(taskNames))] // #nosec G404
+func generateTaskCompleted(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
+	task := opts.pickTask(r)
 	data := []EventDataField{
 		{Name: "TaskName", Value: task},
 		{Name: "InstanceId", Value: RandomGUID(r)},
@@ -81,17 +87,17 @@ func generateTaskCompleted(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, str
 }
 
 func generateTaskRegistered(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	task := taskNames[r.Intn(len(taskNames))] // #nosec G404
-	user := PickUsername(r, opts.Usernames)
+	task := opts.pickTask(r)
+	user := opts.pickQualified(r, systemAccount)
 	data := []EventDataField{
 		{Name: "TaskName", Value: task},
-		{Name: "UserName", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "UserName", Value: user},
 	}
-	return data, fmt.Sprintf("Task \"%s\" registered by user \"%s\\%s\".", task, opts.DomainName, user)
+	return data, fmt.Sprintf("Task \"%s\" registered by user \"%s\".", task, user)
 }
 
-func generateTaskTriggered(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {
-	task := taskNames[r.Intn(len(taskNames))] // #nosec G404
+func generateTaskTriggered(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
+	task := opts.pickTask(r)
 	data := []EventDataField{
 		{Name: "TaskName", Value: task},
 		{Name: "InstanceId", Value: RandomGUID(r)},
@@ -100,43 +106,43 @@ func generateTaskTriggered(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, str
 }
 
 func generateTaskTriggeredByUser(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	task := taskNames[r.Intn(len(taskNames))] // #nosec G404
-	user := PickUsername(r, opts.Usernames)
+	task := opts.pickTask(r)
+	user := opts.pickQualified(r, systemAccount)
 	data := []EventDataField{
 		{Name: "TaskName", Value: task},
 		{Name: "InstanceId", Value: RandomGUID(r)},
-		{Name: "UserName", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "UserName", Value: user},
 	}
-	return data, fmt.Sprintf("Task Scheduler launched \"%s\" due to user \"%s\\%s\" request.", task, opts.DomainName, user)
+	return data, fmt.Sprintf("Task Scheduler launched \"%s\" due to user \"%s\" request.", task, user)
 }
 
 func generateTaskTerminated(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	task := taskNames[r.Intn(len(taskNames))] // #nosec G404
-	user := PickUsername(r, opts.Usernames)
+	task := opts.pickTask(r)
+	user := opts.pickQualified(r, systemAccount)
 	data := []EventDataField{
 		{Name: "TaskName", Value: task},
 		{Name: "InstanceId", Value: RandomGUID(r)},
-		{Name: "UserName", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "UserName", Value: user},
 	}
-	return data, fmt.Sprintf("Task Scheduler terminated \"%s\" instance as requested by user \"%s\\%s\".", task, opts.DomainName, user)
+	return data, fmt.Sprintf("Task Scheduler terminated \"%s\" instance as requested by user \"%s\".", task, user)
 }
 
 func generateTaskDeleted(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	task := taskNames[r.Intn(len(taskNames))] // #nosec G404
-	user := PickUsername(r, opts.Usernames)
+	task := opts.pickTask(r)
+	user := opts.pickQualified(r, systemAccount)
 	data := []EventDataField{
 		{Name: "TaskName", Value: task},
-		{Name: "UserName", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "UserName", Value: user},
 	}
-	return data, fmt.Sprintf("User \"%s\\%s\" deleted Task Scheduler task \"%s\".", opts.DomainName, user, task)
+	return data, fmt.Sprintf("User \"%s\" deleted Task Scheduler task \"%s\".", user, task)
 }
 
 func generateTaskDisabled(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	task := taskNames[r.Intn(len(taskNames))] // #nosec G404
-	user := PickUsername(r, opts.Usernames)
+	task := opts.pickTask(r)
+	user := opts.pickQualified(r, systemAccount)
 	data := []EventDataField{
 		{Name: "TaskName", Value: task},
-		{Name: "UserName", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "UserName", Value: user},
 	}
-	return data, fmt.Sprintf("User \"%s\\%s\" disabled Task Scheduler task \"%s\".", opts.DomainName, user, task)
+	return data, fmt.Sprintf("User \"%s\" disabled Task Scheduler task \"%s\".", user, task)
 }

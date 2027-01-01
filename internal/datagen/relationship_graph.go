@@ -241,6 +241,20 @@ func (b *graphBuilder) on(id, software string) Endpoint {
 	return Endpoint{MachineID: id}
 }
 
+// onController returns the service of a domain controller that Windows calls service. On
+// Samba, one unit provides them all, except for the time.
+func (b *graphBuilder) onController(id, service string) Endpoint {
+	if s := b.systems[id]; s != nil && s.Role == RoleDC {
+		if rel, ok := SambaReleaseOf(s.OSInfo); ok {
+			if service == serviceTime {
+				return b.on(id, rel.TimeUnit)
+			}
+			service = rel.Unit
+		}
+	}
+	return b.on(id, service)
+}
+
 // systemID returns the Machine.ID of the first system with a hostname.
 func systemID(hostname string) string { return string(KindSystem) + "/" + hostname }
 
@@ -264,7 +278,7 @@ func (b *graphBuilder) deriveDirectory() {
 			continue
 		}
 		ask := func(service, protocol, transport string, port int) {
-			b.addDerived(Relationship{Type: TalksTo, From: r.From, To: b.on(r.To.MachineID, service), Protocol: protocol, Transport: transport, Port: port})
+			b.addDerived(Relationship{Type: TalksTo, From: r.From, To: b.onController(r.To.MachineID, service), Protocol: protocol, Transport: transport, Port: port})
 		}
 		ask("DNS", "dns", "udp", 53)
 		ask(serviceKDC, "kerberos", "tcp", 88)
@@ -289,7 +303,7 @@ func (b *graphBuilder) deriveDirectory() {
 		if x.Hostname == y.Hostname {
 			return
 		}
-		one, other := b.on(systemID(x.Hostname), "NTDS"), b.on(systemID(y.Hostname), "NTDS")
+		one, other := b.onController(systemID(x.Hostname), "NTDS"), b.onController(systemID(y.Hostname), "NTDS")
 		for _, pair := range [][2]Endpoint{{one, other}, {other, one}} {
 			b.addDerived(Relationship{
 				Type: ReplicatesTo, From: pair[0], To: pair[1],
@@ -317,7 +331,7 @@ func (b *graphBuilder) deriveTime() {
 	for _, m := range b.machines {
 		if c := *m.clock(); c != nil && c.Upstream != "" && !servers[c.Upstream] {
 			b.addDerived(Relationship{
-				Type: TalksTo, From: Endpoint{MachineID: m.ID}, To: b.on(systemID(c.Upstream), "W32Time"),
+				Type: TalksTo, From: Endpoint{MachineID: m.ID}, To: b.onController(systemID(c.Upstream), serviceTime),
 				Protocol: "ntp", Transport: "udp", Port: 123,
 			})
 		}

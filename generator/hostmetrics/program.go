@@ -12,7 +12,8 @@ import (
 
 // The names, paths, arguments, owners and control groups in the program tables
 // are those of the real programs. The sizes and costs are not measurements:
-// they only have to be plausible beside each other.
+// they only have to be plausible beside each other. Those of Samba are
+// measurements.
 
 // processSpec describes one process of a program.
 type processSpec struct {
@@ -45,6 +46,11 @@ type processSpec struct {
 	orphan bool
 	// underKernel marks a process that the Windows kernel, process 4, started.
 	underKernel bool
+	// waits marks a process that only waits for the end of the next one, which it is
+	// named after.
+	waits bool
+	// partial marks a process whose descriptors and disk traffic nobody has recorded.
+	partial bool
 	// late marks a process that starts for a client, long after the program.
 	late bool
 
@@ -102,8 +108,10 @@ func (l load) connections(limit int) int { return l.accepted(limit) + l.servers*
 
 // host is what the program tables need to know of the machine.
 type host struct {
-	id    *datagen.SystemIdentity
-	cores int
+	id *datagen.SystemIdentity
+	// netBIOS is the short name of the domain, or "".
+	netBIOS string
+	cores   int
 	// redHat tells the RPM distributions from the Debian ones.
 	redHat bool
 	// slices is set where the unified control group hierarchy is the default.

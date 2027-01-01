@@ -445,6 +445,7 @@ func DefaultOverrides() []*Override {
 	}
 
 	overrides = append(overrides, environmentSeedOverrides()...)
+	overrides = append(overrides, environmentDomainOverrides()...)
 	overrides = append(overrides, environmentChangeOverrides()...)
 	overrides = append(overrides, environmentFailureOverrides()...)
 	overrides = append(overrides, tcpTLSOverrides()...)
@@ -471,6 +472,22 @@ func environmentSeedOverrides() []*Override {
 		o := NewOverride("environment.seed_config."+key, usage, (*int64)(nil))
 		o.Flag = strings.ReplaceAll(o.Flag, "_", "-")
 		overrides = append(overrides, o)
+	}
+	return overrides
+}
+
+// environmentDomainOverrides creates the overrides for the domain.
+func environmentDomainOverrides() []*Override {
+	types := make([]string, 0, len(datagen.DomainTypes()))
+	for _, t := range datagen.DomainTypes() {
+		types = append(types, string(t))
+	}
+	overrides := []*Override{
+		NewOverride("environment.domain_name", "DNS name of the domain that the simulated machines are in, which also asks for one", ""),
+		NewOverride("environment.domain_type", "software of the domain controllers, which also asks for a domain (default "+types[0]+"). One of: "+strings.Join(types, "|"), ""),
+	}
+	for _, o := range overrides {
+		o.Flag = strings.ReplaceAll(o.Flag, "_", "-")
 	}
 	return overrides
 }

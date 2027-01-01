@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
+	"github.com/observiq/blitz/internal/datagen"
 )
 
 // Config is the configuration for blitz.
@@ -90,6 +92,13 @@ func (c *Config) Validate() error {
 	}
 	if err := c.Environment.Validate(); err != nil {
 		return err
+	}
+	var hosts []datagen.HostRequirement
+	for _, g := range c.EffectiveGenerators() {
+		hosts = append(hosts, g.HostRequirement())
+	}
+	if _, err := c.Environment.RequestedDomain(hosts); err != nil {
+		return fmt.Errorf("environment domain_type: %w", err)
 	}
 	if err := c.Telemetry.Validate(); err != nil {
 		return err

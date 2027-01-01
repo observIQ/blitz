@@ -150,6 +150,7 @@ func init() {
 		Provider:     "Microsoft-Windows-Time-Service",
 		ProviderGUID: "{06edcfeb-0fd0-4e53-acca-a6f8bbf81bcb}",
 		EventID:      134,
+		NeedsDomain:  true,
 		Level:        LevelWarning,
 		MinRole:      RoleWorkstation,
 		Generate: func(_ *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {
@@ -167,8 +168,8 @@ func init() {
 		Level:    LevelWarning,
 		MinRole:  RoleWorkstation,
 		Generate: func(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-			names := []string{"dc01.contoso.com", "mail.contoso.com", "www.contoso.com"}
-			name := names[r.Intn(len(names))] // #nosec G404
+			names := []string{opts.siteName("dc01"), opts.siteName("mail"), opts.siteName("www")}
+			name := opts.choose(r, names, opts.siteName("dc01"))
 			return []EventDataField{
 				{Name: "QueryName", Value: name},
 			}, fmt.Sprintf("Name resolution for the name %s timed out after none of the configured DNS servers responded.", name)
@@ -183,18 +184,19 @@ func init() {
 		Level:    LevelWarning,
 		MinRole:  RoleWorkstation,
 		Generate: func(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-			user := PickUsername(r, opts.Usernames)
+			name, clsid, appID := PickUsername(r, opts.Usernames), RandomGUID(r), RandomGUID(r)
+			user := opts.account(name, RandomSID(r, "S-1-5-21-0-0-0"), anyService...)
 			data := []EventDataField{
 				{Name: "param1", Value: "application-specific"},
 				{Name: "param2", Value: "Local"},
 				{Name: "param3", Value: "Activation"},
-				{Name: "param4", Value: RandomGUID(r)},
-				{Name: "param5", Value: RandomGUID(r)},
-				{Name: "param6", Value: fmt.Sprintf("%s\\%s", opts.DomainName, user)},
-				{Name: "param7", Value: RandomSID(r, "S-1-5-21-0-0-0")},
+				{Name: "param4", Value: clsid},
+				{Name: "param5", Value: appID},
+				{Name: "param6", Value: user.String()},
+				{Name: "param7", Value: user.sid},
 			}
-			return data, fmt.Sprintf("The application-specific permission settings do not grant Local Activation permission for the COM Server application with CLSID %s to the user %s\\%s.",
-				data[3].Value, opts.DomainName, user)
+			return data, fmt.Sprintf("The application-specific permission settings do not grant Local Activation permission for the COM Server application with CLSID %s to the user %s.",
+				data[3].Value, user)
 		},
 	})
 
@@ -206,7 +208,7 @@ func init() {
 		Level:    LevelInformation,
 		MinRole:  RoleWorkstation,
 		Generate: func(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-			user := PickUsername(r, opts.Usernames)
+			user := opts.pickQualified(r, systemAccount)
 			reasons := []string{"Operating System: Upgrade (Planned)", "No title for this reason could be found", "Operating System: Service pack (Planned)"}
 			reason := reasons[r.Intn(len(reasons))] // #nosec G404
 			data := []EventDataField{
@@ -216,10 +218,10 @@ func init() {
 				{Name: "param4", Value: "0x80020003"},
 				{Name: "param5", Value: "restart"},
 				{Name: "param6", Value: ""},
-				{Name: "param7", Value: fmt.Sprintf("%s\\%s", opts.DomainName, user)},
+				{Name: "param7", Value: user},
 			}
-			return data, fmt.Sprintf("The process C:\\Windows\\System32\\shutdown.exe (%s) has initiated the restart of computer %s on behalf of user %s\\%s for the following reason: %s",
-				opts.Computer, opts.Computer, opts.DomainName, user, reason)
+			return data, fmt.Sprintf("The process C:\\Windows\\System32\\shutdown.exe (%s) has initiated the restart of computer %s on behalf of user %s for the following reason: %s",
+				opts.Computer, opts.Computer, user, reason)
 		},
 	})
 }
@@ -294,14 +296,14 @@ func generateSCMServiceStartTypeChanged(r *rand.Rand, _ *GenerateOpts) ([]EventD
 
 func generateSCMNewServiceInstalled(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 	svcName := fmt.Sprintf("BlitzTestService%d", r.Intn(100)) // #nosec G404
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickServiceStart(r)
 	data := []EventDataField{
 		{Name: "ServiceName", Value: svcName},
 		{Name: "ImagePath", Value: fmt.Sprintf(`C:\Program Files\%s\service.exe`, svcName)},
 		{Name: "ServiceType", Value: "user mode service"},
 		{Name: "StartType", Value: "auto start"},
-		{Name: "AccountName", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "AccountName", Value: user},
 	}
-	return data, fmt.Sprintf("A service was installed in the system.\n\nService Name:\t%s\nService File Name:\tC:\\Program Files\\%s\\service.exe\nService Account:\t%s\\%s",
-		svcName, svcName, opts.DomainName, user)
+	return data, fmt.Sprintf("A service was installed in the system.\n\nService Name:\t%s\nService File Name:\tC:\\Program Files\\%s\\service.exe\nService Account:\t%s",
+		svcName, svcName, user)
 }

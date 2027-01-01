@@ -32,6 +32,9 @@ type EventRecord struct {
 
 	// EventData — ordered key-value pairs
 	Data []catalog.EventDataField
+	// UserData is the element in <UserData> that holds Data, and UserDataNamespace its
+	// namespace. Empty puts Data in <EventData>.
+	UserData, UserDataNamespace string
 
 	// RenderingInfo
 	Message   string
@@ -69,12 +72,19 @@ func (e *EventRecord) ToXML() string {
 
 	b.WriteString("  </System>\n")
 
-	// EventData
-	b.WriteString("  <EventData>\n")
-	for _, d := range e.Data {
-		fmt.Fprintf(&b, "    <Data Name=%q>%s</Data>\n", d.Name, xmlEscape(d.Value))
+	if e.UserData != "" {
+		fmt.Fprintf(&b, "  <UserData>\n    <%s xmlns=%q>\n", e.UserData, e.UserDataNamespace)
+		for _, d := range e.Data {
+			fmt.Fprintf(&b, "      <%s>%s</%s>\n", d.Name, xmlEscape(d.Value), d.Name)
+		}
+		fmt.Fprintf(&b, "    </%s>\n  </UserData>\n", e.UserData)
+	} else {
+		b.WriteString("  <EventData>\n")
+		for _, d := range e.Data {
+			fmt.Fprintf(&b, "    <Data Name=%q>%s</Data>\n", d.Name, xmlEscape(d.Value))
+		}
+		b.WriteString("  </EventData>\n")
 	}
-	b.WriteString("  </EventData>\n")
 
 	// RenderingInfo
 	if e.Message != "" || e.LevelName != "" || e.TaskName != "" {
@@ -120,6 +130,8 @@ func GenerateRecord(rng *rand.Rand, def *catalog.EventDefinition, opts *catalog.
 	at := *opts // workers share opts
 	at.Time = now
 	data, message := def.Generate(rng, &at)
+	keywords, keywordNames := def.Result(data)
+	task, taskName := def.Category(data)
 
 	levelName := def.Level.String()
 	if def.Level == catalog.LevelLogAlways {
@@ -133,19 +145,20 @@ func GenerateRecord(rng *rand.Rand, def *catalog.EventDefinition, opts *catalog.
 		EventID:       def.EventID,
 		Version:       def.Version,
 		Level:         def.Level,
-		Task:          def.Task,
-		TaskName:      def.TaskName,
+		Task:          task,
+		TaskName:      taskName,
 		Opcode:        def.Opcode,
 		OpcodeName:    def.OpcodeName,
-		Keywords:      def.Keywords,
-		KeywordNames:  def.KeywordNames,
+		Keywords:      keywords,
+		KeywordNames:  keywordNames,
 		Channel:       def.Channel,
 		Computer:      eventComputer(opts),
 		TimeCreated:   now,
 		EventRecordID: recordID,
 		Data:          data,
-		Message:       message,
-		LevelName:     levelName,
+		UserData:      def.UserData, UserDataNamespace: def.UserDataNamespace,
+		Message:   message,
+		LevelName: levelName,
 	}
 }
 

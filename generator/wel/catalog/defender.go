@@ -46,14 +46,14 @@ func init() {
 func generateDefenderScanStarted(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 	scanTypes := []string{"AntiVirus", "AntiSpyware"}
 	scanType := scanTypes[r.Intn(len(scanTypes))] // #nosec G404
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickQualified(r, systemAccount)
 	data := []EventDataField{
 		{Name: "Scan ID", Value: RandomGUID(r)},
 		{Name: "Scan Type", Value: scanType},
 		{Name: "Scan Parameters", Value: "Quick Scan"},
-		{Name: "User", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "User", Value: user},
 	}
-	return data, fmt.Sprintf("Windows Defender %s scan has started.\nScan Type: Quick Scan\nUser: %s\\%s", scanType, opts.DomainName, user)
+	return data, fmt.Sprintf("Windows Defender %s scan has started.\nScan Type: Quick Scan\nUser: %s", scanType, user)
 }
 
 func generateDefenderScanCompleted(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {
@@ -67,12 +67,12 @@ func generateDefenderScanCompleted(r *rand.Rand, _ *GenerateOpts) ([]EventDataFi
 }
 
 func generateDefenderScanCancelled(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickQualified(r, systemAccount)
 	data := []EventDataField{
 		{Name: "Scan ID", Value: RandomGUID(r)},
-		{Name: "User", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "User", Value: user},
 	}
-	return data, fmt.Sprintf("Windows Defender scan has been stopped before completion.\nUser: %s\\%s", opts.DomainName, user)
+	return data, fmt.Sprintf("Windows Defender scan has been stopped before completion.\nUser: %s", user)
 }
 
 func generateDefenderMalwareDetected(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {
@@ -145,12 +145,12 @@ func generateDefenderSignatureUpdateFailed(r *rand.Rand, _ *GenerateOpts) ([]Eve
 }
 
 func generateDefenderRTPDisabled(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
-	user := PickUsername(r, opts.Usernames)
+	user := opts.pickQualified(r, systemAccount)
 	data := []EventDataField{
 		{Name: "Feature", Value: "Real-Time Protection"},
-		{Name: "User", Value: fmt.Sprintf(`%s\%s`, opts.DomainName, user)},
+		{Name: "User", Value: user},
 	}
-	return data, fmt.Sprintf("Real-Time Protection was disabled.\nUser: %s\\%s", opts.DomainName, user)
+	return data, fmt.Sprintf("Real-Time Protection was disabled.\nUser: %s", user)
 }
 
 func generateDefenderConfigChanged(r *rand.Rand, _ *GenerateOpts) ([]EventDataField, string) {

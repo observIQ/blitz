@@ -20,6 +20,9 @@ func linuxCatalog(os datagen.OSType) *catalog {
 			"Node.js":                     "node",
 			datagen.AppApacheHTTPServer:   "apache",
 			"openstack-nova-compute":      "nova-compute",
+			"samba-ad-dc":                 datagen.AppSamba,
+			"samba":                       datagen.AppSamba,
+			"chrony":                      "chronyd",
 		},
 		runtimes: []string{"java", "node"},
 	}
@@ -107,6 +110,7 @@ var linuxPrograms = map[string]program{
 			residentMiB: 22, virtualMiB: 1240, threads: 8, files: 11, idle: work{user: 8e-4, system: 6e-4},
 		}}
 	},
+	datagen.AppSamba: samba,
 	"chronyd": func(h *host, _ load) []processSpec {
 		p := processSpec{
 			path: "/usr/sbin/chronyd", owner: "chrony", unit: "chronyd.service",

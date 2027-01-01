@@ -121,7 +121,7 @@ func newMachineBuilder(domain string, networks []*NetworkIdentity, seed int64, i
 // drives. Each kind has its own RNG, so the count of one never changes another.
 func addMachineTypes(env *Environment, seed int64, opts *EnvironmentOpts) {
 	builder := func(kind MachineKind) *machineBuilder {
-		return newMachineBuilder(env.Domain.Name, env.Networks, seed, string(kind))
+		return newMachineBuilder(env.DNSSuffix, env.Networks, seed, string(kind))
 	}
 	b := builder(KindObjectStore)
 	for range opts.ObjectStoreCount {

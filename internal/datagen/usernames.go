@@ -48,11 +48,12 @@ var (
 	)
 )
 
-// UserIdentity represents a domain user.
+// UserIdentity represents a person with an account. Without a domain, UPN, SID, DN and
+// GroupSIDs are empty.
 type UserIdentity struct {
 	FirstName   string
 	LastName    string
-	Username    string   // sAMAccountName: "jsmith"
+	Username    string   // "jsmith", the sAMAccountName in a domain
 	UPN         string   // "james.smith@contoso.com"
 	DisplayName string   // "James Smith"
 	Email       string   // "james.smith@contoso.com"

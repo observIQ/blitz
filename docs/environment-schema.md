@@ -70,6 +70,18 @@ a writer always sets it. A reader follows two rules:
   It also refuses more than 100 top-of-rack switches in one rack, and a hyperconverged
   cluster that [its type](#types-of-hyperconverged-clusters) or the
   [model of its HyperFlex nodes](#hyperflex-models) does not allow.
+- **`domain.type` is `windows` or `samba`.** An environment without the field comes from
+  a Blitz that knew only Windows domain controllers. A
+  [Samba domain](environment.md#samba-domains) has no `ca`. Blitz refuses any other type and
+  a Samba domain with a `ca`.
+- **The names of the domain are valid.** `domain.name`, `domain.forest_name` and
+  `dns_suffix` follow the [rules for a domain name](environment.md#domain), without a dot
+  at the end. `domain.netbios_name` has at most 15 letters, digits and hyphens. Blitz
+  refuses others, and a `domain` without a `name`.
+- **`domain` and `directory` can be missing.** The environment is then in no
+  [domain](environment.md#domain): `groups` is empty, a `System` has no `domain`,
+  `ou_path` or `cert`, and a `User` no `sid`, `upn` or `dn`. `dns_suffix` is set either
+  way, except by an older Blitz.
 - **`start` is when every machine booted**, unless a simulated reboot came later. It is
   the launch of the Blitz that built the environment, so all readers count the same
   uptime. A program that converts an environment it has built calls
@@ -145,10 +157,10 @@ With a fixed seed and a fixed `EnvironmentOpts.Now`, so does a regenerated one.
 Protobuf does not promise the same bytes across library versions or languages,
 so compare decoded messages, not bytes, between processes.
 
-A default environment is about 172 KB on average, and larger when its arrays have many
-drives. One with 1,000 systems and 5,000 users is about 6.3 MB. Check that against the
-message size limit of the transport: by default 1 MB for NATS and 4 MB for a gRPC
-receiver.
+A default environment is about 130 KB on average, or 170 KB with a domain, and larger
+when its arrays have many drives. One with 1,000 systems and 5,000 users is about 3.7
+MB, or 6 MB with a domain. Check that against the message size limit of the transport:
+by default 1 MB for NATS and 4 MB for a gRPC receiver.
 
 ## Types of hyperconverged clusters
 

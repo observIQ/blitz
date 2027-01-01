@@ -152,10 +152,11 @@ var extendedServerServices = map[OSType][]serviceTemplate{
 
 // GenerateServicesForSystem returns services appropriate for the given OS and role.
 //
-// Domain controllers always receive every entry in dcServices: NTDS, DNS,
-// KDC, Netlogon and the rest are AD-critical and a DC with any of them
+// A Windows domain controller always receives every entry in dcServices: NTDS,
+// DNS, KDC, Netlogon and the rest are AD-critical and a DC with any of them
 // missing would be internally incoherent for downstream simulators. The
-// exception is CertSvc, which keepOneCA later leaves on one of them. For
+// exception is CertSvc, which keepOneCA later leaves on one of them. One with
+// Linux gets its services from the Samba release instead (see samba.go). For
 // other roles, services are emitted as a random subset of the template list
 // so different hosts of the same role have variation.
 func GenerateServicesForSystem(r *rand.Rand, os OSType, role SystemRole, hostname string) []*ServiceIdentity {
@@ -196,16 +197,20 @@ func GenerateServicesForSystem(r *rand.Rand, os OSType, role SystemRole, hostnam
 	indices := r.Perm(len(templates))
 	services := make([]*ServiceIdentity, count)
 	for i := 0; i < count; i++ {
-		tmpl := templates[indices[i]]
-		services[i] = &ServiceIdentity{
-			Name:        tmpl.name,
-			DisplayName: tmpl.displayName,
-			BinaryPath:  tmpl.binaryPath,
-			StartType:   tmpl.startType,
-			Account:     tmpl.account,
-			SystemRef:   hostname,
-		}
+		services[i] = templates[indices[i]].install(hostname)
 	}
 
 	return services
+}
+
+// install returns the service as it runs on hostname.
+func (t serviceTemplate) install(hostname string) *ServiceIdentity {
+	return &ServiceIdentity{
+		Name:        t.name,
+		DisplayName: t.displayName,
+		BinaryPath:  t.binaryPath,
+		StartType:   t.startType,
+		Account:     t.account,
+		SystemRef:   hostname,
+	}
 }
