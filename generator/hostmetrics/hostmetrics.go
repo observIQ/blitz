@@ -15,6 +15,7 @@ import (
 	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/generator/pacing"
+	"github.com/observiq/blitz/internal/generator/workload"
 	"github.com/observiq/blitz/telemetry"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -100,6 +101,9 @@ type Generator struct {
 	tracker  *count.Tracker
 	// machine is the state behind the process scraper, nil without it.
 	machine *machine
+	// load is that of the machine when a hardware generator shows it too, so that
+	// high utilization and high power draw fall together. Otherwise it is nil.
+	load *workload.Load
 }
 
 // Compile-time assertion that *Generator implements embed.ProducerModule.
@@ -151,6 +155,11 @@ func New(cfg Config) (*Generator, error) {
 		}
 	}
 
+	load := sharedLoad(cfg)
+	if m != nil {
+		m.shared = load
+	}
+
 	return &Generator{
 		logger:   cfg.Logger.Named("generator-hostmetrics"),
 		rate:     cfg.Rate,
@@ -163,7 +172,21 @@ func New(cfg Config) (*Generator, error) {
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
 		machine:  m,
+		load:     load,
 	}, nil
+}
+
+// sharedLoad returns the load of the machine when a hardware generator describes
+// that one as well, or nil.
+func sharedLoad(cfg Config) *workload.Load {
+	if cfg.Environment == nil || cfg.Identity == nil {
+		return nil
+	}
+	m, ok := cfg.Environment.MachineOf(cfg.Identity)
+	if !ok || !slices.ContainsFunc(cfg.Environment.GeneratorsOn(m), func(b datagen.GeneratorBinding) bool { return b.Type == "hardware" }) {
+		return nil
+	}
+	return workload.Of(m.ID)
 }
 
 // syntheticIdentity builds a minimal host identity from the generator's OS and
@@ -303,15 +326,21 @@ func (g *Generator) scrape(r *rand.Rand) {
 	if g.machine != nil {
 		g.machine.advance(g.rate)
 	}
-	latency := g.static.Hook().Now().Latency
+	hook := g.static.Hook()
+	state := hook.Now()
 
 	for _, scraper := range g.scrapers {
 		points := scraper.Scrape(r, g.hostname, res)
 		if len(points) == 0 {
 			continue
 		}
-		if latency != 1 {
-			strain(points, latency, g.machine == nil)
+		drawn := g.machine == nil
+		if drawn && g.load != nil {
+			setUtilization(points, g.load.At(hook.Time(), state))
+			drawn = false
+		}
+		if state.Latency != 1 {
+			strain(points, state.Latency, drawn)
 		}
 		if err := g.consumer.ConsumeMetrics(ctx, points); err != nil {
 			g.logger.Error("Consume metrics error",
@@ -333,10 +362,18 @@ func (g *Generator) scrape(r *rand.Rand) {
 	permit.Commit()
 }
 
+func setUtilization(points []embed.MetricPoint, v float64) {
+	for _, p := range points {
+		if p.Name == "system.cpu.utilization" {
+			*p.DoubleValue = v
+		}
+	}
+}
+
 // strain raises the load of a host on which everything takes longer: work piles
 // up, so the load averages rise as much. The CPU utilization does too, until the
 // CPUs are full. When it is not drawn but that of the processes, the machine has
-// raised it there.
+// raised it there, and so has a load that is shared.
 func strain(points []embed.MetricPoint, latency float64, drawn bool) {
 	for _, p := range points {
 		switch p.Name {

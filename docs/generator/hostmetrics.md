@@ -46,6 +46,8 @@ generators:
 
 **One story per scrape.** With `process` on, the `cpu`, `memory` and `processes` scrapers of the same generator report the machine that the processes run on: its processors and memory, the time and memory that the processes used, and their number. Without it they draw random values, as before. The other scrapers always do.
 
+**With the [hardware](hardware.md#the-load) generator.** When one describes the same machine, `system.cpu.utilization` follows the load that its power draw shows, with or without `process`. With `process`, the CPU time and disk traffic of the processes and all that is derived from them follow too. All other values are as they are without the `hardware` generator.
+
 **Resource attributes.** Each process has a resource of its own: the host's attributes and `process.pid`, `process.parent_pid`, `process.executable.name`, `process.executable.path`, `process.command`, `process.command_line`, `process.owner` and, on Linux releases with one control group hierarchy, `process.cgroup`. `process.command` is what the collector makes of the command line: the first argument on Linux, the same with its quotes on Windows, and the whole line on macOS, FreeBSD and AIX. There, `process.executable.path` is the first word of that line, such as `nginx:` for a worker. The start time of a point is that of its process.
 
 **Off by default in the collector.** The collector's scraper sends `process.threads`, `process.open_file_descriptors` and the attribute `process.cgroup` only when its configuration enables them. Blitz sends them wherever the operating system has them.

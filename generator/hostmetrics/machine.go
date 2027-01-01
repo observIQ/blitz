@@ -12,6 +12,7 @@ import (
 
 	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/datagen"
+	"github.com/observiq/blitz/internal/generator/workload"
 )
 
 // What a machine has when its identity does not say.
@@ -53,6 +54,9 @@ type machine struct {
 	// weight is the part of the load that each processor takes.
 	weight []float64
 	busy   float64 // share of the processors in use over the last interval
+	// shared is the load that a hardware generator shows, nil without one. The
+	// processes rise and fall with it.
+	shared *workload.Load
 
 	// hook tells what happens to the machine, and programs what happens to the
 	// software on it. Nil and empty when nothing ever does.
@@ -170,10 +174,19 @@ func (m *machine) reboot(at time.Time, interval time.Duration) {
 	}
 	m.ended = work{}
 	m.startAll()
-	m.busy = kernelShare
+	busy := 0.0
 	for p := range m.all {
-		m.busy += (p.rate.user + p.rate.system) / float64(m.host.cores)
+		busy += p.rate.user + p.rate.system
 	}
+	m.busy = busy*m.swing()/float64(m.host.cores) + kernelShare
+}
+
+// swing is what the hardware's load makes of that of the processes, at most 1.
+func (m *machine) swing() float64 {
+	if m.shared == nil {
+		return 1
+	}
+	return m.shared.Swing(m.at)
 }
 
 // knownBoot returns when the machine booted: as its state says, or else at the
@@ -250,8 +263,8 @@ func (m *machine) loads(identity *datagen.SystemIdentity, env *datagen.Environme
 		runtime = m.member(identity.Program()) // IIS, on a server without one
 	}
 	for _, b := range env.GeneratorsOn(datagen.Machine{Identity: identity}) {
-		if b.Type == generatorType {
-			continue // reading the processes is no work for them
+		if b.Type == generatorType || b.Type == "hardware" {
+			continue // reading the processes or the hardware is no work for them
 		}
 		events := b.EventsPerSecond()
 		of(m.catalog.collector).events += events
@@ -626,10 +639,10 @@ func (m *machine) advance(interval time.Duration) {
 // pass lets the processes work for d.
 func (m *machine) pass(d time.Duration) {
 	m.uptime += d
-	seconds := d.Seconds()
+	seconds, swing := d.Seconds(), m.swing()
 	spent := 0.0
 	for p := range m.all {
-		step := p.rate.slower(seconds * (1 - noise + 2*noise*m.r.Float64()))
+		step := p.rate.slower(seconds * swing * (1 - noise + 2*noise*m.r.Float64()))
 		p.used = p.used.add(step, 1)
 		spent += step.user + step.system
 	}

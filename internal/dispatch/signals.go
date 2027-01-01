@@ -12,7 +12,7 @@ import (
 // (nop) returns nil.
 func SignalsFor(t config.GeneratorType) []telemetry.Type {
 	switch t {
-	case config.GeneratorTypeHostMetrics:
+	case config.GeneratorTypeHostMetrics, config.GeneratorTypeHardware:
 		return []telemetry.Type{telemetry.Metrics}
 	case config.GeneratorTypeTraces:
 		return []telemetry.Type{telemetry.Traces}

@@ -370,6 +370,18 @@ that is a reboot. Set `Isolated` as well for one that runs on but is cut off fro
 the network. `State.Stopped` tells the two apart, and `State.StartedAt` is the last
 start.
 
+An effect can also be about the hardware of a machine, for the
+[hardware](generator/hardware.md) generator:
+
+- `PowerLost` stops the machine like `Absent`, and its management controller too.
+- `Component` and `Health` say that one component is degraded, about to fail or
+  failed. `Feed` says that a power feed gives no power. Neither stops the machine
+  by itself. `datagen.Hardware.Runs` tells whether it can go on without what has
+  failed, and `Powered` whether any power is left. When one is false, add `Absent`
+  or `PowerLost`.
+- The worst health of a component wins. `State.Components` and `State.Feeds` have
+  the result, and `Hook.History` what held before.
+
 Without effects there are no hooks. Every generator then behaves as if this did
 not exist, at the cost of a nil check.
 
@@ -380,6 +392,7 @@ Most of it works without the generators' help:
 | absent, rate        | `pacing.Backoff` and `pacing.Ticker`, which time every generator  |
 | resource attributes | `resource.StaticResources`, which every generator takes them from |
 | failures, latency   | the generator, since only it knows what its failures look like    |
+| components, feeds   | `hardware`                                                        |
 
 | Generator                                                  | A failure is                | Latency shows in               |
 |------------------------------------------------------------|-----------------------------|--------------------------------|
@@ -391,6 +404,7 @@ Most of it works without the generators' help:
 | `kubernetes`                                               | an application's error log  | -                              |
 | `traces`                                                   | a 500 on the root span      | the span durations             |
 | `hostmetrics`                                              | -                           | load averages, CPU utilization |
+| `hardware`                                                 | -                           | power, temperatures, fan speed |
 | `filegen`, `fix`, `flow`, `f5`, `okta`, `palo-alto`, `wel` | -                           | -                              |
 
 `nop` and the deprecated `winevt` describe no machine, so nothing happens to them.
@@ -441,6 +455,9 @@ How a wait and an outage meet:
   line. It never changes a line.
 - A scrape interval belongs to the collector, so `hostmetrics` stops with its
   machine but keeps its interval when the rate changes.
+- `hardware` speaks for the management controller of a machine that has one. That
+  one goes on while the machine is stopped, until the power or the network is gone
+  (`condition.Source.OutOfBand`).
 - `f5` speaks for up to three hosts. When one is down, the others go on at their
   own rate.
 - A worker takes no permit from a count while its machine is down. See

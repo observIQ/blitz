@@ -38,6 +38,7 @@ Blitz consists of generators that create telemetry data and outputs that send da
 - **[wel](https://github.com/observiq/blitz/blob/main/docs/generator/wel.md)** - Generates Windows Event Log entries across Security, System, Application, Sysmon, PowerShell, and other channels
 - **[okta](https://github.com/observiq/blitz/blob/main/docs/generator/okta.md)** - Generates Okta System Log events in JSON format
 - **[hostmetrics](https://github.com/observiq/blitz/blob/main/docs/generator/hostmetrics.md)** - Generates host metrics that mimic the OpenTelemetry Host Metrics receiver
+- **[hardware](https://github.com/observiq/blitz/blob/main/docs/generator/hardware.md)** - Generates the hardware health of a server, storage array, network device or other appliance: power supplies, fans, temperatures, disks and more
 - **[traces](https://github.com/observiq/blitz/blob/main/docs/generator/traces.md)** - Generates distributed traces with an HTTP server root span and 1 to 4 child spans (database, cache, processing, downstream HTTP, validation)
 - **[fix](https://github.com/observiq/blitz/blob/main/docs/generator/fix.md)** - Generates FIX (Financial Information eXchange) protocol messages for trading telemetry pipelines
 - **[flow](https://github.com/observiq/blitz/blob/main/docs/generator/flow.md)** - Generates network flow records, exported by the `flow` output (UDP wire formats) or `otlp-grpc` (as OTLP logs)

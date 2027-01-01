@@ -210,6 +210,27 @@ services:
       BLITZ_OUTPUT_OTLP_GRPC_HOST: bdot-collector
       BLITZ_OUTPUT_OTLP_GRPC_PORT: "4317"
 
+  # Hardware Generator (a server or workstation, then a storage array)
+  blitz-hardware-system:
+    <<: *blitz-common
+    environment:
+      BLITZ_GENERATOR_TYPE: hardware
+      BLITZ_GENERATOR_HARDWARE_RATE: ${BLITZ_RATE:-1s}
+      BLITZ_GENERATOR_HARDWARE_KIND: system
+      BLITZ_OUTPUT_TYPE: otlp-grpc
+      BLITZ_OUTPUT_OTLP_GRPC_HOST: bdot-collector
+      BLITZ_OUTPUT_OTLP_GRPC_PORT: "4317"
+
+  blitz-hardware-storage:
+    <<: *blitz-common
+    environment:
+      BLITZ_GENERATOR_TYPE: hardware
+      BLITZ_GENERATOR_HARDWARE_RATE: ${BLITZ_RATE:-1s}
+      BLITZ_GENERATOR_HARDWARE_KIND: storage_system
+      BLITZ_OUTPUT_TYPE: otlp-grpc
+      BLITZ_OUTPUT_OTLP_GRPC_HOST: bdot-collector
+      BLITZ_OUTPUT_OTLP_GRPC_PORT: "4317"
+
   # Traces Generator
   blitz-traces:
     <<: *blitz-common

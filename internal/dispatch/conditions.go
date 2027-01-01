@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"github.com/jonboulle/clockwork"
+	"github.com/observiq/blitz/generator/hardware"
 	"github.com/observiq/blitz/internal/condition"
 	"github.com/observiq/blitz/internal/config"
 	"github.com/observiq/blitz/internal/datagen"
@@ -72,6 +73,15 @@ func (c *Conditions) device(g config.Generator, ordinal int) *condition.Hook {
 	return c.set.Hook(datagen.Endpoint{MachineID: c.graph.MachineID(d)})
 }
 
+// hardware is what a hardware generator speaks for.
+func (c *Conditions) hardware(g config.Generator, ordinal int) condition.Source {
+	if c == nil {
+		return condition.Source{}
+	}
+	m, _ := hardwareMachine(c.env, g, ordinal)
+	return hardware.Source(m, c.set.Hook(datagen.Endpoint{MachineID: m.ID}))
+}
+
 // peers are the hooks for the servers that meet a requirement of the generator's
 // program, such as its database and the standby of that.
 func (c *Conditions) peers(g config.Generator, ordinal int, requirement string) condition.Peers {
@@ -99,6 +109,10 @@ func (c *Conditions) peers(g config.Generator, ordinal int, requirement string) 
 // CanGoOn returns a function that reports whether a generator can still send
 // records, now or later. It cannot when everything it describes is down for good.
 func (c *Conditions) CanGoOn(g config.Generator, ordinal int) func() bool {
+	if g.Type == config.GeneratorTypeHardware {
+		source := c.hardware(g, ordinal)
+		return func() bool { return !source.DownForGood() }
+	}
 	host, device := c.host(g, ordinal), c.device(g, ordinal)
 	return func() bool {
 		switch {

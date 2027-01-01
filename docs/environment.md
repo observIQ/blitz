@@ -74,9 +74,8 @@ environment:
 Counts must not be negative, `networks` must not be above 57860, and `hci_nodes` must not be 1 or 2, since a cluster
 has at least 3 nodes. The config is rejected at load time otherwise.
 
-No generator describes an object store, backup appliance, hyperconverged node,
-mainframe or edge gateway yet. They are part of the fleet, but they do not
-change the telemetry Blitz emits.
+Only the [hardware](generator/hardware.md) generator describes an object store,
+backup appliance, hyperconverged node, mainframe or edge gateway so far.
 
 Every `seed_config` key can also be set by a CLI flag or an environment
 variable, such as `--environment-seed-config-shared` or
@@ -117,6 +116,7 @@ component name picks among the eligible hosts only.
 | `okta`, `filegen` | any                          | the source is not host-bound                    |
 | `palo-alto`    | a Palo Alto device from `network_systems` | it describes a firewall, not a host (see below) |
 | `f5`           | an F5 device from `network_systems`, plus a Linux server running nginx when an NGINX product is enabled | BIG-IP modules describe the load balancer; NGINX runs on a server |
+| `hardware`     | any host, or any other machine of the configured `kind` | every one has hardware |
 | `flow`         | a routing device from `network_systems`, of `exporterVendor` when set | flows come from the device that forwards the traffic |
 
 Entries of the same generator type get their own hosts, even when their
@@ -129,8 +129,8 @@ environment host of its own. Every host's hostname is unique within the fleet.
 
 The environment counts the entries of all types whose hosts could be the same
 one. It can therefore add a host although a drawn one would do, most often in a
-small fleet. `okta` and `filegen` entries accept any host and add none, unless
-they have a [`machine`](#placing-generators-on-one-machine). When there are more
+small fleet. `okta`, `filegen` and `hardware` entries accept any host and add none,
+unless they have a [`machine`](#placing-generators-on-one-machine). When there are more
 such entries of one type than hosts, some share a host.
 
 A generator tied to an application works the same way: when too few hosts run
@@ -185,8 +185,9 @@ machine "m1" cannot run both generators[0] (wel) and generators[1] (postgres): n
 These are rejected too:
 
 - `machine` on a generator that describes no host: `palo-alto`, `flow`, `nop`,
-  `winevt`, and `f5` with no NGINX product enabled. On an `f5` entry with one,
-  `machine` places the NGINX server; the BIG-IP device is still its own.
+  `winevt`, `hardware` of another `kind` than `system`, and `f5` with no NGINX
+  product enabled. On an `f5` entry with one, `machine` places the NGINX server; the
+  BIG-IP device is still its own.
 - `machine` together with the entry's own host name (`hostmetrics` and `traces`
   `hostname`, `wel` `computer`), since it would split the machine's identity.
 
@@ -441,6 +442,7 @@ The PowerEdge, ProLiant, Power, StoreOnce, HyperFlex, Slicestor, DXi9000 and
 mainframe models have a management controller, which watches the hardware while the
 operating system is down.
 
+The [hardware](generator/hardware.md) generator reports on all of this as metrics.
 The `hardware` seed drives how many supplies a machine has and which feed a single
 one is on. See [Machine hardware](datagen.md#machine-hardware) for the Go API.
 
@@ -603,7 +605,9 @@ environment:
 Which generators show errors and latency, and where, is in
 [Machine State](architecture.md#machine-state). The others show the gaps, the rates
 and the attributes. The `process` scraper of `hostmetrics` also shows a restart by
-its new process IDs and start times, and a reboot by counters that begin again.
+its new process IDs and start times, and a reboot by counters that begin again. The
+`hardware` generator goes on during a reboot when the machine has a management
+controller.
 Of the runtimes on their host, `json`, `traces` and `fix` follow the one that is
 installed first, or IIS on a server without one. What happens to another one
 beside it, such as a deploy, shows in the `process` scraper only, and more errors of

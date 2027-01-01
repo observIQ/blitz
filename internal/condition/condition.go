@@ -52,13 +52,48 @@ type Effect struct {
 	// ones the machine had, apart from service.name and service.version (see
 	// resource.StaticResources).
 	Attributes map[string]string
+
+	// PowerLost means that no power reaches the target machine. It is absent, and
+	// so is its management controller.
+	PowerLost bool
+	// Component is the ID of a datagen.Component of the target machine. The effect
+	// then holds for that component only: Health tells how it is, and no other
+	// field but the times counts.
+	Component string
+	Health    Health
+	// Feed is the ID of a power feed that gives no power. The effect then says only
+	// that, to a machine with a power supply on the feed. Whether the machine stops
+	// (see datagen.Hardware.Runs and Powered) takes another effect.
+	Feed string
+}
+
+// Health is the state of a component that is not as it should be. The values are
+// those of hw.state in the OpenTelemetry hardware conventions, from the best to
+// the worst.
+type Health string
+
+// The states of such a component.
+const (
+	HealthDegraded         Health = "degraded"
+	HealthPredictedFailure Health = "predicted_failure"
+	HealthFailed           Health = "failed"
+)
+
+// better reports whether h is a better state than o.
+func (h Health) better(o Health) bool {
+	order := []Health{HealthDegraded, HealthPredictedFailure, HealthFailed}
+	return slices.Index(order, h) < slices.Index(order, o)
 }
 
 // State is what holds at one moment. Treat it as read-only: it is shared.
 type State struct {
 	Absent bool
 	// Stopped means that it is absent because it does not run.
-	Stopped    bool
+	Stopped bool
+	// Isolated means that nothing gets from the machine to the network, whether it
+	// runs or not. PowerLost means that it has no power at all.
+	Isolated   bool
+	PowerLost  bool
 	Rate       float64
 	ErrorShare float64
 	Latency    float64
@@ -67,7 +102,19 @@ type State struct {
 	// time. For a machine that is its last boot. For a program it is its last
 	// start, with or without the machine.
 	StartedAt time.Time
+
+	// Components has the components that are not as they should be, by ID, and
+	// Feeds the power feeds that are off.
+	Components map[string]Health
+	Feeds      map[string]bool
 }
+
+// ComponentFailed reports whether the component has failed. With FeedFailed it
+// answers what datagen.Hardware.Runs and Powered ask.
+func (s *State) ComponentFailed(id string) bool { return s.Components[id] == HealthFailed }
+
+// FeedFailed reports whether the power feed is off.
+func (s *State) FeedFailed(id string) bool { return s.Feeds[id] }
 
 var normal = &State{Rate: 1, Latency: 1}
 
@@ -236,18 +283,49 @@ func (h *Hook) Booted(t, launched time.Time) time.Time {
 }
 
 // DownForGood reports whether the target is down and never comes back.
-func (h *Hook) DownForGood() bool {
+func (h *Hook) DownForGood() bool { return h.silentForGood((*State).silent) }
+
+// silentForGood reports whether silent holds now and always will.
+func (h *Hook) silentForGood(silent func(*State) bool) bool {
 	if h == nil {
 		return false
 	}
 	segments := *h.segments.Load()
-	return downUntil(segments, indexAt(segments, h.set.clock.Now())) == len(segments)
+	return silentUntil(segments, indexAt(segments, h.set.clock.Now()), silent) == len(segments)
 }
 
-// downUntil is the index of the first segment from i on in which the target is
-// up, or the number of segments when there is none.
-func downUntil(segments []segment, i int) int {
-	for i < len(segments) && segments[i].state.Absent {
+// silent reports whether no records come from the machine itself, and unreachable
+// whether none come from its management controller either.
+func (s *State) silent() bool      { return s.Absent }
+func (s *State) unreachable() bool { return s.PowerLost || s.Isolated }
+
+// History calls visit for each stretch of time in which one state held, up to the
+// present. The first one has always been, so its from is zero. An effect without a
+// beginning is in it.
+func (h *Hook) History(visit func(from, to time.Time, s *State)) {
+	now := h.Time()
+	if h == nil {
+		visit(time.Time{}, now, normal)
+		return
+	}
+	segments := *h.segments.Load()
+	last := indexAt(segments, now)
+	for i, s := range segments[:last+1] {
+		to := now
+		if i < last {
+			to = segments[i+1].from
+		}
+		if to.IsZero() {
+			continue // no time passed before an effect without a beginning
+		}
+		visit(s.from, to, s.state)
+	}
+}
+
+// silentUntil is the index of the first segment from i on in which silent does
+// not hold, or the number of segments when there is none.
+func silentUntil(segments []segment, i int, silent func(*State) bool) int {
+	for i < len(segments) && silent(segments[i].state) {
 		i++
 	}
 	return i
@@ -258,7 +336,7 @@ func (h *Hook) logTransition(segments []segment, i int) {
 	if h.target.Software != "" {
 		fields = append(fields, zap.String("software", h.target.Software))
 	}
-	switch end := downUntil(segments, i); {
+	switch end := silentUntil(segments, i, (*State).silent); {
 	case end == i:
 		h.set.logger.Info("simulated outage ended", fields...)
 	case end == len(segments):
@@ -317,8 +395,26 @@ func (h *Hook) compile(effects []Effect) {
 func combine(effects []Effect) *State {
 	s := &State{Rate: 1, Latency: 1}
 	for _, e := range effects {
-		s.Absent = s.Absent || e.Absent
-		s.Stopped = s.Stopped || e.Absent && !e.Isolated
+		switch {
+		case e.Component != "":
+			if s.Components == nil {
+				s.Components = map[string]Health{}
+			}
+			if old, ok := s.Components[e.Component]; !ok || old.better(e.Health) {
+				s.Components[e.Component] = e.Health
+			}
+			continue
+		case e.Feed != "":
+			if s.Feeds == nil {
+				s.Feeds = map[string]bool{}
+			}
+			s.Feeds[e.Feed] = true
+			continue
+		}
+		s.Absent = s.Absent || e.Absent || e.PowerLost
+		s.Stopped = s.Stopped || e.Absent && !e.Isolated || e.PowerLost
+		s.Isolated = s.Isolated || e.Absent && e.Isolated
+		s.PowerLost = s.PowerLost || e.PowerLost
 		s.Rate *= cmp.Or(e.Rate, 1)
 		s.Latency *= cmp.Or(e.Latency, 1)
 		s.ErrorShare = max(s.ErrorShare, e.ErrorShare)

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/generator/logtypes"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
@@ -297,7 +298,7 @@ func DefaultOverrides() []*Override {
 		NewOverride("metrics.port", "HTTP port for the metrics endpoint", DefaultMetricsPort),
 		NewOverride("generator.count", "total number of records to deliver (0 = unlimited)", 0),
 		NewOverride("onFinish", "behavior when finite generation completes. One of: exit|idle", "exit"),
-		NewOverride("generator.type", "generator type. One of: nop|json|winevt|wel|palo-alto|apache-common|apache-combined|apache-error|nginx|postgres|kubernetes|filegen|okta|hostmetrics|traces|fix|flow|f5", GeneratorTypeNop),
+		NewOverride("generator.type", "generator type. One of: nop|json|winevt|wel|palo-alto|apache-common|apache-combined|apache-error|nginx|postgres|kubernetes|filegen|okta|hostmetrics|hardware|traces|fix|flow|f5", GeneratorTypeNop),
 		NewOverride("generator.json.workers", "number of JSON generator workers", 1),
 		NewOverride("generator.json.rate", "rate at which logs are generated per worker", 1*time.Second),
 		NewOverride("generator.json.type", "type of log to generate. One of: default|pii", logtypes.LogTypeDefault),
@@ -341,6 +342,8 @@ func DefaultOverrides() []*Override {
 		NewOverride("generator.hostmetrics.hostname", "simulated hostname (empty = use the environment host's hostname)", ""),
 		NewOverride("generator.hostmetrics.scrapers", "scrapers to enable (empty = all but process). One or more of: cpu|memory|disk|network|filesystem|load|paging|processes|process", []string{}),
 		NewOverride("generator.hostmetrics.seed", "host metrics RNG seed (negative = random per run; 0+ = deterministic)", int64(-1)),
+		NewOverride("generator.hardware.rate", "scrape interval for hardware metrics generation", 1*time.Second),
+		NewOverride("generator.hardware.kind", "kind of machine whose hardware is reported. One of: system|storage_system|network_system|object_store|backup_appliance|hci_node|mainframe|edge_gateway", string(datagen.KindSystem)),
 		NewOverride("generator.traces.workers", "number of traces generator workers", 1),
 		NewOverride("generator.traces.rate", "rate at which traces are generated per worker", 1*time.Second),
 		NewOverride("generator.traces.seed", "traces RNG seed (negative = random per run; 0+ = deterministic)", int64(-1)),

@@ -10,14 +10,16 @@ import (
 
 // DescribesHost reports whether the generator's records describe one of the
 // environment's hosts. Palo Alto and flow describe network devices, nop emits
-// nothing, winevt has no simulated identity, and F5 describes a host only for
-// its NGINX products.
+// nothing, winevt has no simulated identity, F5 describes a host only for its
+// NGINX products, and hardware only when it reports on a system.
 func (g Generator) DescribesHost() bool {
 	switch g.Type {
 	case GeneratorTypePaloAlto, GeneratorTypeFlow, GeneratorTypeNop, GeneratorTypeWinevt:
 		return false
 	case GeneratorTypeF5:
 		return g.F5.LogsFrom(catalog.HostNGINX)
+	case GeneratorTypeHardware:
+		return g.Hardware.MachineKind() == datagen.KindSystem
 	default:
 		return true
 	}
@@ -139,6 +141,8 @@ func (g Generator) Load() (workers int, rate time.Duration) {
 		return g.Okta.Workers, g.Okta.Rate
 	case GeneratorTypeHostMetrics:
 		return 1, g.HostMetrics.Rate // its workers setting is ignored
+	case GeneratorTypeHardware:
+		return 1, g.Hardware.Rate
 	case GeneratorTypeTraces:
 		return g.Traces.Workers, g.Traces.Rate
 	case GeneratorTypeWel:

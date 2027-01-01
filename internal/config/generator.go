@@ -34,6 +34,8 @@ const (
 	GeneratorTypeOkta GeneratorType = "okta"
 	// GeneratorTypeHostMetrics represents Host Metrics generator
 	GeneratorTypeHostMetrics GeneratorType = "hostmetrics"
+	// GeneratorTypeHardware represents Hardware generator
+	GeneratorTypeHardware GeneratorType = "hardware"
 	// GeneratorTypeTraces represents Traces generator
 	GeneratorTypeTraces GeneratorType = "traces"
 	// GeneratorTypeWel represents Windows Event Log generator
@@ -82,6 +84,8 @@ type Generator struct {
 	Okta OktaGeneratorConfig `yaml:"okta,omitempty" mapstructure:"okta,omitempty"`
 	// HostMetrics contains Host Metrics generator configuration
 	HostMetrics HostMetricsGeneratorConfig `yaml:"hostmetrics,omitempty" mapstructure:"hostmetrics,omitempty"`
+	// Hardware contains Hardware generator configuration
+	Hardware HardwareGeneratorConfig `yaml:"hardware,omitempty" mapstructure:"hardware,omitempty"`
 	// Traces contains Traces generator configuration
 	Traces TracesGeneratorConfig `yaml:"traces,omitempty" mapstructure:"traces,omitempty"`
 	// Wel contains Windows Event Log generator configuration
@@ -156,6 +160,10 @@ func (g *Generator) Validate() error {
 		if err := g.HostMetrics.Validate(); err != nil {
 			return fmt.Errorf("hostmetrics generator validation failed: %w", err)
 		}
+	case GeneratorTypeHardware:
+		if err := g.Hardware.Validate(); err != nil {
+			return fmt.Errorf("hardware generator validation failed: %w", err)
+		}
 	case GeneratorTypeTraces:
 		if err := g.Traces.Validate(); err != nil {
 			return fmt.Errorf("traces generator validation failed: %w", err)
@@ -177,7 +185,7 @@ func (g *Generator) Validate() error {
 			return fmt.Errorf("f5 generator validation failed: %w", err)
 		}
 	default:
-		return fmt.Errorf("invalid generator type: %s, must be one of: nop, json, winevt, palo-alto, apache-common, apache-combined, apache-error, nginx, postgres, kubernetes, filegen, okta, hostmetrics, traces, wel, fix, flow, f5", g.Type)
+		return fmt.Errorf("invalid generator type: %s, must be one of: nop, json, winevt, palo-alto, apache-common, apache-combined, apache-error, nginx, postgres, kubernetes, filegen, okta, hostmetrics, hardware, traces, wel, fix, flow, f5", g.Type)
 	}
 
 	return nil

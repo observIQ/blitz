@@ -20,6 +20,7 @@ import (
 	fixgen "github.com/observiq/blitz/generator/fix"
 	"github.com/observiq/blitz/generator/fix/catalog"
 	flowgen "github.com/observiq/blitz/generator/flow"
+	"github.com/observiq/blitz/generator/hardware"
 	"github.com/observiq/blitz/generator/hostmetrics"
 	jsongen "github.com/observiq/blitz/generator/json"
 	"github.com/observiq/blitz/generator/kubernetes"
@@ -39,7 +40,7 @@ import (
 // EmbedConsumers bundles the per-signal consumers an embedding host can
 // supply. LogConsumer is required for any log-yielding generator;
 // MetricConsumer is required for metric-yielding generators
-// (hostmetrics); TraceConsumer is required for trace-yielding
+// (hostmetrics, hardware); TraceConsumer is required for trace-yielding
 // generators (traces). ForEmbed only consults the field that matches
 // the requested generator type — pass nil for the others when their
 // signal isn't needed.
@@ -243,6 +244,24 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 			Telemetry:    tel,
 		})
 		return module(mod, err)
+	case config.GeneratorTypeHardware:
+		if err := consumers.requireMetric(genCfg.Type); err != nil {
+			return nil, err
+		}
+		m, ok := hardwareMachine(env, genCfg, ordinal)
+		if !ok {
+			return nil, noHardware(genCfg)
+		}
+		mod, err := hardware.New(hardware.Config{
+			Logger:    logger,
+			Rate:      genCfg.Hardware.Rate,
+			Machine:   m,
+			Hook:      conds.hardware(genCfg, ordinal).Hook,
+			Launched:  env.Booted(),
+			Consumer:  consumers.MetricConsumer,
+			Telemetry: tel,
+		})
+		return module(mod, err)
 	case config.GeneratorTypeTraces:
 		if err := consumers.requireTrace(genCfg.Type); err != nil {
 			return nil, err
@@ -433,6 +452,14 @@ func BindGenerators(env *datagen.Environment, gens []config.Generator) error {
 			}
 			env.Bind(datagen.Machine{Identity: d}, shared(g, b, f5catalog.HostBIGIP))
 		}
+		if g.Type == config.GeneratorTypeHardware {
+			m, ok := hardwareMachine(env, g, b.Ordinal)
+			if !ok {
+				return noHardware(g)
+			}
+			env.Bind(m, b)
+			continue
+		}
 		if g.DescribesHost() {
 			h := hostIdentity(env, g, b.Ordinal)
 			if h == nil {
@@ -454,6 +481,24 @@ func shared(g config.Generator, b datagen.GeneratorBinding, h f5catalog.Host) da
 		}
 	}
 	return b
+}
+
+// hardwareMachine is the machine whose hardware g reports. It reports false when
+// env has none of its kind.
+func hardwareMachine(env *datagen.Environment, g config.Generator, ordinal int) (datagen.Machine, bool) {
+	kind := g.Hardware.MachineKind()
+	switch {
+	case env == nil:
+		return datagen.Machine{}, false
+	case kind != datagen.KindSystem:
+		return env.MachineFor(string(g.Type), ordinal, kind)
+	}
+	m, ok := env.MachineOf(hostIdentity(env, g, ordinal))
+	return m, ok && len(m.Hardware()) > 0
+}
+
+func noHardware(g config.Generator) error {
+	return fmt.Errorf("the environment has no %s whose hardware a %s generator can report on", g.Hardware.MachineKind(), g.Type)
 }
 
 // describesDevice reports whether a generator's records describe one of the

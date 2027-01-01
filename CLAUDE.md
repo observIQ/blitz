@@ -26,6 +26,7 @@ Each generator creates one kind of telemetry. The README lists them all with lin
 - `f5/` - F5 product-portfolio syslog
 - `fix/` - FIX protocol messages
 - `hostmetrics/` - Host metrics
+- `hardware/` - Hardware health of the simulated machines
 - `traces/` - Distributed traces
 - `flow/` - Network flow records
 - `nop/` - No-op generator
