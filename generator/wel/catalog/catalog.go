@@ -8,6 +8,7 @@ import (
 	"math/rand"
 	"sort"
 	"sync"
+	"time"
 )
 
 // MachineRole represents the role of the simulated machine, which controls
@@ -88,7 +89,17 @@ type GenerateOpts struct {
 	IPs        []string
 	Hostnames  []string
 	State      *StateTracker
+	// Time is the time of the event, for the data that repeats it.
+	Time time.Time
 }
+
+// SystemTime writes a time as Windows does in SystemTime: in UTC, and in steps of 100 ns.
+func SystemTime(t time.Time) string {
+	return t.UTC().Truncate(100 * time.Nanosecond).Format("2006-01-02T15:04:05.000000000Z")
+}
+
+// sysmonTime writes a time as Sysmon does in UtcTime.
+func sysmonTime(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05.000") }
 
 // EventDefinition defines how to generate a specific Windows Event type.
 type EventDefinition struct {

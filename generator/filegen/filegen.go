@@ -818,17 +818,15 @@ func (g *FileLogGenerator) readFileLines(filename string) ([]string, error) {
 	return lines, nil
 }
 
-// epochDirectiveRegexp matches the Unix-epoch time directives. Their integer
-// epoch values cannot be expressed as ctime layout tokens, so they are
-// substituted before the line reaches the ctime package. The trailing \b keeps
-// a valid unit followed by more letters (e.g. %EPOCH_SOMETHING) from being
+// epochDirectiveRegexp matches the Unix-epoch time directives. No layout gives
+// their integer values, so directiveLayouts cannot have them. The trailing \b
+// keeps a valid unit followed by more letters (e.g. %EPOCH_SOMETHING) from being
 // partially matched.
 var epochDirectiveRegexp = regexp.MustCompile(`%EPOCH_(NS|US|MS|S)\b`)
 
 // replaceEpochDirectives substitutes the %EPOCH_* directives with the integer
 // Unix epoch of t in the requested unit, emitted as a plain integer (no
-// fractional part, no separators). Other directives, including the sub-second
-// %s token, are left untouched for the ctime formatter downstream.
+// fractional part, no separators). Other directives are left untouched.
 func replaceEpochDirectives(line string, t time.Time) string {
 	return epochDirectiveRegexp.ReplaceAllStringFunc(line, func(directive string) string {
 		switch directive {
@@ -844,31 +842,75 @@ func replaceEpochDirectives(line string, t time.Time) string {
 	})
 }
 
-// commonTimestampPatterns are the most frequent multi-directive patterns,
-// replaced whole before the per-directive pass.
-var commonTimestampPatterns = []struct {
-	pattern   string
-	formatter func(time.Time) string
-}{
-	{"%Y-%m-%dT%H:%M:%S.%3NZ", func(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }},
-	{"%Y-%m-%dT%H:%M:%SZ", func(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05Z") }},
-	{"%Y-%m-%dT%H:%M:%S", func(t time.Time) string { return t.Format("2006-01-02T15:04:05") }},
-	{"%Y/%m/%d %H:%M:%S", func(t time.Time) string { return t.Format("2006/01/02 15:04:05") }},
-	{"%b %d %H:%M:%S", func(t time.Time) string { return t.Format("Jan 02 15:04:05") }},
-	{"%b %e %T", func(t time.Time) string { return t.Format("Jan _2 15:04:05") }},
-}
+// directivePattern matches one time directive. The first three alternatives match text
+// that only looks like one and stays as written: a Cisco message ID such as
+// %ASA-6-302013, and %s or %N at the start of a word, as in the SQL pattern '%svchost%'
+// or the Windows variable %NUMBER_OF_PROCESSORS%. Z right behind a directive is not part
+// of a word here, since it marks a time in UTC, as in %SZ-0-A.
+// %s right behind the seconds and a dot or a comma is matched with them, since it is then a
+// fraction.
+var directivePattern = regexp.MustCompile(`%[A-Z](?:[A-Y0-9_]|Z[A-Z0-9_])[A-Z0-9_]*(?:-[A-Z0-9_]+)*-[0-7]-[A-Z0-9_]` +
+	`|%s[a-z]` +
+	`|%N[A-Ya-z_]` +
+	`|%[STX][.,]%s` +
+	`|%(?::::|:)z` +
+	`|%[36]?N` +
+	`|%[YymdoqbhBdeagAHIlpPMSLfsZzwxFTXrRnct%]`)
 
-// directivePattern matches one ctime directive.
-var directivePattern = regexp.MustCompile(`%[YymdoqbhBdeagAHIlpPMSLfsZzwxFTXrRnct%]`)
+// directiveLayouts has the Go layout of each two-letter directive that has one.
+var directiveLayouts = func() map[string]string {
+	layouts := map[string]string{}
+	for _, letter := range "YymdoqbhBdeagAHIlpPMSZzwxFTXrRnct%" {
+		directive := "%" + string(letter)
+		if layout, err := ctime.ToNative(directive); err == nil {
+			layouts[directive] = layout
+		}
+	}
+	return layouts
+}()
+
+// renderDirective renders one match of directivePattern.
+func renderDirective(directive string, now time.Time) string {
+	if layout, ok := directiveLayouts[directive]; ok {
+		return now.Format(layout)
+	}
+	// The fraction of the second is cut to the width of the directive.
+	switch directive {
+	case "%L", "%3N":
+		return now.Format(".000")[1:]
+	case "%f", "%6N":
+		return now.Format(".000000")[1:]
+	case "%N":
+		return now.Format(".000000000")[1:]
+	case "%S.%s", "%S,%s", "%T.%s", "%T,%s", "%X.%s", "%X,%s":
+		return renderDirective(directive[:2], now) + directive[2:3] + renderDirective("%N", now)
+	case "%s":
+		return strconv.FormatInt(now.Unix(), 10)
+	case "%:z":
+		return now.Format("-07:00")
+	case "%:::z":
+		// As many parts of the offset as are not zero, hours at least.
+		offset := now.Format("-07:00:00")
+		return strings.TrimSuffix(strings.TrimSuffix(offset, ":00"), ":00")
+	}
+	return directive // a message ID or a word
+}
 
 // processTimestamps replaces timestamp directives in the line with actual formatted timestamps
 func (g *FileLogGenerator) processTimestamps(line string) string {
-	now := time.Now()
+	return g.processTimestampsAt(line, time.Now())
+}
+
+// processTimestampsAt is processTimestamps for a given time.
+func (g *FileLogGenerator) processTimestampsAt(line string, now time.Time) string {
+	if !strings.Contains(line, "%") {
+		return line
+	}
 	if !strings.Contains(line, "%%") {
 		return g.renderDirectives(line, now)
 	}
-	// %% is a literal %, so render the text between escapes on its own; no
-	// pass, the epoch and whole-pattern ones included, can match across one.
+	// %% is a literal %, so render the text between escapes on its own. No
+	// directive can match across one.
 	parts := strings.Split(line, "%%")
 	for i, part := range parts {
 		parts[i] = g.renderDirectives(part, now)
@@ -878,34 +920,28 @@ func (g *FileLogGenerator) processTimestamps(line string) string {
 
 // renderDirectives renders the timestamp directives in text that holds no %%.
 func (g *FileLogGenerator) renderDirectives(line string, now time.Time) string {
-	// Short-circuit the Unix-epoch directives before the ctime passes, since
-	// their integer values cannot be expressed as ctime layout tokens.
+	// These first, since %EPOCH_S-3-A would pass for a Cisco message ID.
 	line = replaceEpochDirectives(line, now)
 
-	result := line
-
-	// First, process common patterns
-	for _, pattern := range commonTimestampPatterns {
-		if strings.Contains(result, pattern.pattern) {
-			result = strings.ReplaceAll(result, pattern.pattern, pattern.formatter(now))
-		}
+	at := directivePattern.FindAllStringIndex(line, -1)
+	if at == nil {
+		return line
 	}
-
-	// Then process all individual ctime directives using the ctime package
-	// This handles all remaining directives according to the ctime standard
-	result = directivePattern.ReplaceAllStringFunc(result, func(directive string) string {
-		// For each directive, use the ctime package to format it
-		// We use ctime.Format to handle the directive properly
-		formatted, err := ctime.Format(directive, now)
-		if err != nil {
-			// If formatting fails, return the original directive unchanged
-			g.logger.Debug("Failed to format ctime directive", zap.String("directive", directive), zap.Error(err))
-			return directive
+	utc := utcDirectives(line, at)
+	var b strings.Builder
+	b.Grow(len(line) + 8*len(at))
+	end := 0
+	for i, d := range at {
+		b.WriteString(line[end:d[0]])
+		t := now
+		if utc[i] {
+			t = now.UTC()
 		}
-		return formatted
-	})
-
-	return result
+		b.WriteString(renderDirective(line[d[0]:d[1]], t))
+		end = d[1]
+	}
+	b.WriteString(line[end:])
+	return b.String()
 }
 
 // SupportedTelemetry returns the telemetry types this generator produces.

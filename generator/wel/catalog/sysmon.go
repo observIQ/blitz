@@ -45,7 +45,7 @@ func generateSysmonProcessCreate(r *rand.Rand, opts *GenerateOpts) ([]EventDataF
 	processName := filePaths[r.Intn(len(filePaths))]   // #nosec G404
 	data := []EventDataField{
 		{Name: "RuleName", Value: "-"},
-		{Name: "UtcTime", Value: "2024-03-15 10:30:00.000"},
+		{Name: "UtcTime", Value: sysmonTime(opts.Time)},
 		{Name: "ProcessGuid", Value: RandomGUID(r)},
 		{Name: "ProcessId", Value: RandomProcessID(r)},
 		{Name: "Image", Value: processName},
@@ -76,7 +76,7 @@ func generateSysmonNetworkConnect(r *rand.Rand, opts *GenerateOpts) ([]EventData
 	dstPort := RandomPort(r)
 	data := []EventDataField{
 		{Name: "RuleName", Value: "-"},
-		{Name: "UtcTime", Value: "2024-03-15 10:30:00.000"},
+		{Name: "UtcTime", Value: sysmonTime(opts.Time)},
 		{Name: "ProcessGuid", Value: RandomGUID(r)},
 		{Name: "ProcessId", Value: RandomProcessID(r)},
 		{Name: "Image", Value: `C:\Windows\System32\svchost.exe`},
@@ -100,12 +100,11 @@ func generateSysmonProcessTerminate(r *rand.Rand, opts *GenerateOpts) ([]EventDa
 	processName := filePaths[r.Intn(len(filePaths))] // #nosec G404
 	data := []EventDataField{
 		{Name: "RuleName", Value: "-"},
-		{Name: "UtcTime", Value: "2024-03-15 10:30:00.000"},
+		{Name: "UtcTime", Value: sysmonTime(opts.Time)},
 		{Name: "ProcessGuid", Value: RandomGUID(r)},
 		{Name: "ProcessId", Value: RandomProcessID(r)},
 		{Name: "Image", Value: processName},
 	}
-	_ = opts
 	return data, fmt.Sprintf("Process terminated:\nImage: %s", processName)
 }
 
@@ -120,7 +119,7 @@ func generateSysmonImageLoad(r *rand.Rand, opts *GenerateOpts) ([]EventDataField
 	dll := dlls[r.Intn(len(dlls))] // #nosec G404
 	data := []EventDataField{
 		{Name: "RuleName", Value: "-"},
-		{Name: "UtcTime", Value: "2024-03-15 10:30:00.000"},
+		{Name: "UtcTime", Value: sysmonTime(opts.Time)},
 		{Name: "ProcessGuid", Value: RandomGUID(r)},
 		{Name: "ProcessId", Value: RandomProcessID(r)},
 		{Name: "Image", Value: `C:\Windows\System32\svchost.exe`},
@@ -130,7 +129,6 @@ func generateSysmonImageLoad(r *rand.Rand, opts *GenerateOpts) ([]EventDataField
 		{Name: "SignatureStatus", Value: "Valid"},
 		{Name: "Hashes", Value: fmt.Sprintf("SHA256=%s", RandomHexID(r, 32))},
 	}
-	_ = opts
 	return data, fmt.Sprintf("Image loaded:\nImage: C:\\Windows\\System32\\svchost.exe\nImageLoaded: %s", dll)
 }
 
@@ -143,14 +141,13 @@ func generateSysmonFileCreate(r *rand.Rand, opts *GenerateOpts) ([]EventDataFiel
 	target := targets[r.Intn(len(targets))] // #nosec G404
 	data := []EventDataField{
 		{Name: "RuleName", Value: "-"},
-		{Name: "UtcTime", Value: "2024-03-15 10:30:00.000"},
+		{Name: "UtcTime", Value: sysmonTime(opts.Time)},
 		{Name: "ProcessGuid", Value: RandomGUID(r)},
 		{Name: "ProcessId", Value: RandomProcessID(r)},
 		{Name: "Image", Value: `C:\Windows\explorer.exe`},
 		{Name: "TargetFilename", Value: target},
-		{Name: "CreationUtcTime", Value: "2024-03-15 10:30:00.000"},
+		{Name: "CreationUtcTime", Value: sysmonTime(opts.Time)},
 	}
-	_ = opts
 	return data, fmt.Sprintf("File created:\nImage: C:\\Windows\\explorer.exe\nTargetFilename: %s", target)
 }
 
@@ -164,14 +161,13 @@ func generateSysmonRegistryValueSet(r *rand.Rand, opts *GenerateOpts) ([]EventDa
 	data := []EventDataField{
 		{Name: "RuleName", Value: "-"},
 		{Name: "EventType", Value: "SetValue"},
-		{Name: "UtcTime", Value: "2024-03-15 10:30:00.000"},
+		{Name: "UtcTime", Value: sysmonTime(opts.Time)},
 		{Name: "ProcessGuid", Value: RandomGUID(r)},
 		{Name: "ProcessId", Value: RandomProcessID(r)},
 		{Name: "Image", Value: `C:\Windows\regedit.exe`},
 		{Name: "TargetObject", Value: regPath},
 		{Name: "Details", Value: "DWORD (0x00000001)"},
 	}
-	_ = opts
 	return data, fmt.Sprintf("Registry value set:\nImage: C:\\Windows\\regedit.exe\nTargetObject: %s", regPath)
 }
 
@@ -184,7 +180,7 @@ func generateSysmonDNSQuery(r *rand.Rand, opts *GenerateOpts) ([]EventDataField,
 	query := queries[r.Intn(len(queries))] // #nosec G404
 	data := []EventDataField{
 		{Name: "RuleName", Value: "-"},
-		{Name: "UtcTime", Value: "2024-03-15 10:30:00.000"},
+		{Name: "UtcTime", Value: sysmonTime(opts.Time)},
 		{Name: "ProcessGuid", Value: RandomGUID(r)},
 		{Name: "ProcessId", Value: RandomProcessID(r)},
 		{Name: "Image", Value: `C:\Windows\System32\svchost.exe`},
@@ -193,6 +189,5 @@ func generateSysmonDNSQuery(r *rand.Rand, opts *GenerateOpts) ([]EventDataField,
 		{Name: "QueryStatus", Value: "0"},
 		{Name: "QueryResults", Value: RandomIPv4(r)},
 	}
-	_ = opts
 	return data, fmt.Sprintf("DNS query:\nImage: C:\\Windows\\System32\\svchost.exe\nQueryName: %s", query)
 }

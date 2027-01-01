@@ -62,7 +62,7 @@ func (e *EventRecord) ToXML() string {
 	fmt.Fprintf(&b, "    <Task>%d</Task>\n", e.Task)
 	fmt.Fprintf(&b, "    <Opcode>%d</Opcode>\n", e.Opcode)
 	fmt.Fprintf(&b, "    <Keywords>%s</Keywords>\n", catalog.KeywordsToHex(e.Keywords))
-	fmt.Fprintf(&b, "    <TimeCreated SystemTime=%q/>\n", e.TimeCreated.Format("2006-01-02T15:04:05.000000000Z"))
+	fmt.Fprintf(&b, "    <TimeCreated SystemTime=%q/>\n", catalog.SystemTime(e.TimeCreated))
 	fmt.Fprintf(&b, "    <EventRecordID>%d</EventRecordID>\n", e.EventRecordID)
 	fmt.Fprintf(&b, "    <Channel>%s</Channel>\n", xmlEscape(e.Channel))
 	fmt.Fprintf(&b, "    <Computer>%s</Computer>\n", xmlEscape(e.Computer))
@@ -116,7 +116,10 @@ func xmlEscape(s string) string {
 
 // GenerateRecord creates an EventRecord from an EventDefinition and options.
 func GenerateRecord(rng *rand.Rand, def *catalog.EventDefinition, opts *catalog.GenerateOpts, recordID int64) *EventRecord {
-	data, message := def.Generate(rng, opts)
+	now := time.Now()
+	at := *opts // workers share opts
+	at.Time = now
+	data, message := def.Generate(rng, &at)
 
 	levelName := def.Level.String()
 	if def.Level == catalog.LevelLogAlways {
@@ -138,7 +141,7 @@ func GenerateRecord(rng *rand.Rand, def *catalog.EventDefinition, opts *catalog.
 		KeywordNames:  def.KeywordNames,
 		Channel:       def.Channel,
 		Computer:      eventComputer(opts),
-		TimeCreated:   time.Now(),
+		TimeCreated:   now,
 		EventRecordID: recordID,
 		Data:          data,
 		Message:       message,

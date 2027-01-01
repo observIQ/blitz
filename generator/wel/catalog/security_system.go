@@ -3,6 +3,7 @@ package catalog
 import (
 	"fmt"
 	"math/rand"
+	"time"
 )
 
 const (
@@ -81,8 +82,8 @@ func generateTrustedLogonProcess(r *rand.Rand, _ *GenerateOpts) ([]EventDataFiel
 
 func generateSystemTimeChanged(r *rand.Rand, opts *GenerateOpts) ([]EventDataField, string) {
 	data := append(subjectFields(r, opts),
-		EventDataField{Name: "PreviousTime", Value: "2024-03-15T10:30:00.0000000Z"},
-		EventDataField{Name: "NewTime", Value: "2024-03-15T10:30:01.5000000Z"},
+		EventDataField{Name: "PreviousTime", Value: SystemTime(opts.Time.Add(-1500 * time.Millisecond))},
+		EventDataField{Name: "NewTime", Value: SystemTime(opts.Time)},
 		EventDataField{Name: "ProcessId", Value: RandomProcessID(r)},
 		EventDataField{Name: "ProcessName", Value: `C:\Windows\System32\svchost.exe`},
 	)
