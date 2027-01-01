@@ -4,12 +4,12 @@
 
 | Metric | Type | Unit | Description |
 |--------|------|------|-------------|
-| [`blitz.output.prometheus_remote_write.batch_size`](#blitzoutputprometheus-remote-writebatch-size) | Histogram | `{series}` | number of series per remote-write batch |
-| [`blitz.output.prometheus_remote_write.post_latency`](#blitzoutputprometheus-remote-writepost-latency) | Histogram | `ms` | latency of remote-write POST requests |
-| [`blitz.output.prometheus_remote_write.posts_failed`](#blitzoutputprometheus-remote-writeposts-failed) | Counter | `{post}` | total number of remote-write POSTs that failed |
-| [`blitz.output.prometheus_remote_write.series_dropped`](#blitzoutputprometheus-remote-writeseries-dropped) | Counter | `{series}` | total number of buffered series dropped, oldest first, when the buffer was full |
-| [`blitz.output.prometheus_remote_write.series_failed`](#blitzoutputprometheus-remote-writeseries-failed) | Counter | `{series}` | total number of series lost in batches that could not be encoded or that the endpoint rejected after any retries |
-| [`blitz.output.prometheus_remote_write.series_sent`](#blitzoutputprometheus-remote-writeseries-sent) | Counter | `{series}` | total number of series successfully posted |
+| [`blitz.output.prometheus_remote_write.batch_size`](#blitzoutputprometheus_remote_writebatch_size) | Histogram | `{series}` | number of series per remote-write batch |
+| [`blitz.output.prometheus_remote_write.post_latency`](#blitzoutputprometheus_remote_writepost_latency) | Histogram | `ms` | latency of remote-write POST requests |
+| [`blitz.output.prometheus_remote_write.posts_failed`](#blitzoutputprometheus_remote_writeposts_failed) | Counter | `{post}` | total number of remote-write POSTs that failed |
+| [`blitz.output.prometheus_remote_write.series_dropped`](#blitzoutputprometheus_remote_writeseries_dropped) | Counter | `{series}` | total number of buffered series dropped, oldest first, when the buffer was full |
+| [`blitz.output.prometheus_remote_write.series_failed`](#blitzoutputprometheus_remote_writeseries_failed) | Counter | `{series}` | total number of series lost in batches that could not be encoded or that the endpoint rejected after any retries |
+| [`blitz.output.prometheus_remote_write.series_sent`](#blitzoutputprometheus_remote_writeseries_sent) | Counter | `{series}` | total number of series successfully posted |
 
 ---
 

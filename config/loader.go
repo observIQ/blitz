@@ -16,13 +16,18 @@ package config
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
 
+	"github.com/observiq/blitz/coordination"
 	"github.com/observiq/blitz/embed"
 	internalconfig "github.com/observiq/blitz/internal/config"
+	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/dispatch"
+	"github.com/observiq/blitz/internal/envshare"
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
 )
@@ -156,6 +161,35 @@ type EmbedOpts struct {
 	// self-telemetry through, forwarded to every constructed generator. The
 	// zero value falls back to the process-global providers.
 	Telemetry embed.TelemetrySettings
+
+	// Coordination is the running node from NewCoordination. Required when the
+	// config turns coordination on, and nil otherwise.
+	Coordination *coordination.Node
+}
+
+// NewCoordination returns the node that connects a coordinated config to the
+// other instances of its simulation, or nil when the config leaves
+// coordination off. It uses opts' Logger, Telemetry and EnvOverrides.
+//
+// The host starts the node, passes it to LoadModules in EmbedOpts, and stops it
+// after the modules have stopped. It may use the node itself in between.
+func NewCoordination(yamlBytes []byte, opts EmbedOpts) (*coordination.Node, error) {
+	cfg, err := Load(yamlBytes, LoadOpts{EnvOverrides: opts.EnvOverrides})
+	if err != nil {
+		return nil, err
+	}
+	return dispatch.NewCoordination(opts.logger(), cfg.Coordination, opts.Telemetry)
+}
+
+// logger returns the logger every component shares, bridged to the host's
+// LoggerProvider. Components do not re-bridge: a bridged zap logger propagates
+// to the child loggers they derive. A nil LoggerProvider leaves it zap-only.
+func (o EmbedOpts) logger() *zap.Logger {
+	logger := o.Logger
+	if logger == nil {
+		logger = zap.NewNop()
+	}
+	return o.Telemetry.BridgedLogger(logger)
 }
 
 // LoadModules parses blitz YAML bytes, constructs the corresponding
@@ -173,16 +207,11 @@ type EmbedOpts struct {
 // Returns a non-nil error if any generator in the parsed config is not
 // embed-eligible; partial results are NOT returned, so callers don't
 // silently lose generators they thought would be wired up.
+//
+// With coordination, a further call for the same node takes over from the one
+// before it once it succeeds. An error leaves the earlier one in place.
 func LoadModules(yamlBytes []byte, opts EmbedOpts) ([]embed.ProducerModule, error) {
-	logger := opts.Logger
-	if logger == nil {
-		logger = zap.NewNop()
-	}
-	// Bridge the logger once here, at the embed construction entry point, and
-	// share the bridged logger with every generator. Components do not
-	// re-bridge: a bridged zap logger propagates to the child loggers they
-	// derive. A nil LoggerProvider leaves the logger zap-only.
-	logger = opts.Telemetry.BridgedLogger(logger)
+	logger := opts.logger()
 	cfg, err := Load(yamlBytes, LoadOpts{EnvOverrides: opts.EnvOverrides})
 	if err != nil {
 		return nil, err
@@ -192,7 +221,26 @@ func LoadModules(yamlBytes []byte, opts EmbedOpts) ([]embed.ProducerModule, erro
 
 	// Resolve the simulated identity environment once for the whole config, so
 	// every generator draws its host identity from the same fleet.
-	env, err := dispatch.BuildEnvironment(logger, cfg.Environment, gens)
+	var env *datagen.Environment
+	load := envshare.NewLoad(opts.Coordination) // nil without coordination
+	switch on := cfg.Coordination.Enabled(); {
+	case on && opts.Coordination == nil:
+		return nil, errors.New("the config turns coordination on, so EmbedOpts.Coordination must hold the node from NewCoordination")
+	case !on && opts.Coordination != nil:
+		return nil, errors.New("EmbedOpts.Coordination is set, but the config does not turn coordination on")
+	case on:
+		var nodeCfg coordination.Config
+		if nodeCfg, err = cfg.Coordination.NodeConfig(); err != nil {
+			return nil, err
+		}
+		if err = opts.Coordination.CheckConfig(nodeCfg); err != nil {
+			return nil, fmt.Errorf("EmbedOpts.Coordination does not suit the config: %w", err)
+		}
+		// startTimeout bounds this, and so does stopping the node.
+		env, err = dispatch.SharedEnvironment(context.Background(), logger, load, cfg)
+	default:
+		env, err = dispatch.BuildEnvironment(logger, cfg.Environment, gens)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("build environment: %w", err)
 	}
@@ -214,5 +262,6 @@ func LoadModules(yamlBytes []byte, opts EmbedOpts) ([]embed.ProducerModule, erro
 		}
 		modules = append(modules, mod)
 	}
+	load.TakeOver()
 	return modules, nil
 }

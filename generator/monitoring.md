@@ -4,9 +4,9 @@
 
 | Metric | Type | Unit | Description |
 |--------|------|------|-------------|
-| [`blitz.generator.active_workers`](#blitzgeneratoractive-workers) | Gauge | `{worker}` | number of active worker goroutines |
+| [`blitz.generator.active_workers`](#blitzgeneratoractive_workers) | Gauge | `{worker}` | number of active worker goroutines |
 | [`blitz.generator.entries`](#blitzgeneratorentries) | Counter | `{entry}` | total number of telemetry entries generated |
-| [`blitz.generator.write_errors`](#blitzgeneratorwrite-errors) | Counter | `{error}` | total number of write errors |
+| [`blitz.generator.write_errors`](#blitzgeneratorwrite_errors) | Counter | `{error}` | total number of write errors |
 
 ---
 
@@ -32,7 +32,7 @@
 **Usage:**
 ```go
 // Type-safe wrapper with required attributes
-blitzGeneratorActiveWorkersGauge.Add(ctx, 1, generatorTypeValue)
+blitzGeneratorActiveWorkersGauge.Record(ctx, 1, generatorTypeValue)
 ```
 
 ---

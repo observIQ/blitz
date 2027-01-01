@@ -1,0 +1,61 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/open-telemetry/weaver/refs/heads/main/schemas/semconv.schema.json
+groups:
+- id: coordination.messages
+  type: metric
+  metric_name: "blitz.coordination.messages"
+  stability: stable
+  brief: "total number of coordination messages exchanged with other instances"
+  instrument: counter
+  unit: "{message}"
+  annotations:
+    exported: true
+  attributes:
+    - id: direction
+      type: string
+      stability: stable
+      requirement_level: required
+      brief: "whether this instance sent or received the message"
+      examples: ["sent", "received"]
+    - id: kind
+      type: string
+      stability: stable
+      requirement_level: required
+      brief: "kind of message"
+      examples: ["join", "heartbeat", "leave", "state", "event", "chunk"]
+
+- id: coordination.messages_rejected
+  type: metric
+  metric_name: "blitz.coordination.messages_rejected"
+  stability: stable
+  brief: "total number of received coordination messages that were ignored as unreadable"
+  instrument: counter
+  unit: "{message}"
+  annotations:
+    exported: true
+  attributes:
+    - id: reason
+      type: string
+      stability: stable
+      requirement_level: required
+      brief: "why the message was ignored"
+      examples: ["malformed", "protocol_version"]
+
+- id: coordination.events_missed
+  type: metric
+  metric_name: "blitz.coordination.events_missed"
+  stability: stable
+  brief: "total number of events a subscription did not receive"
+  instrument: counter
+  unit: "{event}"
+  annotations:
+    exported: true
+
+- id: coordination.members
+  type: metric
+  metric_name: "blitz.coordination.members"
+  stability: stable
+  brief: "number of live instances in the simulation, including this one"
+  instrument: gauge
+  unit: "{instance}"
+  annotations:
+    exported: true

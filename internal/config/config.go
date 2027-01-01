@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
 	"time"
 )
@@ -34,6 +35,9 @@ type Config struct {
 	// Telemetry configures export of blitz's own self-telemetry (self-traces,
 	// and later self-logs) via OTLP.
 	Telemetry Telemetry `yaml:"telemetry,omitempty" mapstructure:"telemetry,omitempty"`
+	// Coordination connects several Blitz instances into one simulation. It is
+	// off unless it names a server.
+	Coordination Coordination `yaml:"coordination,omitempty" mapstructure:"coordination,omitempty"`
 	// OnFinish controls behavior when finite generation completes.
 	// One of: "exit" (default), "idle"
 	OnFinish string `yaml:"onFinish,omitempty" mapstructure:"onFinish,omitempty"`
@@ -86,6 +90,14 @@ func (c *Config) Validate() error {
 	}
 	if err := c.Telemetry.Validate(); err != nil {
 		return err
+	}
+	if err := c.Coordination.Validate(); err != nil {
+		return err
+	}
+	// An instance that joins has no say in the environment, so a setting shows that more
+	// was meant.
+	if p := c.Coordination.EnvironmentProvider; c.Coordination.Enabled() && c.Coordination.Instance != p && !reflect.ValueOf(c.Environment).IsZero() {
+		return fmt.Errorf("environment is set, but the instance %q joins the environment that %q builds (coordination.environmentProvider): leave it out here, and set it only on %[2]q", c.Coordination.Instance, p)
 	}
 	if c.OnFinish != "" && c.OnFinish != "exit" && c.OnFinish != "idle" {
 		return fmt.Errorf("onFinish must be one of: exit, idle, got %q", c.OnFinish)

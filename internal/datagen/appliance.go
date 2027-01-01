@@ -2,8 +2,10 @@ package datagen
 
 import (
 	"fmt"
+	"maps"
 	"math/rand"
 	"regexp"
+	"slices"
 )
 
 // ApplianceVendor identifies the maker of an embedded/appliance operating
@@ -43,6 +45,10 @@ func ParseExporterVendor(s string) (ApplianceVendor, error) {
 	}
 	return v, nil
 }
+
+// ExporterVendors returns every vendor spelling that ParseExporterVendor
+// accepts, sorted.
+func ExporterVendors() []string { return slices.Sorted(maps.Keys(exporterVendors)) }
 
 // ApplianceOSFamily identifies the OS family running on an appliance, spelled
 // as the device reports it (e.g. via "show version" / SNMP sysDescr / vendor

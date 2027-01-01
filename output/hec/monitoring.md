@@ -4,13 +4,13 @@
 
 | Metric | Type | Unit | Description |
 |--------|------|------|-------------|
-| [`blitz.output.hec.ack_confirmed`](#blitzoutputhecack-confirmed) | Counter | `{ack}` | total number of ACKs confirmed by the server |
-| [`blitz.output.hec.ack_dropped`](#blitzoutputhecack-dropped) | Counter | `{ack}` | total number of batches dropped after max retries |
-| [`blitz.output.hec.ack_expired`](#blitzoutputhecack-expired) | Counter | `{ack}` | total number of ACKs that expired without confirmation |
-| [`blitz.output.hec.ack_pending`](#blitzoutputhecack-pending) | Gauge | `{ack}` | number of ACKs currently pending confirmation |
-| [`blitz.output.hec.ack_poll_latency`](#blitzoutputhecack-poll-latency) | Histogram | `ms` | latency of ACK polling requests |
-| [`blitz.output.hec.ack_retried`](#blitzoutputhecack-retried) | Counter | `{ack}` | total number of batches retried due to ACK failure |
-| [`blitz.output.hec.batch_size`](#blitzoutputhecbatch-size) | Histogram | `{entry}` | number of entries per HEC batch |
+| [`blitz.output.hec.ack_confirmed`](#blitzoutputhecack_confirmed) | Counter | `{ack}` | total number of ACKs confirmed by the server |
+| [`blitz.output.hec.ack_dropped`](#blitzoutputhecack_dropped) | Counter | `{ack}` | total number of batches dropped after max retries |
+| [`blitz.output.hec.ack_expired`](#blitzoutputhecack_expired) | Counter | `{ack}` | total number of ACKs that expired without confirmation |
+| [`blitz.output.hec.ack_pending`](#blitzoutputhecack_pending) | Gauge | `{ack}` | number of ACKs currently pending confirmation |
+| [`blitz.output.hec.ack_poll_latency`](#blitzoutputhecack_poll_latency) | Histogram | `ms` | latency of ACK polling requests |
+| [`blitz.output.hec.ack_retried`](#blitzoutputhecack_retried) | Counter | `{ack}` | total number of batches retried due to ACK failure |
+| [`blitz.output.hec.batch_size`](#blitzoutputhecbatch_size) | Histogram | `{entry}` | number of entries per HEC batch |
 
 ---
 
@@ -79,7 +79,7 @@ blitzOutputHecAckExpiredCounter.Add(ctx, 1)
 
 **Usage:**
 ```go
-blitzOutputHecAckPendingGauge.Add(ctx, 1)
+blitzOutputHecAckPendingGauge.Record(ctx, 1)
 ```
 
 ---

@@ -217,9 +217,14 @@ Every blitz record carries a per-record `Metadata.Resource` map describing the e
 - `Span.Metadata.Resource`: `map[string]any`
 
 Resource values are `any` so an attribute can be a scalar (`host.name`) or a list
-(`host.ip`, `host.mac` are `[]string`, serialized as OTLP array values). Only the
-OTLP metrics builder and the stdout JSON output serialize Resource today; other
-outputs drop it.
+(`host.ip`, `host.mac` are `[]string`). What Blitz's own outputs do with it differs:
+
+- `stdout` writes all of it for metrics and traces, but of a log only the message.
+- `prometheus-remote-write` and `prometheus-scrape` make the labels `job` and
+  `instance` from it, and put the other attributes in `target_info`.
+- `syslog` takes the hostname of the header from `host.name`, unless one is configured.
+- The other outputs do not send it. `otlp-grpc` sends a resource of its own, which only
+  has the `service.name` `blitz`.
 
 Similarly for `Metadata.Attributes`:
 
@@ -335,6 +340,44 @@ Two supported paths:
   `count` (on `generator`, a `generators:` entry, or an override) is accepted but not honored in embedded mode: modules run until the host stops them, and only the standalone CLI stops a run at its count. Validation still applies the count-dependent output rule, so a `prometheus-remote-write` output with `batchTimeout: 0` is rejected when a count is set. A filegen replay (`filegen.mode: replay`) stops emitting after one pass through its input but keeps running until the host stops it.
 
   A `Config` built in Go whose `Generator.Filegen` (or a `Generators` entry's `Filegen`) leaves `Seed` unset gets seed 0, which repeats the same random-mode line picks on every run. Set `Seed: -1` to randomize, as the YAML and CLI defaults do (see the [seed value contract](datagen.md#seed-value-contract)).
+
+### Coordinating embedded instances
+
+A config with a [`coordination`](coordination.md) block needs a running node, and
+`LoadModules` returns an error without one. The host owns the node, since it
+outlives the modules:
+
+```go
+opts := blitzconfig.EmbedOpts{Logger: logger, LogConsumer: myLogConsumer, Telemetry: tel}
+
+// nil when the config leaves coordination off.
+node, err := blitzconfig.NewCoordination(yamlBytes, opts)
+if err != nil { /* ... */ }
+if node != nil {
+    if err := node.Start(ctx); err != nil { /* ... */ }
+    defer node.Stop(context.Background()) // after the runner has stopped
+}
+opts.Coordination = node
+
+// Waits for the shared environment, up to coordination.startTimeout.
+modules, err := blitzconfig.LoadModules(yamlBytes, opts)
+```
+
+The config has to have the same `coordination` settings as the one the node was created
+from, and `LoadModules` returns an error otherwise. Only `environmentProvider` and
+`startTimeout` can differ. It does not compare the certificate files in `tls`. The node
+keeps those it has read, so create a new node to use others.
+
+The host can call `LoadModules` again with the same node, for example with a changed
+config. The new modules get the same simulated environment. Once the call has
+succeeded, what Blitz does in the background for the node, such as reporting an
+instance that uses another environment, goes on for the new modules only. So stop the
+earlier ones then. A call that fails leaves them as they were.
+
+One thing stays also when a call fails. Once the provider has built the simulated
+environment, its node offers it, since other instances can already have it. The next call
+with that node gets the same one, even with other `environment` settings. For a new one,
+stop the nodes of all instances of the simulation and start new ones.
 
 ### Environment overlay (host-driven)
 

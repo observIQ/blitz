@@ -56,6 +56,9 @@ environment:
 
 Counts must not be negative; the config is rejected at load time otherwise.
 
+Several instances can share one environment. See
+[Coordinating Several Instances](coordination.md).
+
 ## How generators map to hosts
 
 Each generator resolves exactly one host from the environment, keyed by the
