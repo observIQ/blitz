@@ -68,6 +68,53 @@ message Environment {
   repeated AccessRole access_roles = 39;
   // Who can use which vault of the object stores.
   repeated AccessPolicy access_policies = 40;
+
+  // How machines relate, as far as nothing else in this message tells. See
+  // docs/environment-schema.md for what a reader adds.
+  repeated Relationship relationships = 50;
+}
+
+// Relationship is a typed, directed relationship between two machines, or
+// between software on the same one. docs/environment-schema.md has the rules that
+// readers check.
+message Relationship {
+  // "depends_on", "talks_to", "replicates_to" or "backs_up_to". A later minor
+  // version may add types.
+  string type = 1;
+  // Who depends, connects, is copied or is backed up.
+  RelationshipEndpoint from = 2;
+  // What it depends on, connects to, is copied to or is backed up to.
+  RelationshipEndpoint to = 3;
+  // What a "depends_on" is about, such as "database". Those with the same from
+  // and requirement are alternatives.
+  string requirement = 4;
+  // How many of the alternatives have to work. Only for a "depends_on".
+  int64 needed = 5;
+  // What happens when too few do: "down" when from stops, or "degraded" when it
+  // still serves what depends on it. Only for a "depends_on". Readers refuse
+  // any other value, since they could not tell how far a failure spreads.
+  string effect = 6;
+  // Whether this alternative is used only when the others have failed. Not all of
+  // them can be.
+  bool standby = 7;
+  // Application protocol of the conversation, such as "postgresql". Empty when
+  // there is none, or none is documented.
+  string protocol = 8;
+  // "tcp" or "udp". Empty without a protocol.
+  string transport = 9;
+  // Port that the server listens on, from 1 to 65535. 0 without a protocol.
+  int64 port = 10;
+  // Whether to is the client of the conversation and from the server.
+  bool opened_by_target = 11;
+}
+
+// RelationshipEndpoint is a machine, or software on it.
+message RelationshipEndpoint {
+  // The machine's kind and name, as in ServerCertificate.
+  string machine_id = 1;
+  // Name of an application or service on the machine. Empty for the machine as
+  // a whole.
+  string software = 2;
 }
 
 // Directory is what an Active Directory domain holds besides users and groups.
@@ -906,13 +953,16 @@ message HciNode {
   string fqdn = 2;
   // Hardware vendor, such as "Cisco".
   string vendor = 3;
-  // Hardware model.
+  // Hardware model. That of a HyperFlex node has to be one of those in
+  // docs/environment-schema.md.
   string model = 4;
   // Serial number.
   string serial = 5;
   // Name of the cluster. The nodes with the same name form the cluster.
   string cluster_name = 8;
-  // Cluster software.
+  // Cluster software. Its vendor and family, together with the type of the hypervisor,
+  // decide how many nodes the cluster can have. With HyperFlex, the model of the nodes and
+  // the size of their drives do. docs/environment-schema.md has the lists.
   ApplianceOs os = 9;
   // Hypervisor release, one the cluster software supports.
   OsInfo hypervisor = 10;

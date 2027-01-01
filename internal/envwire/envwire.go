@@ -31,6 +31,7 @@ var checks = []func(*datagen.Environment) error{
 	builds(datagen.NewTimeCoordinator),
 	builds(datagen.NewPhysicalLayout),
 	datagen.ValidateSecurity,
+	builds(datagen.NewRelationshipGraph),
 }
 
 // builds is the check that build succeeds.

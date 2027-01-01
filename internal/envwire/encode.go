@@ -51,6 +51,8 @@ func (e *encoder) environment(env *datagen.Environment) *environmentv1.Environme
 		Certificates:    pointers(c, "certificates", env.Certificates, e.serverCertificate),
 		AccessRoles:     pointers(c, "access_roles", env.AccessRoles, encodeAccessRole),
 		AccessPolicies:  pointers(c, "access_policies", env.AccessPolicies, encodeAccessPolicy),
+
+		Relationships: pointers(c, "relationships", env.Relationships, encodeRelationship),
 	}
 }
 
@@ -599,4 +601,24 @@ func encodeAccessPolicy(p *datagen.AccessPolicy) *environmentv1.AccessPolicy {
 
 func encodeAccessGrant(g *datagen.AccessGrant) *environmentv1.AccessGrant {
 	return &environmentv1.AccessGrant{Account: g.Account, Permission: string(g.Permission)}
+}
+
+func encodeRelationship(r *datagen.Relationship) *environmentv1.Relationship {
+	return &environmentv1.Relationship{
+		Type:           string(r.Type),
+		From:           encodeEndpoint(r.From),
+		To:             encodeEndpoint(r.To),
+		Requirement:    r.Requirement,
+		Needed:         int64(r.Needed),
+		Effect:         string(r.Effect),
+		Standby:        r.Standby,
+		Protocol:       r.Protocol,
+		Transport:      r.Transport,
+		Port:           int64(r.Port),
+		OpenedByTarget: r.OpenedByTarget,
+	}
+}
+
+func encodeEndpoint(e datagen.Endpoint) *environmentv1.RelationshipEndpoint {
+	return &environmentv1.RelationshipEndpoint{MachineId: e.MachineID, Software: e.Software}
 }

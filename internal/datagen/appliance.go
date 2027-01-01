@@ -25,6 +25,8 @@ const (
 	VendorFortinet ApplianceVendor = "Fortinet"
 	VendorQuantum  ApplianceVendor = "Quantum"
 	VendorIBM      ApplianceVendor = "IBM"
+	VendorNutanix  ApplianceVendor = "Nutanix"
+	VendorVMware   ApplianceVendor = "VMware"
 )
 
 // exporterVendors maps the config spellings of the vendors whose devices
@@ -75,6 +77,8 @@ const (
 	FamilyClevOS ApplianceOSFamily = "ClevOS"           // IBM Cloud Object Storage
 	FamilyDXi    ApplianceOSFamily = "DXi"              // Quantum DXi backup appliances
 	FamilyHXDP   ApplianceOSFamily = "HX Data Platform" // Cisco HyperFlex cluster software
+	FamilyAOS    ApplianceOSFamily = "AOS"              // Nutanix cluster software
+	FamilyVSAN   ApplianceOSFamily = "vSAN"             // VMware cluster software
 	FamilyZOS    ApplianceOSFamily = "z/OS"             // IBM Z
 	FamilyZVM    ApplianceOSFamily = "z/VM"             // IBM Z hypervisor, host of Linux guests
 )
@@ -157,6 +161,8 @@ var applianceOSVendor = map[ApplianceOSFamily]ApplianceVendor{
 	FamilyClevOS:      VendorIBM,
 	FamilyDXi:         VendorQuantum,
 	FamilyHXDP:        VendorCisco,
+	FamilyAOS:         VendorNutanix,
+	FamilyVSAN:        VendorVMware,
 	FamilyZOS:         VendorIBM,
 	FamilyZVM:         VendorIBM,
 }

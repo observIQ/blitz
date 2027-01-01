@@ -40,6 +40,7 @@ type EnvironmentSeedConfig struct {
 
 	PhysicalLocations *int64 `yaml:"physical_locations,omitempty" mapstructure:"physical_locations,omitempty"`
 	Security          *int64 `yaml:"security,omitempty" mapstructure:"security,omitempty"`
+	Relationships     *int64 `yaml:"relationships,omitempty" mapstructure:"relationships,omitempty"`
 }
 
 // EnvironmentCounts mirrors the count fields of datagen.EnvironmentOpts. A zero
@@ -150,6 +151,9 @@ func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.Appliance
 	}
 	if sc.Security != nil {
 		seeds.Security = *sc.Security
+	}
+	if sc.Relationships != nil {
+		seeds.Relationships = *sc.Relationships
 	}
 	seeds.Init(logger)
 

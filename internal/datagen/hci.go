@@ -1,9 +1,12 @@
 package datagen
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // HCINodeIdentity is one node of a hyperconverged cluster: a server that
@@ -35,8 +38,225 @@ type HCINodeIdentity struct {
 // MinHCICluster is the fewest nodes that a HyperFlex cluster takes.
 const MinHCICluster = 3
 
-// maxHCICluster is the most nodes with storage that it takes.
+// maxHCICluster is the most nodes with storage and small form factor drives that it
+// takes. All the models that Blitz generates have those.
 const maxHCICluster = 32
+
+// hyperFlexModel is what a HyperFlex model says about its clusters.
+type hyperFlexModel struct {
+	most int // nodes with storage
+	// lff is whether it has large form factor drives. Such nodes "cannot be mixed within the
+	// same cluster as models with small form factor (SFF) disks",
+	// https://www.cisco.com/c/en/us/td/docs/unified_computing/ucs/UCS_CVDs/hx_4_vsi_vmware_esxi.html.
+	lff bool
+}
+
+// hyperFlexModels has the models that Blitz knows the limit of. The sources:
+//   - Table 1 for HX Data Platform 5.5, and the same for 5.0: 3 to 32 converged nodes of
+//     the models with small form factor or NVMe drives, and 3 to 16 of the HX240C-M5L and
+//     HX240C-M6L. The columns are only clear in the PDF,
+//     https://www.cisco.com/c/en/us/td/docs/hyperconverged_systems/HyperFlex_HX_DataPlatformSoftware/release-guidelines-and-support-timeline/b-recommended-hx-data-platform-sw-releases/m-software-requirements-5-5.pdf.
+//     Its column of 3 to 12 nodes is for a cluster without Fabric Interconnects, which the
+//     environment does not tell apart. The validated design for 4.0 still has 16 for the
+//     all-NVMe HXAF220C-M5SN, which 4.0(2b) raised to 32,
+//     https://www.cisco.com/c/en/us/td/docs/hyperconverged_systems/HyperFlex_HX_DataPlatformSoftware/Cisco_HXDataPlatform_RN_4_0.html.
+//   - The M4 models are in the 5.0 table with 3 to 32 nodes, without their product IDs,
+//     which are in
+//     https://www.cisco.com/c/en/us/td/docs/hyperconverged_systems/HyperFlex_HX_DataPlatformSoftware/hyperflex-drive-compatibility/b-hx-drive-compatibility-guide/m-drive-compatibility-matrix-for-m4-sed-nodes.html.
+//   - Edge: "sets of two, three, or four edge-specific nodes",
+//     https://www.cisco.com/c/en/us/products/collateral/hyperconverged-infrastructure/hyperflex-hx-series/hyperflex-hx240C-edge-m5-node.html,
+//     with the product IDs of the M5 models in
+//     https://www.cisco.com/c/en/us/td/docs/unified_computing/ucs/UCS_CVDs/hx_edge_4_5_aci_terraform.html,
+//     and of the M6 models in
+//     https://www.cisco.com/c/en/us/td/docs/hyperconverged_systems/HyperFlex_HX_DataPlatformSoftware/HyperFlex_Installation_Guide_for_Intersight/b_HyperFlex_Installation_Guide_for_Intersight/m_edge_installation.html.
+//     The spec sheet writes the HX220 M6 ones without the hyphen before M6, so both count,
+//     https://www.cisco.com/c/dam/en/us/products/collateral/hyperconverged-infrastructure/hyperflex-hx-series/hyperflex-hx220-m6-edge-spec-sheet.pdf.
+var hyperFlexModels = map[string]hyperFlexModel{
+	"HX220C-M5SX": {most: maxHCICluster}, "HXAF220C-M5SX": {most: maxHCICluster},
+	"HX240C-M5SX": {most: maxHCICluster}, "HXAF240C-M5SX": {most: maxHCICluster},
+	"HXAF220C-M5SN": {most: maxHCICluster},
+	"HX220C-M6S":    {most: maxHCICluster}, "HXAF220C-M6S": {most: maxHCICluster},
+	"HXAF220C-M6SN": {most: maxHCICluster},
+	"HX240C-M6SX":   {most: maxHCICluster}, "HXAF240C-M6SX": {most: maxHCICluster},
+	"HXAF240C-M6SN": {most: maxHCICluster},
+	"HX225C-M6S":    {most: maxHCICluster}, "HXAF225C-M6S": {most: maxHCICluster},
+	"HX245C-M6SX": {most: maxHCICluster}, "HXAF245C-M6SX": {most: maxHCICluster},
+	"HXAF240C-M5SN": {most: maxHCICluster},
+	"HX220C-M4S":    {most: maxHCICluster}, "HXAF220C-M4S": {most: maxHCICluster},
+	"HX240C-M4SX": {most: maxHCICluster}, "HXAF240C-M4SX": {most: maxHCICluster},
+
+	"HX240C-M5L": {most: 16, lff: true}, "HX240C-M6L": {most: 16, lff: true},
+
+	"HX-E-220M5SX": {most: 4}, "HXAF-E-220M5SX": {most: 4},
+	"HX-E-240-M5SX": {most: 4}, "HXAF-E-240-M5SX": {most: 4},
+	"HX240C-M5SD": {most: 4}, "HXAF240C-M5SD": {most: 4},
+	"HX-E-220M6S": {most: 4}, "HXAF-E-220M6S": {most: 4},
+	"HX-E-220-M6S": {most: 4}, "HXAF-E-220-M6S": {most: 4},
+	"HX-E-225M6S": {most: 4}, "HXAF-E-225M6S": {most: 4},
+	"HX-E-240-M6SX": {most: 4}, "HXAF-E-240-M6SX": {most: 4},
+	"HX-E-245-M6SX": {most: 4}, "HXAF-E-245-M6SX": {most: 4},
+}
+
+// most12TBNodes is the most HX240C-M5L nodes of a cluster when they have 12 TB drives:
+// "limited to a maximum of eight nodes per cluster",
+// https://www.cisco.com/c/en/us/td/docs/unified_computing/ucs/UCS_CVDs/hx_4_vsi_vmware_esxi.html.
+// The tables for 5.x do not name the drives, and no source raises it.
+const most12TBNodes = 8
+
+// hyperFlexLimit returns how many nodes a cluster with a node like h can have, and what
+// of the node says so.
+func hyperFlexLimit(h *HCINodeIdentity) (most int, of string) {
+	of = "with HyperFlex " + h.Model + " nodes"
+	if h.Model == "HX240C-M5L" && slices.ContainsFunc(h.Drives, func(d StorageDrive) bool { return d.CapacityTB >= 12 }) {
+		return most12TBNodes, of + " with 12 TB drives"
+	}
+	return hyperFlexModels[h.Model].most, of
+}
+
+// knownHyperFlexModels lists the models in hyperFlexModels for an error.
+func knownHyperFlexModels() string {
+	return strings.Join(slices.Sorted(maps.Keys(hyperFlexModels)), ", ")
+}
+
+// hciClusterType is the software of a hyperconverged cluster and the hypervisor under it,
+// without their versions. It decides how large the cluster can be, except that HyperFlex
+// goes by the model of the nodes, see hyperFlexLimit.
+type hciClusterType struct {
+	vendor     ApplianceVendor
+	software   ApplianceOSFamily
+	hypervisor OSType
+}
+
+// hciClusterRule is what the vendor documents for the clusters of a type.
+type hciClusterRule struct {
+	most   int           // nodes
+	losses []hciLoss     // by size, the smallest first
+	beyond FailureEffect // what the other nodes suffer when it loses more
+}
+
+// hciLoss is how many nodes a cluster can lose, by default, if it has at least so many. A
+// smaller one than the first can lose none.
+type hciLoss struct{ nodes, lost int }
+
+// hciClusterRules has the types that Blitz knows. The sources of their sizes:
+//   - HyperFlex: by the model of the nodes, see hyperFlexModels.
+//   - Nutanix with AHV: "Maximum cluster size: 32" for AOS 6.8,
+//     https://www.nutanixbible.com/5a-book-of-ahv-architecture.html.
+//   - Nutanix with ESXi: "Maximum cluster size: 48" for AOS 6.8 and vSphere 7.0,
+//     https://www.nutanixbible.com/6a-book-of-vsphere-architecture.html.
+//   - vSAN: "the maximum size for a standard vSAN cluster is 64 hosts" for vSAN 9.1,
+//     https://www.vmware.com/docs/vmw-vsan-design-large-vs-small.
+//
+// The sources of what they can lose. A cluster of two nodes has a witness elsewhere in the
+// documents of all three vendors, which lets it go on without one of them:
+//   - HyperFlex: one of 3 or 4 nodes, and two of 5 or more, with the replication factor 3
+//     that Cisco wants in production and the default access policy "lenient",
+//     https://www.cisco.com/c/en/us/td/docs/hyperconverged_systems/HyperFlex_HX_DataPlatformSoftware/AdminGuide/6-0/b-hxdp-admin-guide-6-0/m_hxcluster_overview.html.
+//     With one more it shuts down,
+//     https://www.cisco.com/c/en/us/support/docs/hyperconverged-infrastructure/hyperflex-hx-data-platform/214512-handy-hyperflex-tidbits-you-would-want-t.html.
+//     Two nodes:
+//     https://www.cisco.com/c/en/us/products/collateral/hyperconverged-infrastructure/hyperflex-hx-series/whitepaper-c11-741999.html.
+//   - Nutanix: the default fault tolerance is "1N/1D", one node or one disk, from two nodes on,
+//     https://portal.nutanix.com/page/documents/details?targetId=Prism-Central-Guide-vpc_2024_3_1:mul-create-cluster-pc-t.html and
+//     https://portal.nutanix.com/page/documents/details?targetId=Web-Console-Guide-Prism-v7_6%3Awc-1nor1d-cft-c.html.
+//     What happens to a cluster that loses more has no source. Blitz takes it as down.
+//   - vSAN: the default storage policy tolerates 1 failure,
+//     https://techdocs.broadcom.com/us/en/vmware-cis/vsan/vsan/8-0/vsan-administration/using-vsan-policies/about-the-vsan-default-storage-policy.html.
+//     The Express Storage Architecture also has a default of 2 from six hosts on, which
+//     the environment does not tell apart, so the lower one counts. With more failures
+//     "some vSAN objects will become inaccessible", and the others stay available,
+//     https://www.vmware.com/docs/vmw-vsan-faqs, which also has the two nodes.
+var hciClusterRules = map[hciClusterType]hciClusterRule{
+	{VendorCisco, FamilyHXDP, OSESXi}:        {maxHCICluster, []hciLoss{{2, 1}, {5, 2}}, EffectDown},
+	{VendorNutanix, FamilyAOS, OSNutanixAHV}: {32, []hciLoss{{2, 1}}, EffectDown},
+	{VendorNutanix, FamilyAOS, OSESXi}:       {48, []hciLoss{{2, 1}}, EffectDown},
+	{VendorVMware, FamilyVSAN, OSESXi}:       {64, []hciLoss{{2, 1}}, EffectDegraded},
+}
+
+// canLose returns how many of its nodes a cluster can lose.
+func (r hciClusterRule) canLose(nodes int) int {
+	lost := 0
+	for _, l := range r.losses {
+		if nodes >= l.nodes {
+			lost = l.lost
+		}
+	}
+	return lost
+}
+
+func (t hciClusterType) String() string {
+	software := strings.TrimSpace(fmt.Sprintf("%s %s", t.vendor, t.software))
+	return cmp.Or(software, "no software") + " with " + cmp.Or(string(t.hypervisor), "no hypervisor")
+}
+
+// knownClusterTypes lists the types in hciClusterRules for an error.
+func knownClusterTypes() string {
+	var names []string
+	for t := range hciClusterRules {
+		names = append(names, strconv.Quote(t.String()))
+	}
+	slices.Sort(names)
+	return strings.Join(names, ", ")
+}
+
+func (h *HCINodeIdentity) clusterType() hciClusterType {
+	t := hciClusterType{hypervisor: h.Hypervisor.Type}
+	if h.OS != nil {
+		t.vendor, t.software = h.OS.Vendor, h.OS.Family
+	}
+	return t
+}
+
+// checkClusters refuses a hyperconverged cluster of a type or a HyperFlex model that Blitz
+// does not know, one with nodes of several types or of small and large form factor drives,
+// and one with more nodes than its type or its models can have. The relationship graph
+// relates each node to every other one, so without a limit it would grow with the square of
+// their number.
+func checkClusters(machines []Machine) error {
+	type cluster struct {
+		hciClusterType
+		nodes, most int
+		of          string // what of the cluster sets most
+		model       string // of the first node
+		lff         bool
+	}
+	clusters := map[string]*cluster{}
+	for _, m := range machines {
+		h, ok := m.Identity.(*HCINodeIdentity)
+		if !ok || h.ClusterName == "" {
+			continue
+		}
+		t, c := h.clusterType(), clusters[h.ClusterName]
+		if c == nil {
+			rule, known := hciClusterRules[t]
+			if !known {
+				return fmt.Errorf("the hyperconverged cluster %q has the type %q, and Blitz knows %s", h.ClusterName, t, knownClusterTypes())
+			}
+			c = &cluster{hciClusterType: t, most: rule.most, of: fmt.Sprintf("of the type %q", t),
+				model: h.Model, lff: hyperFlexModels[h.Model].lff}
+			clusters[h.ClusterName] = c
+		}
+		if t != c.hciClusterType {
+			return fmt.Errorf("the hyperconverged cluster %q has nodes of the types %q and %q", h.ClusterName, c.hciClusterType, t)
+		}
+		if t.software == FamilyHXDP {
+			model, known := hyperFlexModels[h.Model]
+			if !known {
+				return fmt.Errorf("the hyperconverged cluster %q has a node of the model %q, and Blitz knows the HyperFlex models %s", h.ClusterName, h.Model, knownHyperFlexModels())
+			}
+			if model.lff != c.lff {
+				return fmt.Errorf("the hyperconverged cluster %q has HyperFlex %s and %s nodes, and small and large form factor drives cannot be in one cluster", h.ClusterName, c.model, h.Model)
+			}
+			if most, of := hyperFlexLimit(h); most < c.most || c.nodes == 0 {
+				c.most, c.of = most, of
+			}
+		}
+		if c.nodes++; c.nodes > c.most {
+			return fmt.Errorf("the hyperconverged cluster %q has more than %d nodes, the most of a cluster %s", h.ClusterName, c.most, c.of)
+		}
+	}
+	return nil
+}
 
 // hciDrive is a data drive on offer, by its Cisco product ID.
 type hciDrive struct {

@@ -54,6 +54,8 @@ func (d *decoder) environment(pb *environmentv1.Environment) *datagen.Environmen
 		Certificates:    pointers(c, "certificates", pb.GetCertificates(), d.serverCertificate),
 		AccessRoles:     pointers(c, "access_roles", pb.GetAccessRoles(), decodeAccessRole),
 		AccessPolicies:  pointers(c, "access_policies", pb.GetAccessPolicies(), d.accessPolicy),
+
+		Relationships: pointers(c, "relationships", pb.GetRelationships(), d.relationship),
 	}
 }
 
@@ -611,4 +613,24 @@ func (d *decoder) accessPolicy(pb *environmentv1.AccessPolicy) *datagen.AccessPo
 
 func decodeAccessGrant(pb *environmentv1.AccessGrant) datagen.AccessGrant {
 	return datagen.AccessGrant{Account: pb.GetAccount(), Permission: datagen.AccessPermission(pb.GetPermission())}
+}
+
+func (d *decoder) relationship(pb *environmentv1.Relationship) *datagen.Relationship {
+	return &datagen.Relationship{
+		Type:           datagen.RelationshipType(pb.GetType()),
+		From:           decodeEndpoint(pb.GetFrom()),
+		To:             decodeEndpoint(pb.GetTo()),
+		Requirement:    pb.GetRequirement(),
+		Needed:         d.int("relationships.needed", pb.GetNeeded()),
+		Effect:         datagen.FailureEffect(pb.GetEffect()),
+		Standby:        pb.GetStandby(),
+		Protocol:       pb.GetProtocol(),
+		Transport:      pb.GetTransport(),
+		Port:           d.int("relationships.port", pb.GetPort()),
+		OpenedByTarget: pb.GetOpenedByTarget(),
+	}
+}
+
+func decodeEndpoint(pb *environmentv1.RelationshipEndpoint) datagen.Endpoint {
+	return datagen.Endpoint{MachineID: pb.GetMachineId(), Software: pb.GetSoftware()}
 }

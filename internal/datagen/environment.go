@@ -53,6 +53,10 @@ type Environment struct {
 	AccessRoles     []*AccessRole
 	AccessPolicies  []*AccessPolicy
 
+	// Relationships are the ones that nothing else in the environment tells. Use
+	// NewRelationshipGraph, which adds the rest.
+	Relationships []*Relationship
+
 	// mu guards the fields below.
 	mu sync.Mutex
 	// hostPicks and devicePicks record pick's selections per key, so same-key
@@ -277,11 +281,13 @@ var (
 // network devices, IdentityMachineTypes for object stores, backup appliances,
 // hyperconverged nodes, mainframes and edge gateways, IdentityTime for the
 // time servers and every machine's clock, IdentityPhysicalLocations for where
-// every machine sits, and IdentitySecurity for accounts, credentials,
-// certificates and access rights. Each stage uses a fresh RNG seeded from its
-// own field, so changing one seed only re-randomizes that slice of the output.
-// The security identities also follow what the other stages made, since they
-// name its users, machines and software.
+// every machine sits, IdentitySecurity for accounts, credentials, certificates
+// and access rights, and IdentityRelationships for which machines depend on,
+// talk to, replicate to and back up to which. Each stage uses a fresh RNG seeded
+// from its own field, so changing one seed only re-randomizes that slice of the
+// output.
+// The security identities and the relationships also follow what the stages
+// before them made, since they name its users, machines and software.
 func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment, error) {
 	opts = defaultOpts(opts)
 
@@ -343,6 +349,7 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	assignClocks(env, seeds.ResolveSeed(IdentityTime))
 	assignLocations(env, seeds.ResolveSeed(IdentityPhysicalLocations))
 	assignSecurity(env, seeds.ResolveSeed(IdentitySecurity), opts.Now)
+	assignRelationships(env, seeds.ResolveSeed(IdentityRelationships))
 	return env, nil
 }
 

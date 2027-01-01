@@ -31,9 +31,10 @@ test:
 
 # test-race runs the full suite under the race detector. CI gates on this
 # target so data races in production code fail the build. Requires a C
-# toolchain (the race detector needs cgo).
+# toolchain (the race detector needs cgo). Tests that go over many simulated
+# environments can take longer than the 10 minutes that Go allows a package.
 test-race:
-	go test -race ./...
+	go test -race -timeout 45m ./...
 
 lint:
 	go tool revive -config .revive.toml -formatter friendly ./...
