@@ -339,7 +339,7 @@ func DefaultOverrides() []*Override {
 		NewOverride("generator.hostmetrics.rate", "scrape interval for host metrics generation", 1*time.Second),
 		NewOverride("generator.hostmetrics.os", "simulated operating system. One of: linux|windows|macos|esxi|xen-dom0|nutanix-ahv|openstack-kvm|aix|solaris|freebsd|openbsd (aliases: darwin, vmware, vmware-esxi, xen, ahv, kvm)", "linux"),
 		NewOverride("generator.hostmetrics.hostname", "simulated hostname (empty = use the environment host's hostname)", ""),
-		NewOverride("generator.hostmetrics.scrapers", "scrapers to enable (empty = all). One or more of: cpu|memory|disk|network|filesystem|load|paging|processes", []string{}),
+		NewOverride("generator.hostmetrics.scrapers", "scrapers to enable (empty = all but process). One or more of: cpu|memory|disk|network|filesystem|load|paging|processes|process", []string{}),
 		NewOverride("generator.hostmetrics.seed", "host metrics RNG seed (negative = random per run; 0+ = deterministic)", int64(-1)),
 		NewOverride("generator.traces.workers", "number of traces generator workers", 1),
 		NewOverride("generator.traces.rate", "rate at which traces are generated per worker", 1*time.Second),

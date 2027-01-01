@@ -224,7 +224,7 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 		if err := consumers.requireMetric(genCfg.Type); err != nil {
 			return nil, err
 		}
-		return hostmetrics.New(hostmetrics.Config{
+		mod, err := hostmetrics.New(hostmetrics.Config{
 			Logger:       logger,
 			Rate:         genCfg.HostMetrics.Rate,
 			OS:           genCfg.HostMetrics.OS,
@@ -233,13 +233,16 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 			Consumer:     consumers.MetricConsumer,
 			Seed:         genCfg.HostMetrics.Seed,
 			Identity:     hostIdentity(env, genCfg, ordinal),
+			Environment:  env,
+			Launched:     env.Launched(),
 			Telemetry:    tel,
 		})
+		return module(mod, err)
 	case config.GeneratorTypeTraces:
 		if err := consumers.requireTrace(genCfg.Type); err != nil {
 			return nil, err
 		}
-		return tracesgen.New(tracesgen.Config{
+		mod, err := tracesgen.New(tracesgen.Config{
 			Logger:    logger,
 			Workers:   genCfg.Traces.Workers,
 			Rate:      genCfg.Traces.Rate,
@@ -249,6 +252,7 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 			Identity:  hostIdentity(env, genCfg, ordinal),
 			Telemetry: tel,
 		})
+		return module(mod, err)
 	case config.GeneratorTypeNop:
 		return nil, fmt.Errorf("generator type %q does not produce records; not embed-eligible", genCfg.Type)
 	case config.GeneratorTypeWinevt:
@@ -419,7 +423,7 @@ func BindGenerators(env *datagen.Environment, gens []config.Generator) error {
 			if d == nil {
 				return fmt.Errorf("the environment has no device that a %s generator can describe", g.Type)
 			}
-			env.Bind(datagen.Machine{Identity: d}, b)
+			env.Bind(datagen.Machine{Identity: d}, shared(g, b, f5catalog.HostBIGIP))
 		}
 		if g.DescribesHost() {
 			h := hostIdentity(env, g, b.Ordinal)
@@ -427,10 +431,21 @@ func BindGenerators(env *datagen.Environment, gens []config.Generator) error {
 				return fmt.Errorf("the environment has no host that a %s generator can describe", g.Type)
 			}
 			b.Application = g.Application()
-			env.Bind(datagen.Machine{Identity: h}, b)
+			env.Bind(datagen.Machine{Identity: h}, shared(g, b, f5catalog.HostNGINX))
 		}
 	}
 	return nil
+}
+
+// shared returns the binding of g to its machine of kind h. An F5 generator can
+// log from a device and from an NGINX server, so each has a part of the load.
+func shared(g config.Generator, b datagen.GeneratorBinding, h f5catalog.Host) datagen.GeneratorBinding {
+	if g.Type == config.GeneratorTypeF5 {
+		if share := g.F5.ShareFrom(h); share < 1 {
+			b.Share = share
+		}
+	}
+	return b
 }
 
 // describesDevice reports whether a generator's records describe one of the

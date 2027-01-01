@@ -44,6 +44,7 @@ func (e *encoder) environment(env *datagen.Environment) *environmentv1.Environme
 
 		Sites:       pointers(c, "sites", env.Sites, e.site),
 		TimeServers: pointers(c, "time_servers", env.TimeServers, encodeTimeServer),
+		Start:       e.timestamp("start", env.Start),
 
 		Directory:       optional(env.Directory, e.directory),
 		ServiceAccounts: pointers(c, "service_accounts", env.ServiceAccounts, encodeServiceAccount),

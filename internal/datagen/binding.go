@@ -26,6 +26,22 @@ type GeneratorBinding struct {
 	// emits once every Rate.
 	Workers int
 	Rate    time.Duration
+	// Share is the part of the load that comes from this machine, for a
+	// generator that describes more than one. 0 means all of it.
+	Share float64
+}
+
+// EventsPerSecond is how many events a second the generator emits from this
+// machine.
+func (b GeneratorBinding) EventsPerSecond() float64 {
+	if b.Rate <= 0 {
+		return 0
+	}
+	events := float64(b.Workers) / b.Rate.Seconds()
+	if b.Share > 0 {
+		events *= b.Share
+	}
+	return events
 }
 
 // Bind records that generator b runs on m. As in GeneratorsOn, only m's

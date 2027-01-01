@@ -68,6 +68,10 @@ type Environment struct {
 	Sites []*Site `protobuf:"bytes,25,rep,name=sites,proto3" json:"sites,omitempty"`
 	// The NTP servers the machines' clocks follow.
 	TimeServers []*TimeServer `protobuf:"bytes,30,rep,name=time_servers,json=timeServers,proto3" json:"time_servers,omitempty"`
+	// When the simulation started: the launch of the Blitz that built this. Every
+	// machine booted then, so its uptime counts from here until a simulated reboot.
+	// Not set when it is not known.
+	Start *timestamppb.Timestamp `protobuf:"bytes,31,opt,name=start,proto3" json:"start,omitempty"`
 	// What the domain's directory holds besides users and groups. Not set when
 	// it is not known.
 	Directory *Directory `protobuf:"bytes,35,opt,name=directory,proto3" json:"directory,omitempty"`
@@ -226,6 +230,13 @@ func (x *Environment) GetSites() []*Site {
 func (x *Environment) GetTimeServers() []*TimeServer {
 	if x != nil {
 		return x.TimeServers
+	}
+	return nil
+}
+
+func (x *Environment) GetStart() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Start
 	}
 	return nil
 }
@@ -5466,7 +5477,7 @@ var File_blitz_environment_v1_environment_proto protoreflect.FileDescriptor
 
 const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"\n" +
-	"&blitz/environment/v1/environment.proto\x12\x14blitz.environment.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xfe\v\n" +
+	"&blitz/environment/v1/environment.proto\x12\x14blitz.environment.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb0\f\n" +
 	"\vEnvironment\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\rR\rschemaVersion\x12G\n" +
 	"\rtrace_context\x18\x02 \x01(\v2\".blitz.environment.v1.TraceContextR\ftraceContext\x124\n" +
@@ -5486,7 +5497,8 @@ const file_blitz_environment_v1_environment_proto_rawDesc = "" +
 	"mainframes\x12F\n" +
 	"\redge_gateways\x18\x18 \x03(\v2!.blitz.environment.v1.EdgeGatewayR\fedgeGateways\x120\n" +
 	"\x05sites\x18\x19 \x03(\v2\x1a.blitz.environment.v1.SiteR\x05sites\x12C\n" +
-	"\ftime_servers\x18\x1e \x03(\v2 .blitz.environment.v1.TimeServerR\vtimeServers\x12=\n" +
+	"\ftime_servers\x18\x1e \x03(\v2 .blitz.environment.v1.TimeServerR\vtimeServers\x120\n" +
+	"\x05start\x18\x1f \x01(\v2\x1a.google.protobuf.TimestampR\x05start\x12=\n" +
 	"\tdirectory\x18# \x01(\v2\x1f.blitz.environment.v1.DirectoryR\tdirectory\x12O\n" +
 	"\x10service_accounts\x18$ \x03(\v2$.blitz.environment.v1.ServiceAccountR\x0fserviceAccounts\x12B\n" +
 	"\vcredentials\x18% \x03(\v2 .blitz.environment.v1.CredentialR\vcredentials\x12K\n" +
@@ -6039,96 +6051,97 @@ var file_blitz_environment_v1_environment_proto_depIdxs = []int32{
 	56,  // 12: blitz.environment.v1.Environment.edge_gateways:type_name -> blitz.environment.v1.EdgeGateway
 	14,  // 13: blitz.environment.v1.Environment.sites:type_name -> blitz.environment.v1.Site
 	26,  // 14: blitz.environment.v1.Environment.time_servers:type_name -> blitz.environment.v1.TimeServer
-	3,   // 15: blitz.environment.v1.Environment.directory:type_name -> blitz.environment.v1.Directory
-	7,   // 16: blitz.environment.v1.Environment.service_accounts:type_name -> blitz.environment.v1.ServiceAccount
-	8,   // 17: blitz.environment.v1.Environment.credentials:type_name -> blitz.environment.v1.Credential
-	9,   // 18: blitz.environment.v1.Environment.certificates:type_name -> blitz.environment.v1.ServerCertificate
-	10,  // 19: blitz.environment.v1.Environment.access_roles:type_name -> blitz.environment.v1.AccessRole
-	11,  // 20: blitz.environment.v1.Environment.access_policies:type_name -> blitz.environment.v1.AccessPolicy
-	1,   // 21: blitz.environment.v1.Environment.relationships:type_name -> blitz.environment.v1.Relationship
-	2,   // 22: blitz.environment.v1.Relationship.from:type_name -> blitz.environment.v1.RelationshipEndpoint
-	2,   // 23: blitz.environment.v1.Relationship.to:type_name -> blitz.environment.v1.RelationshipEndpoint
-	4,   // 24: blitz.environment.v1.Directory.organizational_units:type_name -> blitz.environment.v1.OrganizationalUnit
-	5,   // 25: blitz.environment.v1.Directory.domain_controllers:type_name -> blitz.environment.v1.DomainController
-	6,   // 26: blitz.environment.v1.Directory.computer_accounts:type_name -> blitz.environment.v1.ComputerAccount
-	57,  // 27: blitz.environment.v1.Credential.set_at:type_name -> google.protobuf.Timestamp
-	57,  // 28: blitz.environment.v1.Credential.due_at:type_name -> google.protobuf.Timestamp
-	30,  // 29: blitz.environment.v1.ServerCertificate.cert:type_name -> blitz.environment.v1.Certificate
-	12,  // 30: blitz.environment.v1.AccessPolicy.grants:type_name -> blitz.environment.v1.AccessGrant
-	15,  // 31: blitz.environment.v1.Site.datacenters:type_name -> blitz.environment.v1.Datacenter
-	16,  // 32: blitz.environment.v1.Site.rooms:type_name -> blitz.environment.v1.Room
-	16,  // 33: blitz.environment.v1.Datacenter.rooms:type_name -> blitz.environment.v1.Room
-	17,  // 34: blitz.environment.v1.Room.rows:type_name -> blitz.environment.v1.Row
-	18,  // 35: blitz.environment.v1.Row.racks:type_name -> blitz.environment.v1.Rack
-	21,  // 36: blitz.environment.v1.Domain.ca:type_name -> blitz.environment.v1.CertAuthority
-	57,  // 37: blitz.environment.v1.CertAuthority.valid_from:type_name -> google.protobuf.Timestamp
-	57,  // 38: blitz.environment.v1.CertAuthority.valid_to:type_name -> google.protobuf.Timestamp
-	28,  // 39: blitz.environment.v1.System.os_info:type_name -> blitz.environment.v1.OsInfo
-	29,  // 40: blitz.environment.v1.System.interfaces:type_name -> blitz.environment.v1.NetworkInterface
-	30,  // 41: blitz.environment.v1.System.cert:type_name -> blitz.environment.v1.Certificate
-	31,  // 42: blitz.environment.v1.System.image:type_name -> blitz.environment.v1.HostImage
-	32,  // 43: blitz.environment.v1.System.services:type_name -> blitz.environment.v1.Service
-	33,  // 44: blitz.environment.v1.System.applications:type_name -> blitz.environment.v1.Application
-	13,  // 45: blitz.environment.v1.System.location:type_name -> blitz.environment.v1.PhysicalLocation
-	27,  // 46: blitz.environment.v1.System.clock:type_name -> blitz.environment.v1.MachineClock
-	27,  // 47: blitz.environment.v1.TimeServer.clock:type_name -> blitz.environment.v1.MachineClock
-	57,  // 48: blitz.environment.v1.Certificate.valid_from:type_name -> google.protobuf.Timestamp
-	57,  // 49: blitz.environment.v1.Certificate.valid_to:type_name -> google.protobuf.Timestamp
-	34,  // 50: blitz.environment.v1.StorageSystem.os:type_name -> blitz.environment.v1.ApplianceOs
-	36,  // 51: blitz.environment.v1.StorageSystem.capacity:type_name -> blitz.environment.v1.StorageCapacity
-	37,  // 52: blitz.environment.v1.StorageSystem.controllers:type_name -> blitz.environment.v1.StorageController
-	38,  // 53: blitz.environment.v1.StorageSystem.shelves:type_name -> blitz.environment.v1.StorageShelf
-	39,  // 54: blitz.environment.v1.StorageSystem.drives:type_name -> blitz.environment.v1.StorageDrive
-	29,  // 55: blitz.environment.v1.StorageSystem.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	13,  // 56: blitz.environment.v1.StorageSystem.location:type_name -> blitz.environment.v1.PhysicalLocation
-	27,  // 57: blitz.environment.v1.StorageSystem.clock:type_name -> blitz.environment.v1.MachineClock
-	39,  // 58: blitz.environment.v1.StorageShelf.drives:type_name -> blitz.environment.v1.StorageDrive
-	34,  // 59: blitz.environment.v1.NetworkSystem.os:type_name -> blitz.environment.v1.ApplianceOs
-	29,  // 60: blitz.environment.v1.NetworkSystem.interfaces:type_name -> blitz.environment.v1.NetworkInterface
-	29,  // 61: blitz.environment.v1.NetworkSystem.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	41,  // 62: blitz.environment.v1.NetworkSystem.l2_switching:type_name -> blitz.environment.v1.L2Switching
-	42,  // 63: blitz.environment.v1.NetworkSystem.l3_routing:type_name -> blitz.environment.v1.L3Routing
-	43,  // 64: blitz.environment.v1.NetworkSystem.firewall:type_name -> blitz.environment.v1.Firewall
-	44,  // 65: blitz.environment.v1.NetworkSystem.load_balancing:type_name -> blitz.environment.v1.LoadBalancing
-	45,  // 66: blitz.environment.v1.NetworkSystem.wireless:type_name -> blitz.environment.v1.Wireless
-	46,  // 67: blitz.environment.v1.NetworkSystem.vpn_termination:type_name -> blitz.environment.v1.VpnTermination
-	47,  // 68: blitz.environment.v1.NetworkSystem.wan_optimization:type_name -> blitz.environment.v1.WanOptimization
-	48,  // 69: blitz.environment.v1.NetworkSystem.proxy:type_name -> blitz.environment.v1.Proxy
-	49,  // 70: blitz.environment.v1.NetworkSystem.dpi:type_name -> blitz.environment.v1.Dpi
-	13,  // 71: blitz.environment.v1.NetworkSystem.location:type_name -> blitz.environment.v1.PhysicalLocation
-	27,  // 72: blitz.environment.v1.NetworkSystem.clock:type_name -> blitz.environment.v1.MachineClock
-	34,  // 73: blitz.environment.v1.ObjectStore.os:type_name -> blitz.environment.v1.ApplianceOs
-	36,  // 74: blitz.environment.v1.ObjectStore.capacity:type_name -> blitz.environment.v1.StorageCapacity
-	51,  // 75: blitz.environment.v1.ObjectStore.nodes:type_name -> blitz.environment.v1.ObjectStoreNode
-	29,  // 76: blitz.environment.v1.ObjectStore.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	13,  // 77: blitz.environment.v1.ObjectStore.location:type_name -> blitz.environment.v1.PhysicalLocation
-	27,  // 78: blitz.environment.v1.ObjectStore.clock:type_name -> blitz.environment.v1.MachineClock
-	13,  // 79: blitz.environment.v1.ObjectStoreNode.location:type_name -> blitz.environment.v1.PhysicalLocation
-	34,  // 80: blitz.environment.v1.BackupAppliance.os:type_name -> blitz.environment.v1.ApplianceOs
-	36,  // 81: blitz.environment.v1.BackupAppliance.capacity:type_name -> blitz.environment.v1.StorageCapacity
-	29,  // 82: blitz.environment.v1.BackupAppliance.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	13,  // 83: blitz.environment.v1.BackupAppliance.location:type_name -> blitz.environment.v1.PhysicalLocation
-	27,  // 84: blitz.environment.v1.BackupAppliance.clock:type_name -> blitz.environment.v1.MachineClock
-	34,  // 85: blitz.environment.v1.HciNode.os:type_name -> blitz.environment.v1.ApplianceOs
-	28,  // 86: blitz.environment.v1.HciNode.hypervisor:type_name -> blitz.environment.v1.OsInfo
-	39,  // 87: blitz.environment.v1.HciNode.drives:type_name -> blitz.environment.v1.StorageDrive
-	29,  // 88: blitz.environment.v1.HciNode.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	13,  // 89: blitz.environment.v1.HciNode.location:type_name -> blitz.environment.v1.PhysicalLocation
-	27,  // 90: blitz.environment.v1.HciNode.clock:type_name -> blitz.environment.v1.MachineClock
-	55,  // 91: blitz.environment.v1.Mainframe.lpars:type_name -> blitz.environment.v1.Lpar
-	29,  // 92: blitz.environment.v1.Mainframe.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	13,  // 93: blitz.environment.v1.Mainframe.location:type_name -> blitz.environment.v1.PhysicalLocation
-	27,  // 94: blitz.environment.v1.Mainframe.clock:type_name -> blitz.environment.v1.MachineClock
-	34,  // 95: blitz.environment.v1.Lpar.os:type_name -> blitz.environment.v1.ApplianceOs
-	34,  // 96: blitz.environment.v1.EdgeGateway.os:type_name -> blitz.environment.v1.ApplianceOs
-	29,  // 97: blitz.environment.v1.EdgeGateway.management_interface:type_name -> blitz.environment.v1.NetworkInterface
-	13,  // 98: blitz.environment.v1.EdgeGateway.location:type_name -> blitz.environment.v1.PhysicalLocation
-	27,  // 99: blitz.environment.v1.EdgeGateway.clock:type_name -> blitz.environment.v1.MachineClock
-	100, // [100:100] is the sub-list for method output_type
-	100, // [100:100] is the sub-list for method input_type
-	100, // [100:100] is the sub-list for extension type_name
-	100, // [100:100] is the sub-list for extension extendee
-	0,   // [0:100] is the sub-list for field type_name
+	57,  // 15: blitz.environment.v1.Environment.start:type_name -> google.protobuf.Timestamp
+	3,   // 16: blitz.environment.v1.Environment.directory:type_name -> blitz.environment.v1.Directory
+	7,   // 17: blitz.environment.v1.Environment.service_accounts:type_name -> blitz.environment.v1.ServiceAccount
+	8,   // 18: blitz.environment.v1.Environment.credentials:type_name -> blitz.environment.v1.Credential
+	9,   // 19: blitz.environment.v1.Environment.certificates:type_name -> blitz.environment.v1.ServerCertificate
+	10,  // 20: blitz.environment.v1.Environment.access_roles:type_name -> blitz.environment.v1.AccessRole
+	11,  // 21: blitz.environment.v1.Environment.access_policies:type_name -> blitz.environment.v1.AccessPolicy
+	1,   // 22: blitz.environment.v1.Environment.relationships:type_name -> blitz.environment.v1.Relationship
+	2,   // 23: blitz.environment.v1.Relationship.from:type_name -> blitz.environment.v1.RelationshipEndpoint
+	2,   // 24: blitz.environment.v1.Relationship.to:type_name -> blitz.environment.v1.RelationshipEndpoint
+	4,   // 25: blitz.environment.v1.Directory.organizational_units:type_name -> blitz.environment.v1.OrganizationalUnit
+	5,   // 26: blitz.environment.v1.Directory.domain_controllers:type_name -> blitz.environment.v1.DomainController
+	6,   // 27: blitz.environment.v1.Directory.computer_accounts:type_name -> blitz.environment.v1.ComputerAccount
+	57,  // 28: blitz.environment.v1.Credential.set_at:type_name -> google.protobuf.Timestamp
+	57,  // 29: blitz.environment.v1.Credential.due_at:type_name -> google.protobuf.Timestamp
+	30,  // 30: blitz.environment.v1.ServerCertificate.cert:type_name -> blitz.environment.v1.Certificate
+	12,  // 31: blitz.environment.v1.AccessPolicy.grants:type_name -> blitz.environment.v1.AccessGrant
+	15,  // 32: blitz.environment.v1.Site.datacenters:type_name -> blitz.environment.v1.Datacenter
+	16,  // 33: blitz.environment.v1.Site.rooms:type_name -> blitz.environment.v1.Room
+	16,  // 34: blitz.environment.v1.Datacenter.rooms:type_name -> blitz.environment.v1.Room
+	17,  // 35: blitz.environment.v1.Room.rows:type_name -> blitz.environment.v1.Row
+	18,  // 36: blitz.environment.v1.Row.racks:type_name -> blitz.environment.v1.Rack
+	21,  // 37: blitz.environment.v1.Domain.ca:type_name -> blitz.environment.v1.CertAuthority
+	57,  // 38: blitz.environment.v1.CertAuthority.valid_from:type_name -> google.protobuf.Timestamp
+	57,  // 39: blitz.environment.v1.CertAuthority.valid_to:type_name -> google.protobuf.Timestamp
+	28,  // 40: blitz.environment.v1.System.os_info:type_name -> blitz.environment.v1.OsInfo
+	29,  // 41: blitz.environment.v1.System.interfaces:type_name -> blitz.environment.v1.NetworkInterface
+	30,  // 42: blitz.environment.v1.System.cert:type_name -> blitz.environment.v1.Certificate
+	31,  // 43: blitz.environment.v1.System.image:type_name -> blitz.environment.v1.HostImage
+	32,  // 44: blitz.environment.v1.System.services:type_name -> blitz.environment.v1.Service
+	33,  // 45: blitz.environment.v1.System.applications:type_name -> blitz.environment.v1.Application
+	13,  // 46: blitz.environment.v1.System.location:type_name -> blitz.environment.v1.PhysicalLocation
+	27,  // 47: blitz.environment.v1.System.clock:type_name -> blitz.environment.v1.MachineClock
+	27,  // 48: blitz.environment.v1.TimeServer.clock:type_name -> blitz.environment.v1.MachineClock
+	57,  // 49: blitz.environment.v1.Certificate.valid_from:type_name -> google.protobuf.Timestamp
+	57,  // 50: blitz.environment.v1.Certificate.valid_to:type_name -> google.protobuf.Timestamp
+	34,  // 51: blitz.environment.v1.StorageSystem.os:type_name -> blitz.environment.v1.ApplianceOs
+	36,  // 52: blitz.environment.v1.StorageSystem.capacity:type_name -> blitz.environment.v1.StorageCapacity
+	37,  // 53: blitz.environment.v1.StorageSystem.controllers:type_name -> blitz.environment.v1.StorageController
+	38,  // 54: blitz.environment.v1.StorageSystem.shelves:type_name -> blitz.environment.v1.StorageShelf
+	39,  // 55: blitz.environment.v1.StorageSystem.drives:type_name -> blitz.environment.v1.StorageDrive
+	29,  // 56: blitz.environment.v1.StorageSystem.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	13,  // 57: blitz.environment.v1.StorageSystem.location:type_name -> blitz.environment.v1.PhysicalLocation
+	27,  // 58: blitz.environment.v1.StorageSystem.clock:type_name -> blitz.environment.v1.MachineClock
+	39,  // 59: blitz.environment.v1.StorageShelf.drives:type_name -> blitz.environment.v1.StorageDrive
+	34,  // 60: blitz.environment.v1.NetworkSystem.os:type_name -> blitz.environment.v1.ApplianceOs
+	29,  // 61: blitz.environment.v1.NetworkSystem.interfaces:type_name -> blitz.environment.v1.NetworkInterface
+	29,  // 62: blitz.environment.v1.NetworkSystem.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	41,  // 63: blitz.environment.v1.NetworkSystem.l2_switching:type_name -> blitz.environment.v1.L2Switching
+	42,  // 64: blitz.environment.v1.NetworkSystem.l3_routing:type_name -> blitz.environment.v1.L3Routing
+	43,  // 65: blitz.environment.v1.NetworkSystem.firewall:type_name -> blitz.environment.v1.Firewall
+	44,  // 66: blitz.environment.v1.NetworkSystem.load_balancing:type_name -> blitz.environment.v1.LoadBalancing
+	45,  // 67: blitz.environment.v1.NetworkSystem.wireless:type_name -> blitz.environment.v1.Wireless
+	46,  // 68: blitz.environment.v1.NetworkSystem.vpn_termination:type_name -> blitz.environment.v1.VpnTermination
+	47,  // 69: blitz.environment.v1.NetworkSystem.wan_optimization:type_name -> blitz.environment.v1.WanOptimization
+	48,  // 70: blitz.environment.v1.NetworkSystem.proxy:type_name -> blitz.environment.v1.Proxy
+	49,  // 71: blitz.environment.v1.NetworkSystem.dpi:type_name -> blitz.environment.v1.Dpi
+	13,  // 72: blitz.environment.v1.NetworkSystem.location:type_name -> blitz.environment.v1.PhysicalLocation
+	27,  // 73: blitz.environment.v1.NetworkSystem.clock:type_name -> blitz.environment.v1.MachineClock
+	34,  // 74: blitz.environment.v1.ObjectStore.os:type_name -> blitz.environment.v1.ApplianceOs
+	36,  // 75: blitz.environment.v1.ObjectStore.capacity:type_name -> blitz.environment.v1.StorageCapacity
+	51,  // 76: blitz.environment.v1.ObjectStore.nodes:type_name -> blitz.environment.v1.ObjectStoreNode
+	29,  // 77: blitz.environment.v1.ObjectStore.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	13,  // 78: blitz.environment.v1.ObjectStore.location:type_name -> blitz.environment.v1.PhysicalLocation
+	27,  // 79: blitz.environment.v1.ObjectStore.clock:type_name -> blitz.environment.v1.MachineClock
+	13,  // 80: blitz.environment.v1.ObjectStoreNode.location:type_name -> blitz.environment.v1.PhysicalLocation
+	34,  // 81: blitz.environment.v1.BackupAppliance.os:type_name -> blitz.environment.v1.ApplianceOs
+	36,  // 82: blitz.environment.v1.BackupAppliance.capacity:type_name -> blitz.environment.v1.StorageCapacity
+	29,  // 83: blitz.environment.v1.BackupAppliance.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	13,  // 84: blitz.environment.v1.BackupAppliance.location:type_name -> blitz.environment.v1.PhysicalLocation
+	27,  // 85: blitz.environment.v1.BackupAppliance.clock:type_name -> blitz.environment.v1.MachineClock
+	34,  // 86: blitz.environment.v1.HciNode.os:type_name -> blitz.environment.v1.ApplianceOs
+	28,  // 87: blitz.environment.v1.HciNode.hypervisor:type_name -> blitz.environment.v1.OsInfo
+	39,  // 88: blitz.environment.v1.HciNode.drives:type_name -> blitz.environment.v1.StorageDrive
+	29,  // 89: blitz.environment.v1.HciNode.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	13,  // 90: blitz.environment.v1.HciNode.location:type_name -> blitz.environment.v1.PhysicalLocation
+	27,  // 91: blitz.environment.v1.HciNode.clock:type_name -> blitz.environment.v1.MachineClock
+	55,  // 92: blitz.environment.v1.Mainframe.lpars:type_name -> blitz.environment.v1.Lpar
+	29,  // 93: blitz.environment.v1.Mainframe.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	13,  // 94: blitz.environment.v1.Mainframe.location:type_name -> blitz.environment.v1.PhysicalLocation
+	27,  // 95: blitz.environment.v1.Mainframe.clock:type_name -> blitz.environment.v1.MachineClock
+	34,  // 96: blitz.environment.v1.Lpar.os:type_name -> blitz.environment.v1.ApplianceOs
+	34,  // 97: blitz.environment.v1.EdgeGateway.os:type_name -> blitz.environment.v1.ApplianceOs
+	29,  // 98: blitz.environment.v1.EdgeGateway.management_interface:type_name -> blitz.environment.v1.NetworkInterface
+	13,  // 99: blitz.environment.v1.EdgeGateway.location:type_name -> blitz.environment.v1.PhysicalLocation
+	27,  // 100: blitz.environment.v1.EdgeGateway.clock:type_name -> blitz.environment.v1.MachineClock
+	101, // [101:101] is the sub-list for method output_type
+	101, // [101:101] is the sub-list for method input_type
+	101, // [101:101] is the sub-list for extension type_name
+	101, // [101:101] is the sub-list for extension extendee
+	0,   // [0:101] is the sub-list for field type_name
 }
 
 func init() { file_blitz_environment_v1_environment_proto_init() }

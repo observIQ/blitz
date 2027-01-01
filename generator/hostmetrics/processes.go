@@ -7,17 +7,24 @@ import (
 	"github.com/observiq/blitz/output"
 )
 
-type processesScraper struct{}
+// processesScraper reports on machine, or makes values up without one.
+type processesScraper struct{ machine *machine }
 
 func (s *processesScraper) Name() string { return "processes" }
 
 func (s *processesScraper) Scrape(r *rand.Rand, _ string, resource map[string]any) []output.MetricRecord {
 	now := time.Now()
 
-	running := int64(r.Intn(20)) + 1    // #nosec G404
-	sleeping := int64(r.Intn(200)) + 50 // #nosec G404
-	stopped := int64(r.Intn(5))         // #nosec G404
-	zombie := int64(r.Intn(3))          // #nosec G404
+	var running, sleeping, stopped, zombie int64
+	if m := s.machine; m != nil {
+		running = 1 // the one that is counting
+		sleeping = int64(m.count()) - running
+	} else {
+		running = int64(r.Intn(20)) + 1    // #nosec G404
+		sleeping = int64(r.Intn(200)) + 50 // #nosec G404
+		stopped = int64(r.Intn(5))         // #nosec G404
+		zombie = int64(r.Intn(3))          // #nosec G404
+	}
 	total := running + sleeping + stopped + zombie
 
 	return []output.MetricRecord{

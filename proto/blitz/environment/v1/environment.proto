@@ -54,6 +54,10 @@ message Environment {
 
   // The NTP servers the machines' clocks follow.
   repeated TimeServer time_servers = 30;
+  // When the simulation started: the launch of the Blitz that built this. Every
+  // machine booted then, so its uptime counts from here until a simulated reboot.
+  // Not set when it is not known.
+  google.protobuf.Timestamp start = 31;
 
   // What the domain's directory holds besides users and groups. Not set when
   // it is not known.

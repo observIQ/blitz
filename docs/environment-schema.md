@@ -65,6 +65,11 @@ a writer always sets it. A reader follows two rules:
   It also refuses more than 100 top-of-rack switches in one rack, and a hyperconverged
   cluster that [its type](#types-of-hyperconverged-clusters) or the
   [model of its HyperFlex nodes](#hyperflex-models) does not allow.
+- **`start` is when every machine booted**, unless a simulated reboot came later. It is
+  the launch of the Blitz that built the environment, so all readers count the same
+  uptime. A program that converts an environment it has built calls
+  `Environment.SetLaunched` before. When `start` is not set, nobody knows. An older Blitz
+  does not send it. Blitz refuses one outside the years 1970 to 2200.
 - **Clock values have limits.** Blitz also refuses a clock with a value outside
   the range that the field's comment gives. An unset `poll_seconds` is 0, which
   is outside.
@@ -256,6 +261,7 @@ Everything reachable from `datagen.Environment` is on the wire, except:
 |-------|--------|
 | `Environment.mu` | A lock, meaningless in another process. |
 | `Environment.hostPicks`, `Environment.devicePicks` | The machine each configured generator describes. The reader redoes it for its own generators. |
+| `Environment.graph` | A cache of what the rest tells. The reader builds its own. |
 | `Environment.bindings` | The generators each machine runs in the sending process. The reader records its own. |
 
 A field may stay off the wire for one of two reasons: it only means something

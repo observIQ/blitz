@@ -70,6 +70,27 @@ func (c *F5GeneratorConfig) Validate() error {
 	return nil
 }
 
+// ShareFrom returns the part of the logs that products of hosts of kind h emit,
+// from 0 to 1.
+func (c *F5GeneratorConfig) ShareFrom(h catalog.Host) float64 {
+	products := c.EnabledProducts
+	if len(products) == 0 {
+		products = catalog.Names
+	}
+	var from, all float64
+	for _, name := range products {
+		w := c.Weights[name]
+		if w == 0 {
+			w = 1 // the generator's default
+		}
+		all += w
+		if catalog.HostOf(name) == h {
+			from += w
+		}
+	}
+	return from / all
+}
+
 // LogsFrom reports whether an enabled product logs from a host of kind h.
 func (c *F5GeneratorConfig) LogsFrom(h catalog.Host) bool {
 	products := c.EnabledProducts

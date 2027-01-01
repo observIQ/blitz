@@ -47,6 +47,7 @@ func (d *decoder) environment(pb *environmentv1.Environment) *datagen.Environmen
 
 		Sites:       pointers(c, "sites", pb.GetSites(), d.site),
 		TimeServers: pointers(c, "time_servers", pb.GetTimeServers(), d.timeServer),
+		Start:       d.time("start", pb.GetStart()),
 
 		Directory:       optional(pb.GetDirectory(), d.directory),
 		ServiceAccounts: pointers(c, "service_accounts", pb.GetServiceAccounts(), d.serviceAccount),

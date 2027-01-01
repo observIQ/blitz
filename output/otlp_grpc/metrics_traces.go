@@ -73,6 +73,9 @@ func convertMetricRecord(rec output.MetricRecord) *metricspb.Metric {
 			TimeUnixNano: ts,
 			Attributes:   attrs,
 		}
+		if start := rec.Metadata.StartTime; !start.IsZero() {
+			dp.StartTimeUnixNano = uint64(start.UnixNano()) // #nosec G115 -- a start of counting is after 1970
+		}
 		setNumberDataPointValue(dp, rec)
 		isMonotonic := rec.Type == output.MetricTypeCounter
 		m.Data = &metricspb.Metric_Sum{

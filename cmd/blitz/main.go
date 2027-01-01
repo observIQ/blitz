@@ -141,6 +141,7 @@ func run(cmd *cobra.Command, args []string) error {
 	// full standalone startup: config load, provider construction, output
 	// wiring, and bringing every generator up.
 	startTime := time.Now()
+	launched := startTime // when the simulated machines boot
 
 	cfg, err := loadConfig(viper.GetViper(), configFile)
 	if err != nil {
@@ -260,7 +261,7 @@ func run(cmd *cobra.Command, args []string) error {
 		err = node.Start(ctx)
 		if err == nil {
 			load := envshare.NewLoad(node)
-			env, err = dispatch.SharedEnvironment(ctx, logger, load, cfg)
+			env, err = dispatch.SharedEnvironment(ctx, logger, load, cfg, launched)
 			if err == nil {
 				load.TakeOver()
 			}
@@ -276,6 +277,7 @@ func run(cmd *cobra.Command, args []string) error {
 		logger.Error("Failed to build simulated environment", zap.Error(err))
 		return err
 	}
+	env.SetLaunched(launched)
 
 	// Configure generators
 	effectiveGens := cfg.EffectiveGenerators()
@@ -406,9 +408,11 @@ func createGenerator(logger *zap.Logger, genCfg config.Generator, ordinal int, o
 	// construction logic lives in exactly one place.
 	switch genCfg.Type {
 	case config.GeneratorTypeNop:
-		return gennop.New(logger)
+		gen, err := gennop.New(logger)
+		return nilOnError(gen, err)
 	case config.GeneratorTypeWinevt:
-		return winevt.New(logger, genCfg.Winevt.Workers, genCfg.Winevt.Rate, tel)
+		gen, err := winevt.New(logger, genCfg.Winevt.Workers, genCfg.Winevt.Rate, tel)
+		return nilOnError(gen, err)
 	}
 
 	// All remaining (embed-eligible) types go through the canonical
@@ -422,6 +426,15 @@ func createGenerator(logger *zap.Logger, genCfg config.Generator, ordinal int, o
 		return nil, err
 	}
 	return mod, nil
+}
+
+// nilOnError returns a just-constructed generator, or nil on error, so that a nil
+// pointer never looks like a generator.
+func nilOnError[T any](gen T, err error) (any, error) {
+	if err != nil {
+		return nil, err
+	}
+	return gen, nil
 }
 
 func setupMetrics(ctx context.Context, cfg *config.Config, logger *zap.Logger) error {

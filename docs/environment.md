@@ -441,7 +441,8 @@ new load balancer or web server changes which pools a load balancer has, worksta
 can move to another one.
 Instances that share an environment agree on all relationships.
 
-> Generators do not use the relationships yet.
+> Only the `process` scraper of the [hostmetrics](generator/hostmetrics.md#processes)
+> generator uses the relationships so far.
 
 In Go, a `datagen.RelationshipGraph` answers who relates to whom and what a
 failure affects. See [Machine relationships](datagen.md#machine-relationships).
