@@ -37,6 +37,10 @@ type Environment struct {
 	Mainframes       []*MainframeIdentity
 	EdgeGateways     []*EdgeGatewayIdentity
 
+	// TimeServers are the NTP servers the machines' clocks follow. See
+	// NewTimeCoordinator.
+	TimeServers []*TimeServer
+
 	// picks records pick's selections (hosts and devices) per key, so
 	// same-key entries never share one. Guarded by picksMu.
 	picksMu sync.Mutex
@@ -294,8 +298,9 @@ var (
 // IdentityServices for services attached to each system,
 // IdentityApplications for applications attached to each system,
 // IdentityStorageSystems and IdentityNetworkSystems for storage arrays and
-// network devices, and IdentityMachineTypes for object stores, backup
-// appliances, hyperconverged nodes, mainframes and edge gateways. Each stage
+// network devices, IdentityMachineTypes for object stores, backup appliances,
+// hyperconverged nodes, mainframes and edge gateways, and IdentityTime for the
+// time servers and every machine's clock. Each stage
 // uses a fresh RNG seeded from its own field, so changing one seed only
 // re-randomizes that slice of the output.
 func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment, error) {
@@ -355,6 +360,8 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 		NetworkSystems: networkSystems,
 	}
 	addMachineTypes(env, seeds.ResolveSeed(IdentityMachineTypes), opts)
+	// Last, so it covers every machine.
+	assignClocks(env, seeds.ResolveSeed(IdentityTime))
 	return env, nil
 }
 

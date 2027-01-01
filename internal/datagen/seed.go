@@ -24,6 +24,8 @@ const (
 	IdentityStorageSystems IdentityType = "storage_systems"
 	IdentityNetworkSystems IdentityType = "network_systems"
 	IdentityMachineTypes   IdentityType = "machine_types"
+
+	IdentityTime IdentityType = "time"
 )
 
 // SeedConfig controls deterministic generation across all identity types.
@@ -54,6 +56,8 @@ type SeedConfig struct {
 	// MachineTypes seeds object stores, backup appliances, hyperconverged
 	// nodes, mainframes and edge gateways. <0 = fall back to Shared.
 	MachineTypes int64
+	// Time servers and machine clocks. <0 = fall back to Shared.
+	Time int64
 }
 
 // NewSeedConfig returns a SeedConfig with every field set to -1 so that an
@@ -72,6 +76,7 @@ func NewSeedConfig() *SeedConfig {
 		StorageSystems: -1,
 		NetworkSystems: -1,
 		MachineTypes:   -1,
+		Time:           -1,
 	}
 }
 
@@ -102,6 +107,8 @@ func (s *SeedConfig) ResolveSeed(identityType IdentityType) int64 {
 		override = s.NetworkSystems
 	case IdentityMachineTypes:
 		override = s.MachineTypes
+	case IdentityTime:
+		override = s.Time
 	}
 	if override >= 0 {
 		return override
@@ -128,5 +135,6 @@ func (s *SeedConfig) Init(logger *zap.Logger) {
 		zap.Int64("storage_systems", s.ResolveSeed(IdentityStorageSystems)),
 		zap.Int64("network_systems", s.ResolveSeed(IdentityNetworkSystems)),
 		zap.Int64("machine_types", s.ResolveSeed(IdentityMachineTypes)),
+		zap.Int64("time", s.ResolveSeed(IdentityTime)),
 	)
 }

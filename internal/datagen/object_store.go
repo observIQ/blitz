@@ -26,6 +26,9 @@ type ObjectStoreIdentity struct {
 	Nodes      []ObjectStoreNode
 
 	ManagementInterface *NetworkInterface
+
+	// Clock is how the store keeps time (populated by environment generation).
+	Clock *MachineClock
 }
 
 // The one object store model is an IBM Cloud Object Storage system of twelve

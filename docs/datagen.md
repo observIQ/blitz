@@ -48,7 +48,7 @@ environment:
     systems: 99999               # per-type overrides (optional)
     users: 88888
     # groups, services, applications, networks, domains, storage_systems,
-    # network_systems, and machine_types fall back to shared when omitted or
+    # network_systems, machine_types, and time fall back to shared when omitted or
     # set to -1; setting any of them to 0 or a positive int gives that type its own
     # deterministic seed.
 ```
@@ -448,4 +448,33 @@ for _, m := range env.Machines() {
 }
 ```
 
-A new kind of machine needs a line in `Machines()`.
+A new kind of machine needs a line in `Machines()`. It also needs a
+`Clock` field and a case in `Machine.clock()`, so that it keeps time like the
+others.
+
+## Machine clocks
+
+The last stage of `GenerateEnvironment` creates the environment's `TimeServers`
+and gives every machine a `Clock`: its upstream, stratum, poll interval, offset,
+jitter and drift. [environment.md](environment.md#clocks) describes the
+hierarchy. A `TimeCoordinator` tells what a clock reads:
+
+```go
+times, err := datagen.NewTimeCoordinator(env)
+if err != nil {
+    return err // a clock with an impossible value or an unknown upstream
+}
+at := time.Now()
+times.Now(system.Clock, at)    // what system believes the time is at that instant
+times.Offset(system.Clock, at) // how far ahead of the true time that is
+```
+
+A reading is computed from the clock's values and the instant alone. There is no
+running state, so calls can come in any order and from any goroutine, and another
+process with the same environment gets the same result to the nanosecond. The
+arithmetic uses integers only, because floating-point results can differ between
+architectures.
+
+Each machine's values come from its own RNG, seeded from the `time` seed and the
+machine's ID, so adding an appliance or a host that is not a domain controller
+leaves the other clocks as they were.

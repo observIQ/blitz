@@ -41,6 +41,8 @@ func (e *encoder) environment(env *datagen.Environment) *environmentv1.Environme
 		HciNodes:         pointers(c, "hci_nodes", env.HCINodes, encodeHCINode),
 		Mainframes:       pointers(c, "mainframes", env.Mainframes, encodeMainframe),
 		EdgeGateways:     pointers(c, "edge_gateways", env.EdgeGateways, encodeEdgeGateway),
+
+		TimeServers: pointers(c, "time_servers", env.TimeServers, encodeTimeServer),
 	}
 }
 
@@ -129,6 +131,24 @@ func (e *encoder) system(s *datagen.SystemIdentity) *environmentv1.System {
 		Image:        optional(s.Image, encodeHostImage),
 		Services:     pointers(c, "services", s.Services, encodeService),
 		Applications: pointers(c, "applications", s.Applications, encodeApplication),
+		Clock:        optional(s.Clock, encodeMachineClock),
+	}
+}
+
+func encodeTimeServer(s *datagen.TimeServer) *environmentv1.TimeServer {
+	return &environmentv1.TimeServer{Hostname: s.Hostname, Clock: optional(s.Clock, encodeMachineClock)}
+}
+
+func encodeMachineClock(m *datagen.MachineClock) *environmentv1.MachineClock {
+	return &environmentv1.MachineClock{
+		Upstream:     m.Upstream,
+		Stratum:      int64(m.Stratum),
+		PollSeconds:  int64(m.PollSeconds),
+		OffsetMicros: int64(m.OffsetMicros),
+		JitterMicros: int64(m.JitterMicros),
+		DriftPpb:     int64(m.DriftPPB),
+		StepMicros:   int64(m.StepMicros),
+		Seed:         m.Seed,
 	}
 }
 
@@ -211,6 +231,7 @@ func (e *encoder) storageSystem(s *datagen.StorageSystemIdentity) *environmentv1
 		Drives:              values(s.Drives, encodeStorageDrive),
 		AdminUsername:       e.username("storage_systems.admin_username", s.AdminUserRef),
 		ManagementInterface: optional(s.ManagementInterface, encodeInterface),
+		Clock:               optional(s.Clock, encodeMachineClock),
 	}
 }
 
@@ -271,6 +292,7 @@ func (e *encoder) networkSystem(n *datagen.NetworkSystemIdentity) *environmentv1
 		WanOptimization:     optional(n.WANOptimization, encodeWANOptimization),
 		Proxy:               optional(n.Proxy, encodeProxy),
 		Dpi:                 optional(n.DPI, encodeDPI),
+		Clock:               optional(n.Clock, encodeMachineClock),
 	}
 }
 
@@ -352,6 +374,7 @@ func encodeObjectStore(v *datagen.ObjectStoreIdentity) *environmentv1.ObjectStor
 		Capacity:            encodeStorageCapacity(&v.Capacity),
 		Nodes:               values(v.Nodes, encodeObjectStoreNode),
 		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
+		Clock:               optional(v.Clock, encodeMachineClock),
 	}
 }
 
@@ -373,6 +396,7 @@ func encodeBackupAppliance(v *datagen.BackupApplianceIdentity) *environmentv1.Ba
 		Protocols:           texts(v.Protocols),
 		Capacity:            encodeStorageCapacity(&v.Capacity),
 		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
+		Clock:               optional(v.Clock, encodeMachineClock),
 	}
 }
 
@@ -390,6 +414,7 @@ func encodeHCINode(v *datagen.HCINodeIdentity) *environmentv1.HciNode {
 		MemoryGb:            int64(v.MemoryGB),
 		Drives:              values(v.Drives, encodeStorageDrive),
 		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
+		Clock:               optional(v.Clock, encodeMachineClock),
 	}
 }
 
@@ -409,6 +434,7 @@ func encodeMainframe(v *datagen.MainframeIdentity) *environmentv1.Mainframe {
 		Sysplex:             v.Sysplex,
 		Lpars:               values(v.LPARs, encodeLPAR),
 		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
+		Clock:               optional(v.Clock, encodeMachineClock),
 	}
 }
 
@@ -432,5 +458,6 @@ func encodeEdgeGateway(v *datagen.EdgeGatewayIdentity) *environmentv1.EdgeGatewa
 		Protocols:           texts(v.Protocols),
 		Uplink:              v.Uplink,
 		ManagementInterface: optional(v.ManagementInterface, encodeInterface),
+		Clock:               optional(v.Clock, encodeMachineClock),
 	}
 }
