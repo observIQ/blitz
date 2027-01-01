@@ -48,22 +48,24 @@ catches the README drifting again. A replay mode for the file generator that emi
 file once, in order, and then stops, plus a seed for its random mode. A finite run now counts only
 the records the destination received.
 
-## Up next
-
 ### Round 4: Simulating distributed environments
 
-Take blitz from single-process generation to a coordinated simulation of a whole system of systems.
-Two thrusts. First, enrich the environment model with the primitives that describe how machines
-relate, fail, change, and sit in time and space. Second, coordinate multiple blitz instances over
-a NATS event bus into one simulation, including the traffic that interdependent systems produce.
+Blitz went from single-process generation to a coordinated simulation of a whole system of systems.
+The environment model now describes how machines relate, where they are, what hardware they have,
+and how they change and fail. A failure spreads to whatever depends on the machine or program that
+has it, and the generators show it. Several blitz instances share one simulated environment over
+NATS and divide its machines between them. Failures and changes cross from one instance to another,
+and both ends of a connection between two machines tell of the same traffic.
 
-## Planned
+## Up next
 
 ### Round 5: Plugin and extensibility SDK
 
 Make blitz extensible. Custom generators, written by anyone in any language, participate alongside
 native generators in the same deployment, including full distributed topologies. Plugins run as
 separate processes over a local gRPC socket, with SDKs for Go, Python, and Lua.
+
+## Planned
 
 ### Round 6: Push Core
 

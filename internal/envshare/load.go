@@ -3,8 +3,10 @@ package envshare
 import (
 	"runtime"
 	"sync"
+	"time"
 	"weak"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/observiq/blitz/coordination"
 )
 
@@ -13,12 +15,22 @@ import (
 // runs in the background for a load begins when the load takes over, and ends when
 // a later one does. So a load that fails changes nothing.
 type Load struct {
+	// Clock tells when the load takes over. It has to be the one that everything else in
+	// the run follows, and is the real one unless a test sets another.
+	Clock clockwork.Clock
+
 	node  *coordination.Node
 	loads *loads
-	done  chan struct{} // closed when a later load has taken over
+	term  *term
 	// prepare runs while the load takes over, and work afterwards.
 	prepare []func() error
 	work    []func()
+}
+
+// term is the time in which a load is the latest one of its node.
+type term struct {
+	done         chan struct{} // closed when a later load has taken over
+	began, ended time.Time     // ended is set before that
 }
 
 // loads is what all loads for one node have in common. It must not refer to the
@@ -26,8 +38,8 @@ type Load struct {
 type loads struct {
 	building sync.Mutex // held while the provider looks for the environment and builds it
 
-	mu      sync.Mutex    // guards current, and is held while a load takes over
-	current chan struct{} // done of the latest one
+	mu      sync.Mutex // guards current, and is held while a load takes over
+	current *term      // of the latest one
 }
 
 // byNode holds the *loads of each node that is still in use, by its weak pointer.
@@ -43,7 +55,7 @@ func NewLoad(node *coordination.Node) *Load {
 	if !found {
 		runtime.AddCleanup(node, func(key weak.Pointer[coordination.Node]) { byNode.Delete(key) }, key)
 	}
-	return &Load{node: node, loads: common.(*loads), done: make(chan struct{})}
+	return &Load{Clock: clockwork.NewRealClock(), node: node, loads: common.(*loads), term: &term{done: make(chan struct{})}}
 }
 
 // Node returns the node that the load is for.
@@ -58,14 +70,21 @@ func (l *Load) Prepare(f func() error) { l.prepare = append(l.prepare, f) }
 func (l *Load) Go(f func()) { l.work = append(l.work, f) }
 
 // Done returns a channel that is closed when a later load has taken over.
-func (l *Load) Done() <-chan struct{} { return l.done }
+func (l *Load) Done() <-chan struct{} { return l.term.done }
+
+// Began returns when the load took over. It is for its work.
+func (l *Load) Began() time.Time { return l.term.began }
+
+// Ended returns when the next load took over, which is also when that one Began. Call
+// it only once Done is closed.
+func (l *Load) Ended() time.Time { return l.term.ended }
 
 // IfCurrent runs f and returns true, but only while the load is the latest one that
 // has taken over. No other one does so meanwhile.
 func (l *Load) IfCurrent(f func()) bool {
 	l.loads.mu.Lock()
 	defer l.loads.mu.Unlock()
-	if l.loads.current != l.done {
+	if l.loads.current != l.term {
 		return false
 	}
 	f()
@@ -85,10 +104,12 @@ func (l *Load) TakeOver() error {
 			return err
 		}
 	}
-	if l.loads.current != nil {
-		close(l.loads.current)
+	l.term.began = l.Clock.Now()
+	if earlier := l.loads.current; earlier != nil {
+		earlier.ended = l.term.began
+		close(earlier.done)
 	}
-	l.loads.current = l.done
+	l.loads.current = l.term
 	for _, f := range l.work {
 		go f()
 	}

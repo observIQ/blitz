@@ -473,7 +473,8 @@ func BindGenerators(env *datagen.Environment, gens []config.Generator) error {
 			if h == nil {
 				return fmt.Errorf("the environment has no host that a %s generator can describe", g.Type)
 			}
-			b.Application, b.Program, b.ShowsErrors = g.Application(), programOf(g, h), g.ShowsErrors()
+			b.Application, b.Program = g.Application(), programOf(g, h)
+			b.ShowsErrors, b.ShowsCalls, b.ShowsLatency = g.ShowsErrors(), g.ShowsCalls(), g.ShowsLatency()
 			env.Bind(datagen.Machine{Identity: h}, shared(g, b, f5catalog.HostNGINX))
 		}
 	}

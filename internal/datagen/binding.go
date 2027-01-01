@@ -29,6 +29,11 @@ type GeneratorBinding struct {
 	// ShowsErrors means that some records of the generator report a failure, so
 	// that more of them can.
 	ShowsErrors bool
+	// ShowsCalls means that the records tell of the program's calls to its database
+	// and cache.
+	ShowsCalls bool
+	// ShowsLatency means that they tell how long things take, or how busy the machine is.
+	ShowsLatency bool
 	// ShowsComponents means that the records are about the components of the machine.
 	// They go on without its operating system when it has a management controller.
 	ShowsComponents bool

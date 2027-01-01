@@ -71,6 +71,9 @@ func SharedEnvironment(ctx context.Context, logger *zap.Logger, load *envshare.L
 		if err := describePartition(logger, env, coord, gens); err != nil {
 			return nil, err
 		}
+		if err := traceTimeline(ctx, load, env); err != nil {
+			return nil, err // safety net: the graph was checked when env was decoded
+		}
 		return env, nil
 	}
 	logger.Info("this instance may describe every machine of the simulation, and so may the others: run different generators on each, or set coordination.partitions",
@@ -140,7 +143,10 @@ func buildSharedEnvironment(logger *zap.Logger, envCfg config.EnvironmentConfig,
 			hosts = append(hosts, h)
 		}
 	}
-	return envCfg.BuildFor(logger, vendors, hosts, max(RequiredRouters(gens), 1), hardwareKinds(gens), nil, partitions...)
+	// So that a failure reaches what gens describe, on every instance that runs the same
+	// ones. Nobody knows here what the others run.
+	bind := func(env *datagen.Environment) error { return BindGenerators(env, gens) }
+	return envCfg.BuildFor(logger, vendors, hosts, max(RequiredRouters(gens), 1), hardwareKinds(gens), bind, partitions...)
 }
 
 // otherGenerators holds one generator for each distinct requirement that

@@ -216,13 +216,17 @@ type failurePlanner struct {
 	changes  map[string][]*ChangeEvent // by Machine.ID
 	classes  [][]failureCandidate
 	planned  []*Failure
-	classOf  map[*Failure]int // index in classes, of the drawn ones
+	classOf  map[*Failure]int // index in classes, of those in planned that have not expired
+	goals    []goal           // that the plan meets
 	rejected map[string]int
 }
 
-// assignFailures fills env.Failures, once everything else is there.
-func assignFailures(env *Environment, seed int64, now time.Time, opts FailureOpts, logger *zap.Logger) error {
-	if opts.Count <= 0 || opts.Duration <= 0 {
+func (o FailureOpts) enabled() bool { return o.Count > 0 && o.Duration > 0 }
+
+// assignFailures fills env.Failures, once everything else is there. byInstance are the
+// generators of each of env.Partitions, or nothing when they are not known.
+func assignFailures(env *Environment, seed int64, now time.Time, opts FailureOpts, logger *zap.Logger, byInstance ...boundGenerators) error {
+	if !opts.enabled() {
 		return nil
 	}
 	opts.Period = max(opts.Period, opts.Duration)
@@ -236,7 +240,15 @@ func assignFailures(env *Environment, seed int64, now time.Time, opts FailureOpt
 	expired := len(p.planned)
 	p.draw(seededRNG(seed, "drawn"))
 	rejected := maps.Clone(p.rejected) // the log tells why there are too few, not what this tries
-	p.reachGenerators(seededRNG(seed, "reach"), expired)
+	p.reachGenerators(seededRNG(seed, "reach"), expired, bindingsByMachine(env), false)
+	if err := p.crossPartitions(seededRNG(seed, "partitions"), expired); err != nil {
+		return err // safety net, as there
+	}
+	for i, bound := range byInstance {
+		// One that hits what the instance describes will do, so that the plan keeps some
+		// of each class.
+		p.reachGenerators(seededRNG(seed, "reach/"+env.Partitions[i].Instance), expired, bound, true)
+	}
 	p.rejected = rejected
 
 	slices.SortStableFunc(p.planned, func(a, b *Failure) int { return a.Time.Compare(b.Time) })
@@ -509,19 +521,22 @@ func (p *failurePlanner) noticed(f *Failure, consequences []Consequence) bool {
 	if f.takesParts() {
 		return true // a hardware generator can describe any machine
 	}
-	shows := func(e Endpoint, state FailureState) bool {
-		m, _ := p.graph.Machine(e.MachineID)
-		switch {
-		case m.Kind == KindNetworkSystem:
-			return state.Silent()
-		case m.Kind != KindSystem:
-			return false
-		default:
-			return e.Software == "" || slices.Contains(configurable, e.Software) || databaseClients[e.Software] != nil
-		}
+	return slices.ContainsFunc(f.Targets, func(e Endpoint) bool { return p.describable(e, f.State) }) ||
+		slices.ContainsFunc(consequences, func(c Consequence) bool { return !c.Failover && p.describable(c.On, c.State) })
+}
+
+// describable reports whether a generator can describe e, and show that it is in a
+// state.
+func (p *failurePlanner) describable(e Endpoint, state FailureState) bool {
+	m, _ := p.graph.Machine(e.MachineID)
+	switch {
+	case m.Kind == KindNetworkSystem:
+		return state.Silent()
+	case m.Kind != KindSystem:
+		return false
+	default:
+		return e.Software == "" || slices.Contains(configurable, e.Software) || databaseClients[e.Software] != nil
 	}
-	return slices.ContainsFunc(f.Targets, func(e Endpoint) bool { return shows(e, f.State) }) ||
-		slices.ContainsFunc(consequences, func(c Consequence) bool { return !c.Failover && shows(c.On, c.State) })
 }
 
 // inDatacenter reports whether m is a host other than somebody's own computer,

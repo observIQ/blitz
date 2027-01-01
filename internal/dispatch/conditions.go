@@ -51,13 +51,18 @@ var EffectsOf = func(env *datagen.Environment) []condition.Effect {
 }
 
 // ConditionsOf returns the conditions that EffectsOf causes in env, and logs its
-// change events and failures. The CLI and embedded use both get theirs here.
-func ConditionsOf(logger *zap.Logger, env *datagen.Environment) (*Conditions, error) {
+// change events and failures, and those of other instances that reach this one. The
+// CLI and embedded use both get theirs here. The clock has to be the one that
+// everything else in the run follows.
+func ConditionsOf(logger *zap.Logger, clock clockwork.Clock, env *datagen.Environment) (*Conditions, error) {
 	logChanges(logger, env)
 	if err := logFailures(logger, env); err != nil {
 		return nil, err
 	}
-	return NewConditions(logger, clockwork.NewRealClock(), env, EffectsOf(env))
+	if err := logReach(logger, env); err != nil {
+		return nil, err // safety net: building the environment checks the same
+	}
+	return NewConditions(logger, clock, env, EffectsOf(env))
 }
 
 // host is the hook for the host that a generator describes. A generator that
@@ -114,17 +119,11 @@ func (c *Conditions) peers(g config.Generator, ordinal int, requirement string) 
 		return condition.Peers{} // safety net: as in host
 	}
 	from := datagen.Endpoint{MachineID: c.graph.MachineID(h), Software: h.Program()}
-	var active, standby []*condition.Hook
-	for r := range c.graph.From(from.MachineID, datagen.DependsOn) {
-		switch {
-		case r.From != from || r.Requirement != requirement:
-		case r.Standby:
-			standby = append(standby, c.set.Hook(r.To))
-		default:
-			active = append(active, c.set.Hook(r.To))
-		}
+	var servers []*condition.Hook
+	for _, e := range c.graph.Servers(from, requirement) {
+		servers = append(servers, c.set.Hook(e))
 	}
-	return condition.Peers{Servers: append(active, standby...), Link: c.set.Hook(condition.Link(from, requirement))}
+	return condition.Peers{Servers: servers, Link: c.set.Hook(condition.Link(from, requirement))}
 }
 
 // CanGoOn returns a function that reports whether a generator can still send

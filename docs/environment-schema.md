@@ -314,7 +314,7 @@ Everything reachable from `datagen.Environment` is on the wire, except:
 | `Environment.hostPicks`, `Environment.devicePicks`, `Environment.machinePicks` | The machine each configured generator describes. The reader redoes it for its own generators. |
 | `Environment.graph` | A cache of what the rest tells. The reader builds its own. |
 | `Environment.bindings` | The generators each machine runs in the sending process. The reader records its own. |
-| `Environment.own` | The machines the sending process speaks for. The reader sets its own. |
+| `Environment.own`, `Environment.instance` | The machines the sending process speaks for, and its name. The reader sets its own. |
 
 A field may stay off the wire for one of two reasons: it only means something
 inside the process (a lock, a cache, a file handle, which generators the process

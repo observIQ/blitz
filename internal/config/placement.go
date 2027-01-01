@@ -2,10 +2,12 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/observiq/blitz/generator/f5/catalog"
 	"github.com/observiq/blitz/internal/datagen"
+	"github.com/observiq/blitz/internal/generator/logtypes"
 )
 
 // DescribesHost reports whether the generator's records describe one of the
@@ -49,6 +51,26 @@ func (g Generator) OwnProgram() bool {
 	switch g.Type {
 	case GeneratorTypeJSON, GeneratorTypeTraces, GeneratorTypeFIX:
 		return true
+	default:
+		return false
+	}
+}
+
+// ShowsCalls reports whether the generator's records tell of the calls of its program
+// to a database or cache.
+func (g Generator) ShowsCalls() bool { return g.Type == GeneratorTypeTraces }
+
+// ShowsLatency reports whether the generator's records tell how long things take, or
+// how busy the machine is.
+func (g Generator) ShowsLatency() bool {
+	switch g.Type {
+	case GeneratorTypeTraces, GeneratorTypeNginx:
+		return true
+	case GeneratorTypeJSON:
+		return g.JSON.Type != logtypes.LogTypePII // whose durations mean nothing
+	case GeneratorTypeHostMetrics:
+		busy := func(s string) bool { return s == "cpu" || s == "load" || s == "process" }
+		return len(g.HostMetrics.Scrapers) == 0 || slices.ContainsFunc(g.HostMetrics.Scrapers, busy)
 	default:
 		return false
 	}
