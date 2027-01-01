@@ -10,6 +10,9 @@ The Apache Common generator creates logs in Apache Common Log Format (CLF), a st
 10.0.0.5 - - [15/Jan/2024:10:30:47 -0500] "GET /health HTTP/1.0" 200 89
 ```
 
+With [traffic](../traffic.md) on, the client address and the response size are those of
+the machines that talk to the simulated server.
+
 ## Configuration
 
 | YAML Path | Flag Name | Environment Variable | Default | Description |

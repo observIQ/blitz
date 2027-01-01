@@ -17,6 +17,7 @@
   - [Environment Seed Configuration](#environment-seed-configuration)
   - [Environment Change Events](#environment-change-events)
   - [Environment Failures](#environment-failures)
+  - [Environment Traffic](#environment-traffic)
   - [Run Configuration](#run-configuration)
   - [Coordination Configuration](#coordination-configuration)
 - [Example Configurations](#example-configurations)
@@ -309,6 +310,7 @@ deterministic only within the same Blitz version, see the
 | `environment.seed_config.change_events` | `--environment-seed-config-change-events` | `BLITZ_ENVIRONMENT_SEED_CONFIG_CHANGE_EVENTS` | unset | Seed for what changes during the run, and when |
 | `environment.seed_config.hardware` | `--environment-seed-config-hardware` | `BLITZ_ENVIRONMENT_SEED_CONFIG_HARDWARE` | unset | Seed for how many power supplies a machine has, where its model leaves a choice, and which power feed a single one is on |
 | `environment.seed_config.failures` | `--environment-seed-config-failures` | `BLITZ_ENVIRONMENT_SEED_CONFIG_FAILURES` | unset | Seed for what fails during the run, and when |
+| `environment.seed_config.traffic` | `--environment-seed-config-traffic` | `BLITZ_ENVIRONMENT_SEED_CONFIG_TRAFFIC` | unset | Seed for the connections between the machines |
 
 ### Environment Change Events
 
@@ -335,6 +337,15 @@ The failures happen within `environment.change_events.duration`, also when
 `environment.change_events.enabled` is `false`. Set `duration` and `period` there.
 While both are off, setting either of the two is an error, and so is `failures.count`
 without `failures.enabled`.
+
+### Environment Traffic
+
+Lets the generators show the same connections between the simulated machines. See
+[Traffic Between Machines](traffic.md).
+
+| YAML Path | Flag Name | Environment Variable | Default | Description |
+|-----------|-----------|---------------------|---------|-------------|
+| `environment.traffic.enabled` | `--environment-traffic-enabled` | `BLITZ_ENVIRONMENT_TRAFFIC_ENABLED` | `false` | Let the generators show the traffic between the simulated machines |
 
 ### Run Configuration
 

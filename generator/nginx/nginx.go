@@ -16,6 +16,7 @@ import (
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/generator/pacing"
 	"github.com/observiq/blitz/internal/generator/security"
+	"github.com/observiq/blitz/internal/traffic"
 	"github.com/observiq/blitz/internal/useragent"
 	"github.com/observiq/blitz/telemetry"
 	"go.opentelemetry.io/otel/attribute"
@@ -66,6 +67,7 @@ type Generator struct {
 	rate     time.Duration
 	consumer embed.LogConsumer
 	static   *resource.StaticResources
+	requests *traffic.Requests // nil to make every one up
 	wg       sync.WaitGroup
 	stopCh   chan struct{}
 	tracker  *count.Tracker
@@ -103,6 +105,7 @@ func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.Log
 		rate:     rate,
 		consumer: consumer,
 		static:   resource.FromIdentity(o.Identity, componentName).Under(o.Hook),
+		requests: o.Requests,
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
 	}, nil
@@ -249,10 +252,19 @@ func (g *Generator) generateNginxLogData() (*nginxLogData, error) {
 		data.statusCode, data.severity = datagen.Status5xx.Random(r), severityError
 	}
 	data.bodyBytes = r.Intn(10000000) + 100 // #nosec G404
+	data.statusCode, data.bodyBytes = datagen.FitResponse(data.request, data.statusCode, data.bodyBytes)
 	data.referer = generateReferer(r)
 	data.userAgent = useragent.RandomUserAgent(r)
 	data.requestTime = float64(r.Intn(5000)+1) / 1000.0 * state.Latency // #nosec G404
 	data.xForwardedFor = generateXForwardedFor(r)
+	osType, took, ok := g.requests.Fill(&data.request, &data.remoteAddr, &data.statusCode, &data.severity, &data.bodyBytes)
+	if ok {
+		data.requestTime = took.Seconds()
+	}
+	if g.requests != nil {
+		data.userAgent = useragent.On(r, osType, data.userAgent)
+		data.xForwardedFor = emptyValue // nothing knows whom a load balancer asks for
+	}
 
 	return data, nil
 }
@@ -318,18 +330,7 @@ func generateReferer(r *rand.Rand) string {
 // Format: $remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent"
 // Example: 127.0.0.1 - - [25/Dec/2023:10:15:30 -0800] "GET /index.html HTTP/1.1" 200 2326 "https://www.example.com/" "Mozilla/5.0..."
 func formatAsNginxCombined(data *nginxLogData, static *resource.StaticResources) (embed.LogRecord, error) {
-	loc := time.Now().Location()
-	localTime := data.timestamp.In(loc)
-	_, offset := localTime.Zone()
-	offsetHours := offset / 3600
-	offsetMins := (offset % 3600) / 60
-	offsetSign := "+"
-	if offsetHours < 0 {
-		offsetSign = "-"
-		offsetHours = -offsetHours
-		offsetMins = -offsetMins
-	}
-	timestampStr := localTime.Format(fmt.Sprintf("02/Jan/2006:15:04:05 %s%02d%02d", offsetSign, offsetHours, offsetMins))
+	timestampStr := data.timestamp.Format("02/Jan/2006:15:04:05 -0700")
 
 	nginxLine := fmt.Sprintf(`%s - %s [%s] "%s" %d %d "%s" "%s" %.3f "%s"`,
 		data.remoteAddr,

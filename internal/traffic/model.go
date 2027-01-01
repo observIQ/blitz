@@ -210,10 +210,11 @@ func (m *Model) addNodes() {
 // end returns the end of a connection on n.
 func (n *node) end(e datagen.Endpoint, port uint16) End {
 	_, name, _ := strings.Cut(n.machine.ID, "/")
+	osType := ""
 	if s, ok := n.machine.Identity.(*datagen.SystemIdentity); ok {
-		name = s.Hostname
+		name, osType = s.Hostname, s.OSInfo.Type.SemconvOSType()
 	}
-	return End{Endpoint: e, Host: name, IP: n.ip, Port: port}
+	return End{Endpoint: e, Host: name, OS: osType, IP: n.ip, Port: port}
 }
 
 // The ports that software listens on when it takes any, as RPC services do, and

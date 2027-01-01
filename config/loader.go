@@ -197,12 +197,10 @@ func (o EmbedOpts) logger() *zap.Logger {
 // returns them ready to be passed to embed.New as
 // `embed.Config{Modules: ...}`.
 //
-// Only Producer-class log generators are supported in embed mode:
-// apache-common, apache-combined, apache-error, filegen, json,
-// kubernetes, nginx, okta, palo-alto, postgres. Generator types that
-// produce metrics (hostmetrics) or traces (traces), or that aren't yet
-// migrated to the embed contract (winevt, nop), return an error with a
-// pointer at the relevant follow-up.
+// Every generator that produces logs, metrics, traces or flow records is
+// supported, and needs the matching consumer in opts. Two types return an
+// error: nop, which produces no records, and the deprecated winevt, which wel
+// replaces.
 //
 // Returns a non-nil error if any generator in the parsed config is not
 // embed-eligible; partial results are NOT returned, so callers don't
@@ -251,6 +249,12 @@ func LoadModules(yamlBytes []byte, opts EmbedOpts) ([]embed.ProducerModule, erro
 	if err != nil { // safety net: building the environment checks the same
 		return nil, fmt.Errorf("follow the machines: %w", err)
 	}
+	if load != nil {
+		// Those of every generator in the config, since the host can start a module
+		// at any time. It waits a moment for the other instances, or until the node
+		// stops.
+		conds.ShareRates(context.Background(), logger, load, cfg.Coordination.Instance)
+	}
 
 	consumers := dispatch.EmbedConsumers{
 		LogConsumer:    opts.LogConsumer,
@@ -269,6 +273,8 @@ func LoadModules(yamlBytes []byte, opts EmbedOpts) ([]embed.ProducerModule, erro
 		}
 		modules = append(modules, mod)
 	}
-	load.TakeOver()
+	if err := load.TakeOver(); err != nil {
+		return nil, fmt.Errorf("take part in the simulation: %w", err)
+	}
 	return modules, nil
 }

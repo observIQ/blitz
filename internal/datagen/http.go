@@ -1,6 +1,10 @@
 package datagen
 
-import "math/rand"
+import (
+	"math/rand"
+	"strconv"
+	"strings"
+)
 
 // HTTP data pools for log generation.
 var (
@@ -130,4 +134,36 @@ func RandomStatusCode(r *rand.Rand) int {
 	default:
 		return Status5xx.Random(r)
 	}
+}
+
+// FitResponse returns the status and size that the answer to a request line such as
+// "GET / HTTP/1.1" can have. Only GET and HEAD get a 304, and other methods get a 204
+// instead. A 204, a 304 and an answer to HEAD have no content (RFC 9110, 6.4.1 and
+// 15.4.5).
+func FitResponse(line string, status, size int) (int, int) {
+	head := strings.HasPrefix(line, "HEAD ")
+	if status == 304 && !head && !strings.HasPrefix(line, "GET ") {
+		status = 204
+	}
+	if head || status == 204 || status == 304 {
+		size = 0
+	}
+	return status, size
+}
+
+// CLFSize formats the size of a response like %b of Apache's mod_log_config, which
+// writes "-" when no bytes are sent. $body_bytes_sent of nginx is 0 then, like %B.
+func CLFSize(bytes int) string {
+	if bytes == 0 {
+		return "-"
+	}
+	return strconv.Itoa(bytes)
+}
+
+// CLFBytes is the number that CLFSize has written, in digits.
+func CLFBytes(size string) string {
+	if size == "-" {
+		return "0"
+	}
+	return size
 }

@@ -19,6 +19,16 @@ The PostgreSQL log format follows the specification: `<timestamp> [<process_id>]
 2024-01-15 10:23:50.567 UTC [12350]: user=backup_user,db=warehouse,app=backup_script,client=192.168.1.200 LOG:  checkpoint complete: wrote 1024 buffers (6.3%); 0 WAL file(s) added, 0 removed, 1 recycled
 ```
 
+With [traffic](../traffic.md) on, a line belongs to a connection of a machine that uses
+the simulated database. While no application has one open, it comes from the server's
+own machine, with `client=[local]`. The log also has a `connection received` line when a
+connection opens and a `disconnection` line when it closes, as with `log_connections`
+and `log_disconnections`. No line tells of any other connection. So messages about failed
+logins and other sessions, and those of the server's own processes such as the
+checkpointer, do not appear. A standby logs in as
+`postgres` for replication, with `application_name=walreceiver` and no database. Its
+connection has a `replication connection authorized` line as well, and no queries.
+
 ## Configuration
 
 | YAML Path | Flag Name | Environment Variable | Default | Description |

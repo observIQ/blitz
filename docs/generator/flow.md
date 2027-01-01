@@ -71,6 +71,8 @@ collector that scales by the rate multiplies its packet and byte counts by
 | IPFIX      | Options template (scope `observationDomainId`) with `samplingInterval` (34) and `samplingAlgorithm` (35) = deterministic. IANA marks these deprecated in favor of the PSAMP `samplingPacketInterval`/`samplingPacketSpace` pair (305/306), but 34 is the 1-in-N rate collectors read: goflow2 (and so `netflowreceiver`) takes 305 as the rate itself, which would report 1-in-N systematic sampling as 1 in 1. |
 | sFlow v5   | Each flow sample's `sampling_rate`, with `sample_pool` growing by the rate per sample |
 
+With [traffic](../traffic.md) on, no record is sampled, and the rate is 0.
+
 ### sFlow details
 
 A record's packets are its sampled packets, as NetFlow and IPFIX count them,
@@ -153,6 +155,13 @@ This path uses raw OTLP protobuf and adds no `collector/pdata` dependency.
 
 Flow export is UDP only — every flow collector listens on UDP. The flow output
 dials `host:port` and sends each encoded packet.
+
+## Traffic of the simulated machines
+
+With [traffic](../traffic.md) on, the generator exports the connections between the
+simulated machines that go through its device. The scenario only fills up what is
+left of the rate, with addresses that belong to no simulated machine. A warning at the
+start says when the rate is too low for all connections.
 
 ## Scenario presets
 

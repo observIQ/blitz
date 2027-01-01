@@ -54,8 +54,8 @@ environment:
     users: 88888
     # groups, services, applications, networks, domains, storage_systems,
     # network_systems, machine_types, time, physical_locations, security,
-    # relationships, change_events, hardware, and failures fall back to shared when
-    # omitted or set to -1; setting any of them to 0 or a positive int gives that type its
+    # relationships, change_events, hardware, failures, and traffic fall back to shared
+    # when omitted or set to -1; setting any of them to 0 or a positive int gives that type its
     # own deterministic seed.
 ```
 

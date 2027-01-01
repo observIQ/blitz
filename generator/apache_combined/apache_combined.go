@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
-	"strings"
+	"regexp"
 	"sync"
 	"time"
 
@@ -14,6 +14,7 @@ import (
 	"github.com/observiq/blitz/generator/resource"
 	"github.com/observiq/blitz/internal/datagen"
 	"github.com/observiq/blitz/internal/generator/pacing"
+	"github.com/observiq/blitz/internal/traffic"
 	"github.com/observiq/blitz/internal/useragent"
 	"github.com/observiq/blitz/telemetry"
 	"go.opentelemetry.io/otel/attribute"
@@ -46,6 +47,7 @@ type ApacheCombinedLogGenerator struct {
 	rate     time.Duration
 	consumer embed.LogConsumer
 	static   *resource.StaticResources
+	requests *traffic.Requests // nil to make every one up
 	wg       sync.WaitGroup
 	stopCh   chan struct{}
 	tracker  *count.Tracker
@@ -79,6 +81,7 @@ func New(logger *zap.Logger, workers int, rate time.Duration, consumer embed.Log
 		rate:     rate,
 		consumer: consumer,
 		static:   resource.FromIdentity(o.Identity, "apache", "apache.format", "combined").Under(o.Hook),
+		requests: o.Requests,
 		metrics:  metrics,
 		stopCh:   make(chan struct{}),
 	}, nil
@@ -237,8 +240,9 @@ func (g *ApacheCombinedLogGenerator) generateApacheCombinedLogData() (*apacheCom
 		data.statusCode, data.severity = datagen.Status5xx.Random(r), "ERROR"
 	}
 
-	// Generate response size (100 bytes to 10MB)
+	// Generate response size (100 bytes to 10MB, or nothing)
 	data.size = r.Intn(10000000) + 100 // #nosec G404
+	data.statusCode, data.size = datagen.FitResponse(data.request, data.statusCode, data.size)
 
 	// User ID is typically "-" in CLF
 	data.userID = "-"
@@ -249,6 +253,8 @@ func (g *ApacheCombinedLogGenerator) generateApacheCombinedLogData() (*apacheCom
 	// Generate user agent
 	data.userAgent = useragent.RandomUserAgent(r)
 
+	osType, _, _ := g.requests.Fill(&data.request, &data.remoteHost, &data.statusCode, &data.severity, &data.size)
+	data.userAgent = useragent.On(r, osType, data.userAgent) // any without traffic
 	return data, nil
 }
 
@@ -290,74 +296,46 @@ func generateReferer(r *rand.Rand) string {
 // Example: 127.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] "GET /apache_pb.gif HTTP/1.0" 200 2326 "http://www.example.com/start.html" "Mozilla/4.08 [en] (Win98; I ;Nav)"
 func formatAsApacheCombined(data *apacheCombinedLogData, static *resource.StaticResources) (embed.LogRecord, error) {
 	// Format timestamp as [dd/MMM/yyyy:HH:mm:ss -TZ]
-	// Use local timezone offset
-	loc := time.Now().Location()
-	localTime := data.timestamp.In(loc)
-	_, offset := localTime.Zone()
-	offsetHours := offset / 3600
-	offsetMins := (offset % 3600) / 60
-	offsetSign := "+"
-	if offsetHours < 0 {
-		offsetSign = "-"
-		offsetHours = -offsetHours
-		offsetMins = -offsetMins
-	}
-	timestampStr := localTime.Format(fmt.Sprintf("02/Jan/2006:15:04:05 %s%02d%02d", offsetSign, offsetHours, offsetMins))
+	timestampStr := data.timestamp.Format("02/Jan/2006:15:04:05 -0700")
 
 	// Build Combined Log Format line
-	combinedLine := fmt.Sprintf(`%s %s %s [%s] "%s" %d %d "%s" "%s"`,
+	combinedLine := fmt.Sprintf(`%s %s %s [%s] "%s" %d %s "%s" "%s"`,
 		data.remoteHost,
 		data.identity,
 		data.userID,
 		timestampStr,
 		data.request,
 		data.statusCode,
-		data.size,
+		datagen.CLFSize(data.size),
 		data.referer,
 		data.userAgent,
 	)
 
 	return embed.LogRecord{
-		Message: combinedLine,
-		ParseFunc: func(message string) (map[string]any, error) {
-			// Basic parsing - split by spaces but handle quoted fields
-			parts := strings.Fields(message)
-			if len(parts) < 9 {
-				return nil, fmt.Errorf("invalid Apache Combined log format: expected at least 9 fields, got %d", len(parts))
-			}
-
-			parsed := make(map[string]any)
-			parsed["remote_host"] = parts[0]
-			parsed["identity"] = parts[1]
-			parsed["user_id"] = parts[2]
-			// Timestamp is in brackets, need to extract it
-			if len(parts) > 3 {
-				parsed["timestamp"] = strings.Trim(parts[3], "[]")
-			}
-			// Request is quoted, need to extract it
-			if len(parts) > 4 {
-				parsed["request"] = strings.Trim(parts[4], `"`)
-			}
-			if len(parts) > 5 {
-				parsed["status_code"] = parts[5]
-			}
-			if len(parts) > 6 {
-				parsed["size"] = parts[6]
-			}
-			if len(parts) > 7 {
-				parsed["referer"] = strings.Trim(parts[7], `"`)
-			}
-			if len(parts) > 8 {
-				parsed["user_agent"] = strings.Trim(parts[8], `"`)
-			}
-
-			return parsed, nil
-		},
+		Message:   combinedLine,
+		ParseFunc: parseApacheCombined,
 		Metadata: embed.LogRecordMetadata{
 			Timestamp: data.timestamp,
 			Severity:  data.severity,
 			Resource:  static.Record(),
 		},
+	}, nil
+}
+
+// combinedRe matches a line in Combined Log Format. Apache escapes a quote in a quoted
+// field with a backslash.
+var combinedRe = regexp.MustCompile(`^(\S+) (\S+) (.+?) \[([^\]]+)\] "((?:[^"\\]|\\.)*)" (\d{3}) (\d+|-) "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)"$`)
+
+// parseApacheCombined parses a line into a map. Quoted fields stay as they are written,
+// escapes included.
+func parseApacheCombined(line string) (map[string]any, error) {
+	m := combinedRe.FindStringSubmatch(line)
+	if m == nil {
+		return nil, fmt.Errorf("invalid Apache Combined log format: %q", line)
+	}
+	return map[string]any{
+		"remote_host": m[1], "identity": m[2], "user_id": m[3], "timestamp": m[4], "request": m[5],
+		"status_code": m[6], "size": datagen.CLFBytes(m[7]), "referer": m[8], "user_agent": m[9],
 	}, nil
 }
 

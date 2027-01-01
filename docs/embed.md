@@ -394,11 +394,18 @@ With [`partitions`](coordination.md#partitions), the generators of a session
 describe only machines of its own instance. To run several instances in one
 process, give each its own node and its own `LoadModules` call.
 
+With [traffic](traffic.md#several-instances) on, `LoadModules` also tells the other
+instances the rates of the generators, and waits up to 2 seconds for theirs. The rates
+of every generator in the config count from the start, also when the host starts its
+module later or never. So leave a generator out of the config when its module is not
+going to run.
+
 The host can call `LoadModules` again with the same node, for example with a changed
 config. The new modules get the same simulated environment. Once the call has
-succeeded, what Blitz does in the background for the node, such as reporting an
-instance that uses another environment, goes on for the new modules only. So stop the
-earlier ones then. A call that fails leaves them as they were.
+succeeded, the rates of the new config take over, and what Blitz does in the background
+for the node goes on for the new modules only: passing on the rates of the other
+instances, and reporting an instance that uses another environment. So stop the earlier
+modules then. A call that fails leaves them as they were.
 
 One thing stays also when a call fails. Once the provider has built the simulated
 environment, its node offers it, since other instances can already have it. The next call

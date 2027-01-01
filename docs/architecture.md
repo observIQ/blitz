@@ -443,10 +443,14 @@ This is about what runs on the machine. Other things outlive it:
 - What is somewhere else: the sessions in the logs of `okta`, a cloud service.
 
 The time that a line gives for a single request or query is drawn without a look at the
-uptime. So in the first seconds after a boot it can be longer than that.
+uptime. So in the first seconds after a boot it can be longer than that. With
+[traffic](traffic.md), a line of `nginx` about a request from another machine has the
+time of that connection, which began after the boot.
 
-Without that scraper `hostmetrics` has no uptime and no counters that last from one
-scrape to the next, so a reboot shows as a gap only.
+Without that scraper `hostmetrics` has no uptime. Only the `network` scraper with
+[traffic](traffic.md#host-counters-are-more-than-the-flows) then has counters that last
+from one scrape to the next, and they start from zero at a reboot. Everything else shows
+a reboot as a gap only.
 
 The `otlp-grpc` output does not send the generators' resource attributes yet. What a
 state changes there, such as `service.version`, shows only in the

@@ -16,6 +16,12 @@ The NGINX Combined Log Format follows the specification: `$remote_addr - $remote
 10.0.0.5 - - [25/Dec/2023:10:15:32 -0800] "GET /health HTTP/1.0" 200 89 "-" "curl/7.68.0"
 ```
 
+With [traffic](../traffic.md) on, the client address, the response size and the time
+that a request took are those of the machines that talk to the simulated server. The
+user agent is a browser of the client's operating system. A load balancer passes on
+that of any client. `X-Forwarded-For` is `-`, since the environment does not say for
+whom a load balancer asks.
+
 ## Configuration
 
 | YAML Path | Flag Name | Environment Variable | Default | Description |

@@ -258,6 +258,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 		return err
 	}
 	var env *datagen.Environment
+	load := envshare.NewLoad(node) // nil without coordination
 	if node == nil {
 		env, err = dispatch.BuildEnvironment(logger, cfg.Environment, cfg.EffectiveGenerators())
 	} else {
@@ -271,11 +272,7 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 				<-node.Done()
 				cancel()
 			}()
-			load := envshare.NewLoad(node)
 			env, err = dispatch.SharedEnvironment(ctx, logger, load, cfg, launched)
-			if err == nil {
-				load.TakeOver()
-			}
 		} else {
 			err = fmt.Errorf("join the simulation: %w", err)
 		}
@@ -297,6 +294,13 @@ func run(cmd *cobra.Command, args []string) (failure error) {
 	if err != nil { // safety net: building the environment checks the same
 		logger.Error("Failed to follow the simulated machines", zap.Error(err))
 		return err
+	}
+	if load != nil {
+		conds.ShareRates(ctx, logger, load, cfg.Coordination.Instance)
+		if err := load.TakeOver(); err != nil {
+			logger.Error("Failed to take part in the simulation", zap.Error(err))
+			return err
+		}
 	}
 
 	// Configure generators

@@ -25,6 +25,7 @@ type Exporter struct {
 	model   *Model
 	id      string
 	numbers map[string]uint32 // of the interfaces, by the machine behind them
+	rate    float64           // records a second
 	share   int64             // how much of its credit a window adds
 
 	mu     sync.Mutex // guards the fields below
@@ -49,7 +50,7 @@ type flow struct {
 // Exporter returns the view of a network device that sends the given number of
 // records a second.
 func (m *Model) Exporter(d *datagen.NetworkSystemIdentity, perSecond float64) *Exporter {
-	x := &Exporter{model: m, id: m.graph.MachineID(d), numbers: map[string]uint32{}, share: int64(math.Ceil(min(perSecond, 1e6) * Window.Seconds() * oneRecord))}
+	x := &Exporter{model: m, id: m.graph.MachineID(d), numbers: map[string]uint32{}, rate: perSecond, share: int64(math.Ceil(min(perSecond, 1e6) * Window.Seconds() * oneRecord))}
 	x.cursor = cursor{model: m}
 
 	below := map[string]bool{x.id: true}
@@ -86,6 +87,9 @@ func (m *Model) Exporter(d *datagen.NetworkSystemIdentity, perSecond float64) *E
 
 // OnPath reports whether any connection can go through the device.
 func (x *Exporter) OnPath() bool { return len(x.cursor.routes) > 0 }
+
+// PerSecond returns how many records a second the device sends.
+func (x *Exporter) PerSecond() float64 { return x.rate }
 
 // Needed returns how many records a second the device needs for all connections:
 // the most that it needs in one of the next few windows. The past would not tell,

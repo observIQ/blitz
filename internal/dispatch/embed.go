@@ -124,13 +124,13 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := apachegen.New(logger, genCfg.Apache.Workers, genCfg.Apache.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)))
+		mod, err := apachegen.New(logger, genCfg.Apache.Workers, genCfg.Apache.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)), generator.WithRequests(conds.requests(genCfg, ordinal)))
 		return module(mod, err)
 	case config.GeneratorTypeApacheCombined:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := apachecombinedgen.New(logger, genCfg.ApacheCombined.Workers, genCfg.ApacheCombined.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)))
+		mod, err := apachecombinedgen.New(logger, genCfg.ApacheCombined.Workers, genCfg.ApacheCombined.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)), generator.WithRequests(conds.requests(genCfg, ordinal)))
 		return module(mod, err)
 	case config.GeneratorTypeApacheError:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
@@ -142,13 +142,13 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := nginx.New(logger, genCfg.Nginx.Workers, genCfg.Nginx.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)))
+		mod, err := nginx.New(logger, genCfg.Nginx.Workers, genCfg.Nginx.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)), generator.WithRequests(conds.requests(genCfg, ordinal)))
 		return module(mod, err)
 	case config.GeneratorTypePostgres:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
 			return nil, err
 		}
-		mod, err := postgres.New(logger, genCfg.Postgres.Workers, genCfg.Postgres.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)), generator.WithLaunched(env.Booted()))
+		mod, err := postgres.New(logger, genCfg.Postgres.Workers, genCfg.Postgres.Rate, consumers.LogConsumer, tel, generator.WithIdentity(hostIdentity(env, genCfg, ordinal)), generator.WithHook(conds.host(genCfg, ordinal)), generator.WithSessions(conds.sessions(genCfg, ordinal)), generator.WithLaunched(env.Booted()))
 		return module(mod, err)
 	case config.GeneratorTypeKubernetes:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
@@ -206,7 +206,7 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 			return nil, err
 		}
 		mod, err := flowgen.New(logger, genCfg.Flow.Workers, genCfg.Flow.Rate, flowgen.Scenario(genCfg.Flow.Scenario), genCfg.Flow.Seed, consumers.FlowConsumer, tel,
-			generator.WithAppliance(flowExporter(env, genCfg, ordinal)), generator.WithApplianceHook(conds.device(genCfg, ordinal)), generator.WithLaunched(env.Booted()))
+			generator.WithAppliance(flowExporter(env, genCfg, ordinal)), generator.WithApplianceHook(conds.device(genCfg, ordinal)), generator.WithFlows(conds.flows(genCfg, ordinal)), generator.WithLaunched(env.Booted()))
 		return module(mod, err)
 	case config.GeneratorTypeF5:
 		if err := consumers.requireLog(genCfg.Type); err != nil {
@@ -241,6 +241,7 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 			Environment:  env,
 			Hook:         conds.host(genCfg, ordinal),
 			Launched:     env.Booted(),
+			Traffic:      conds.hostTraffic(genCfg, ordinal),
 			Telemetry:    tel,
 		})
 		return module(mod, err)
@@ -277,6 +278,7 @@ func ForEmbedAt(logger *zap.Logger, genCfg config.Generator, ordinal int, consum
 			Hook:      conds.host(genCfg, ordinal),
 			Database:  conds.peers(genCfg, ordinal, datagen.RequirementDatabase),
 			Cache:     conds.peers(genCfg, ordinal, datagen.RequirementCache),
+			Traffic:   conds.programTraffic(genCfg, ordinal),
 			Telemetry: tel,
 		})
 		return module(mod, err)

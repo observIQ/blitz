@@ -24,6 +24,16 @@ The generator includes 9 scrapers, each producing metrics for a specific subsyst
 | `processes`  | `system.processes.count`                                   |
 | `process`    | `process.cpu.time`, `process.disk.io`, `process.memory.usage`, `process.memory.virtual`, `process.threads`, `process.open_file_descriptors`, for every process |
 
+With [traffic](../traffic.md) on, the `network` scraper reports the counters of the
+simulated host's own interface: the connections it has with other machines, and a
+background. They start at zero when Blitz is launched, and only go up until the host
+reboots. It also reports
+`system.network.connections` by `state`, with the names that the collector's receiver
+uses on that operating system.
+
+With or without traffic, the descriptions and units of the `network` scraper are those
+of the receiver in version 0.167.0 of the collector.
+
 ## Processes
 
 The `process` scraper reports on every process of the simulated machine, as the collector's `process` scraper does. It is off unless `scrapers` names it, because a machine has dozens of processes and each adds up to nine points to every scrape. One scrape still takes one `generator.count` permit.
@@ -44,7 +54,7 @@ generators:
 
 **What it uses.** Processor time, disk traffic, memory and descriptors follow the rate of the generators on the machine, whatever the scrape interval. Everything else holds a steady level. The load of `json`, `traces` and `fix` goes to the Java, Node.js or .NET runtime of a machine that has one, or to IIS on a Windows Server without one, and that of every generator also to the collector that would read its telemetry (Linux and Windows). A program that talks to another one in the environment has connections open to it, and a database a backend or thread for each, up to its default limit. The sizes are made up. They are meant to be plausible, not measured.
 
-**One story per scrape.** With `process` on, the `cpu`, `memory` and `processes` scrapers of the same generator report the machine that the processes run on: its processors and memory, the time and memory that the processes used, and their number. Without it they draw random values, as before. The other scrapers always do.
+**One story per scrape.** With `process` on, the `cpu`, `memory` and `processes` scrapers of the same generator report the machine that the processes run on: its processors and memory, the time and memory that the processes used, and their number. Without it they draw random values, as before. The other scrapers always do, apart from `network` with traffic.
 
 **With the [hardware](hardware.md#the-load) generator.** When one describes the same machine, `system.cpu.utilization` follows the load that its power draw shows, with or without `process`. With `process`, the CPU time and disk traffic of the processes and all that is derived from them follow too. All other values are as they are without the `hardware` generator.
 
