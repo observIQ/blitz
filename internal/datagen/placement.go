@@ -2,7 +2,6 @@ package datagen
 
 import (
 	"fmt"
-	"hash/fnv"
 	"math/rand"
 	"slices"
 )
@@ -175,9 +174,7 @@ func assignLocations(env *Environment, seed int64) {
 // change the draws of the others. The clocks can have the same seed, and must not get the
 // same draws.
 func (p *placer) rng(id string) *rand.Rand {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte("location/" + id))
-	return rand.New(rand.NewSource(p.seed ^ int64(h.Sum64()))) // #nosec G404,G115 -- any 64 bits make a seed
+	return seededRNG(p.seed, "location/"+id)
 }
 
 // bay returns bay number i of a pool. The rooms all follow the floor plan, so

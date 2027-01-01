@@ -154,7 +154,8 @@ var extendedServerServices = map[OSType][]serviceTemplate{
 //
 // Domain controllers always receive every entry in dcServices: NTDS, DNS,
 // KDC, Netlogon and the rest are AD-critical and a DC with any of them
-// missing would be internally incoherent for downstream simulators. For
+// missing would be internally incoherent for downstream simulators. The
+// exception is CertSvc, which keepOneCA later leaves on one of them. For
 // other roles, services are emitted as a random subset of the template list
 // so different hosts of the same role have variation.
 func GenerateServicesForSystem(r *rand.Rand, os OSType, role SystemRole, hostname string) []*ServiceIdentity {

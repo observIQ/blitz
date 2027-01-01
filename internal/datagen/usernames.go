@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand"
 	"strings"
+	"sync"
 )
 
 // Name pools — 50 first names and 50 surnames.
@@ -62,10 +63,11 @@ type UserIdentity struct {
 	GroupSIDs   []string // back-references to GroupIdentity.SID
 }
 
-// GenerateUserIdentity creates a random user identity within the given domain.
-func GenerateUserIdentity(r *rand.Rand, domain *DomainIdentity) (*UserIdentity, error) {
+// generateUserIdentity creates a random user identity within the given domain. It also
+// returns the RID in the SID.
+func generateUserIdentity(r *rand.Rand, domain *DomainIdentity) (*UserIdentity, int, error) {
 	if domain == nil {
-		return nil, fmt.Errorf("datagen: GenerateUserIdentity: domain must not be nil")
+		return nil, 0, fmt.Errorf("datagen: generateUserIdentity: domain must not be nil")
 	}
 	first := FirstNames.Random(r)
 	last := Surnames.Random(r)
@@ -84,8 +86,7 @@ func GenerateUserIdentity(r *rand.Rand, domain *DomainIdentity) (*UserIdentity, 
 	}
 	dn := fmt.Sprintf("CN=%s,OU=%s,%s", displayName, dept, strings.Join(dcParts, ","))
 
-	// Generate user RID (1000+)
-	rid := r.Intn(50000) + 1000 // #nosec G404
+	rid := r.Intn(endUserRID-firstUserRID) + firstUserRID // #nosec G404
 	sid := fmt.Sprintf("%s-%d", domain.DomainSID, rid)
 
 	title := Titles.Random(r)
@@ -101,7 +102,52 @@ func GenerateUserIdentity(r *rand.Rand, domain *DomainIdentity) (*UserIdentity, 
 		Department:  dept,
 		Title:       title,
 		DN:          dn,
-	}, nil
+	}, rid, nil
+}
+
+// The RIDs that users draw from. Those of groups are among them.
+const (
+	firstUserRID = 1000
+	endUserRID   = 51_000
+)
+
+// userRIDs are the RIDs from firstUserRID on that users can still get. For each one,
+// next has itself while it is free, and otherwise one further on, which leads to the
+// next free one. After the last RID comes the first.
+type userRIDs struct {
+	next []int
+	free int
+}
+
+// newUserRIDs returns the RIDs below end, without those of groups.
+func newUserRIDs(end int) *userRIDs {
+	u := &userRIDs{next: make([]int, end-firstUserRID)}
+	u.free = len(u.next)
+	for i := range u.next {
+		u.next[i] = i
+	}
+	for rid := range groupRIDs() {
+		if rid >= firstUserRID && rid < end {
+			u.take(rid)
+		}
+	}
+	return u
+}
+
+// MaxUsers returns how many users an environment can have.
+var MaxUsers = sync.OnceValue(func() int { return newUserRIDs(firstNewRID).free })
+
+// take returns rid if it is free, or else the next one that is, which is then no
+// longer free. There has to be one.
+func (u *userRIDs) take(rid int) int {
+	i := rid - firstUserRID
+	for u.next[i] != i {
+		u.next[i] = u.next[u.next[i]] // so that the next search is shorter
+		i = u.next[i]
+	}
+	u.next[i] = (i + 1) % len(u.next)
+	u.free--
+	return i + firstUserRID
 }
 
 // GenerateUsers produces a deterministic set of users from a seed.
@@ -112,14 +158,28 @@ func GenerateUserIdentity(r *rand.Rand, domain *DomainIdentity) (*UserIdentity, 
 // the CN component of DN — so the returned UserIdentity stays internally
 // consistent. In real AD, sAMAccountName, UPN, and mail must all be unique;
 // the suffix scheme mirrors that.
+//
+// A user whose SID another user or a group has gets the next free one. It is an error
+// when there are more users than SIDs.
 func GenerateUsers(seed int64, count int, domain *DomainIdentity) ([]*UserIdentity, error) {
 	r := rand.New(rand.NewSource(seed)) // #nosec G404
 	users := make([]*UserIdentity, count)
 	seen := make(map[string]int)
+	rids := newUserRIDs(endUserRID)
+	if count > rids.free {
+		rids = newUserRIDs(firstNewRID) // where the RIDs of machines start
+	}
+	if count > rids.free {
+		return nil, fmt.Errorf("datagen: GenerateUsers: a domain has SIDs for %d users, not for %d", rids.free, count)
+	}
 	for i := range users {
-		u, err := GenerateUserIdentity(r, domain)
+		u, drawn, err := generateUserIdentity(r, domain)
 		if err != nil {
 			return nil, err
+		}
+		// Drawing another one would change every user after this one.
+		if rid := rids.take(drawn); rid != drawn {
+			u.SID = fmt.Sprintf("%s-%d", domain.DomainSID, rid)
 		}
 		seen[u.Username]++
 		if seen[u.Username] > 1 {

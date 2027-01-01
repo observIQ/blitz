@@ -30,6 +30,7 @@ var ErrUnsupportedVersion = errors.New("unsupported environment schema version")
 var checks = []func(*datagen.Environment) error{
 	builds(datagen.NewTimeCoordinator),
 	builds(datagen.NewPhysicalLayout),
+	datagen.ValidateSecurity,
 }
 
 // builds is the check that build succeeds.

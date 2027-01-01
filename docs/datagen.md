@@ -16,6 +16,9 @@ DomainIdentity (1 per run)
 ├── NetworkIdentity[] (subnets/VLANs the domain spans)
 ├── GroupIdentity[] (AD groups, referencing UserIdentities as members)
 ├── UserIdentity[] (domain users)
+├── Directory (OUs, domain controllers, computer accounts)
+├── ServiceAccount[], Credential[], ServerCertificate[]
+├── AccessRole[], AccessPolicy[] (object store administration and vaults)
 └── SystemIdentity[] (machines in the domain)
     ├── CertInfo (TLS cert issued by domain CA)
     ├── ServiceIdentity[] (services running on this system)
@@ -48,9 +51,9 @@ environment:
     systems: 99999               # per-type overrides (optional)
     users: 88888
     # groups, services, applications, networks, domains, storage_systems,
-    # network_systems, machine_types, time, and physical_locations fall back to
-    # shared when omitted or set to -1; setting any of them to 0 or a positive int
-    # gives that type its own deterministic seed.
+    # network_systems, machine_types, time, physical_locations, and security fall
+    # back to shared when omitted or set to -1; setting any of them to 0 or a
+    # positive int gives that type its own deterministic seed.
 ```
 
 Each key also has a CLI flag and an environment variable named after its YAML
@@ -505,7 +508,7 @@ leaves the other clocks as they were.
 
 ## Machine locations
 
-The last stage of `GenerateEnvironment` gives every machine a `Location`, and the
+Next, `GenerateEnvironment` gives every machine a `Location`, and the
 environment the `Sites` those refer to: a tree of sites, datacenters, rooms, rows
 and racks. [environment.md](environment.md#physical-locations) describes what
 goes where. A `PhysicalLayout` answers questions about them:
@@ -550,3 +553,58 @@ the end of its list therefore leaves the others where they were. That includes
 the hosts and devices added for the configured generators. Hyperconverged nodes
 are the exception: a cluster is placed as a whole, so one more node can move its
 cluster to other racks, and with it other clusters.
+
+## Security identities
+
+The last stage of `GenerateEnvironment` gives the environment its `Directory`,
+`ServiceAccounts`, `Credentials`, `Certificates`, `AccessRoles` and
+`AccessPolicies`. [environment.md](environment.md#security-identities) describes
+what they hold. They are plain lists that refer to the other identities by name:
+
+| Field | Refers to |
+|-------|-----------|
+| `ServiceAccount.Hosts`, `ComputerAccount.Hostname`, `DomainController.Hostname`, `Directory.CAHost` | `SystemIdentity.Hostname` |
+| `ServiceAccount.Services`, `ServiceAccount.Applications` | The services and applications of each of those systems |
+| `ServerCertificate.MachineID` | `Machine.ID`, since an object store has one too |
+| `Owner`, `AccessRole.Members` | `UserIdentity.Username` |
+| `ServerCertificate.Service`, `ServerCertificate.Application` | The services and applications of that machine |
+| `GroupIdentity.MemberSIDs` | `UserIdentity.SID`, `ServiceAccount.SID` in `Domain Users`, or `ComputerAccount.SID` in `Domain Computers`, `Domain Controllers` and `Cert Publishers`, which are added here |
+| `Credential.Account` | A user, a computer account or a service account, according to `Kind` |
+| `ObjectStore` | `ObjectStoreIdentity.Hostname` |
+| `AccessGrant.Account` | `ServiceAccount.Name` of an account on the same object store |
+
+```go
+for _, c := range env.Credentials {
+    if !c.DueAt.IsZero() && c.DueAt.Before(deadline) {
+        fmt.Println(c.Kind, c.Account, c.DueAt) // "service_account_password svc-iis-prod$ 2026-03-20 ..."
+    }
+}
+```
+
+`ValidateSecurity(env)` reports a reference to something missing. A generated or
+decoded environment always passes. Call it after changing one by hand.
+
+Two things to keep in mind:
+
+- A `ServiceIdentity.Account` that every machine has, such as `LocalSystem` or
+  `root`, is not in `ServiceAccounts`. The others are, once per machine, so look
+  one up by its name and host together.
+- `WithHostname` renames a copy of a system. Its accounts and certificates keep
+  the name that the environment knows.
+
+Every user, group, machine and service account of the domain has a SID of its own.
+The RIDs of machines and service accounts start at 100000, above those of users and
+groups. Only `krbtgt` has its well-known one, 502. A virtual account has the SID that
+Windows computes from the service's name, so it is the same on every host. Accounts of
+a Unix host or an object store have none.
+
+Each identity has its own RNG, seeded from the `security` seed and its name, and
+SIDs follow list order. A host added at the end therefore leaves the identities of the
+others as they were. It joins the lists it belongs to, such as the hosts of its tier's
+accounts and the members of `Domain Computers`. An account that comes with it can also
+get access to an existing vault: to read one of its tier, or to write to the last one when
+the store has no vault left.
+
+Never add a field for a secret value, a simulated one included. Snapshots of the
+environment reach other processes, and a value that looks like a leaked secret
+sets off scanners.

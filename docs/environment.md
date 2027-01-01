@@ -43,13 +43,14 @@ environment:
     machine_types: 109  # the five machine types below network_systems in counts
     time: 110           # NTP servers and every machine's clock
     physical_locations: 111 # the rack or other place every machine is in
+    security: 112       # accounts, credentials, certificates and access rights
 
   # How many of each identity type to generate. A zero (omitted) count uses the
   # datagen default shown below.
   counts:
     systems: 20         # machines (default 20)
-    users: 50           # default 50
-    groups: 10          # default 10
+    users: 50           # default 50, at most 98990
+    groups: 10          # default 10, and three groups of computers
     networks: 4         # subnets (default 4, at most 57860)
     storage_systems: 2  # storage arrays (default 2)
     network_systems: 4  # network devices (default 4)
@@ -301,8 +302,8 @@ Some things are simpler than in a real fleet:
 - A mainframe is one frame, although large ones have up to four.
 - The four `ntp` servers have no location.
 
-The sites are not the Active Directory sites of the domain, which are only names
-in the directory.
+The sites are not the Active Directory sites of the domain. A domain controller
+belongs to one of each: see [Security identities](#security-identities).
 
 The `physical_locations` seed drives the locations and nothing else. Instances
 that share an environment agree on them.
@@ -312,6 +313,54 @@ that share an environment agree on them.
 In Go, a `datagen.PhysicalLayout` tells which machines are in a place, which ones
 a power feed supplies, and how close two are. See
 [Machine locations](datagen.md#machine-locations).
+
+## Security identities
+
+The environment knows which accounts, credentials, certificates and access rights
+its users, machines and software have. Each belongs to something that exists: a
+service account is used by software that runs on its machines, a certificate names
+a real host, and a role's members are users.
+
+| Identity | What the environment holds |
+|----------|----------------------------|
+| Organizational units | Every OU that the distinguished names of users, groups and machines mention. |
+| Domain controllers | Every host with that role. When none was drawn, the first Windows server takes the role. The first one holds all five operations master (FSMO) roles and runs the domain's certificate authority, which no other controller has. It is also the PDC emulator that the other clocks follow. Controllers at the main site are in the first Active Directory site, and those elsewhere in the last. |
+| Computer accounts | One for each host, with a security identifier (SID) and service principal names (SPNs). The name is the hostname in capitals, cut to 15 characters as Windows does. |
+| Groups of computers | `Domain Computers` lists every host but the domain controllers, `Domain Controllers` lists those, and `Cert Publishers` lists the host that runs the certificate authority. They come on top of `counts.groups`. `Domain Users` also has the service accounts that are domain users. |
+| Service accounts | See the next table. |
+| Credentials | When each password or access key was set, and when a password is due to be replaced. Access keys and the password of `krbtgt` have no such date. User passwords last 42 days, the default of a Windows domain. Computers and managed accounts change theirs every 30 days. |
+| Certificates | One for HTTPS on each host with the application IIS, nginx or Apache and on each object store, and one for Kerberos on each domain controller. The last one also names the domain. All come from the domain's authority and are valid for a year around the time the environment was built, so about one in twelve expires in the next 30 days. |
+| Object store roles and vaults | Which users hold the administrative roles of an IBM Cloud Object Storage system, and which accounts can read or write each vault, which is a bucket. |
+
+| Service account | Kind | Used by |
+|-----------------|------|---------|
+| `krbtgt` | Domain user, disabled | The Kerberos service of every domain controller |
+| `svc-iis-<tier>$` | Group managed service account (gMSA) | IIS, on all its hosts in the tier |
+| `svc-sp-<tier>` | Domain user | SharePoint, on all its hosts in the tier |
+| `NT SERVICE\MSSQLSERVER` | Virtual account of the host | SQL Server |
+| `postgres`, `mysql`, `redis`, `www-data` and others | Local account of the host | The database, web server or daemon that runs as it |
+| `svc-node-<tier>`, `svc-java-<tier>` | Account on an object store | Programs on the tier's hosts with Node.js or a Java runtime |
+
+Some hosts have only the service of a web server (`nginx`, `httpd` or `W3SVC`), without
+its application. Nothing in the environment uses that web server, so it has no certificate,
+and no account in the domain.
+
+**There are no secrets.** The environment describes a password or key but has no
+value for it, and it holds no private keys. An access key ID is a random string
+that no system accepts, and it does not have the form of an AWS one.
+
+The object stores are the only systems in the environment with access management
+of their own, so there are no identities of a cloud provider. A fleet without a
+Windows server has no domain controller. It then has no `krbtgt` account, and nothing
+in it runs the certificate authority.
+
+The `security` seed drives what is random here: times, serial numbers, and which
+users hold a role or look after an account. Instances that share an environment
+agree on all of it.
+
+> Generators do not use these identities yet.
+
+In Go, see [Security identities](datagen.md#security-identities).
 
 ## Projected resource attributes
 

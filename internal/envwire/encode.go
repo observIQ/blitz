@@ -44,6 +44,13 @@ func (e *encoder) environment(env *datagen.Environment) *environmentv1.Environme
 
 		Sites:       pointers(c, "sites", env.Sites, e.site),
 		TimeServers: pointers(c, "time_servers", env.TimeServers, encodeTimeServer),
+
+		Directory:       optional(env.Directory, e.directory),
+		ServiceAccounts: pointers(c, "service_accounts", env.ServiceAccounts, encodeServiceAccount),
+		Credentials:     pointers(c, "credentials", env.Credentials, e.credential),
+		Certificates:    pointers(c, "certificates", env.Certificates, e.serverCertificate),
+		AccessRoles:     pointers(c, "access_roles", env.AccessRoles, encodeAccessRole),
+		AccessPolicies:  pointers(c, "access_policies", env.AccessPolicies, encodeAccessPolicy),
 	}
 }
 
@@ -507,4 +514,89 @@ func (e *encoder) row(r *datagen.Row) *environmentv1.Row {
 
 func encodeRack(r *datagen.Rack) *environmentv1.Rack {
 	return &environmentv1.Rack{Name: r.Name, Units: int64(r.Units), PowerFeeds: texts(r.PowerFeeds)}
+}
+
+func (e *encoder) directory(d *datagen.Directory) *environmentv1.Directory {
+	c := &e.converter
+	return &environmentv1.Directory{
+		OrganizationalUnits: pointers(c, "organizational_units", d.OrganizationalUnits, encodeOrganizationalUnit),
+		DomainControllers:   pointers(c, "domain_controllers", d.DomainControllers, encodeDomainController),
+		ComputerAccounts:    pointers(c, "computer_accounts", d.ComputerAccounts, encodeComputerAccount),
+		CaHost:              d.CAHost,
+	}
+}
+
+func encodeOrganizationalUnit(o *datagen.OrganizationalUnit) *environmentv1.OrganizationalUnit {
+	return &environmentv1.OrganizationalUnit{Name: o.Name, Dn: o.DN}
+}
+
+func encodeDomainController(d *datagen.DomainController) *environmentv1.DomainController {
+	return &environmentv1.DomainController{
+		Hostname:      d.Hostname,
+		Site:          d.Site,
+		GlobalCatalog: d.GlobalCatalog,
+		FsmoRoles:     values(d.FSMORoles, func(r *datagen.FSMORole) string { return string(*r) }),
+		DsaGuid:       d.DSAGUID,
+	}
+}
+
+func encodeComputerAccount(a *datagen.ComputerAccount) *environmentv1.ComputerAccount {
+	return &environmentv1.ComputerAccount{
+		Hostname:              a.Hostname,
+		SamAccountName:        a.SAMAccountName,
+		Sid:                   a.SID,
+		Dn:                    a.DN,
+		UserAccountControl:    int64(a.UserAccountControl),
+		PrimaryGroupId:        int64(a.PrimaryGroupID),
+		ServicePrincipalNames: texts(a.ServicePrincipalNames),
+	}
+}
+
+func encodeServiceAccount(a *datagen.ServiceAccount) *environmentv1.ServiceAccount {
+	return &environmentv1.ServiceAccount{
+		Name:                  a.Name,
+		Kind:                  string(a.Kind),
+		Hosts:                 texts(a.Hosts),
+		Services:              texts(a.Services),
+		Applications:          texts(a.Applications),
+		Owner:                 a.Owner,
+		Sid:                   a.SID,
+		Dn:                    a.DN,
+		UserAccountControl:    int64(a.UserAccountControl),
+		ServicePrincipalNames: texts(a.ServicePrincipalNames),
+		ObjectStore:           a.ObjectStore,
+	}
+}
+
+func (e *encoder) credential(c *datagen.Credential) *environmentv1.Credential {
+	return &environmentv1.Credential{
+		Id:      c.ID,
+		Kind:    string(c.Kind),
+		Account: c.Account,
+		SetAt:   e.timestamp("credentials.set_at", c.SetAt),
+		DueAt:   e.timestamp("credentials.due_at", c.DueAt),
+	}
+}
+
+func (e *encoder) serverCertificate(c *datagen.ServerCertificate) *environmentv1.ServerCertificate {
+	return &environmentv1.ServerCertificate{
+		MachineId:   c.MachineID,
+		Service:     c.Service,
+		Application: c.Application,
+		Template:    c.Template,
+		Owner:       c.Owner,
+		Cert:        e.certificate(&c.Cert),
+	}
+}
+
+func encodeAccessRole(r *datagen.AccessRole) *environmentv1.AccessRole {
+	return &environmentv1.AccessRole{ObjectStore: r.ObjectStore, Name: r.Name, Members: texts(r.Members)}
+}
+
+func encodeAccessPolicy(p *datagen.AccessPolicy) *environmentv1.AccessPolicy {
+	return &environmentv1.AccessPolicy{ObjectStore: p.ObjectStore, Vault: p.Vault, Grants: values(p.Grants, encodeAccessGrant)}
+}
+
+func encodeAccessGrant(g *datagen.AccessGrant) *environmentv1.AccessGrant {
+	return &environmentv1.AccessGrant{Account: g.Account, Permission: string(g.Permission)}
 }

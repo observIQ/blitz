@@ -49,14 +49,16 @@ a writer always sets it. A reader follows two rules:
   its position in the list, and by the system's `built_for_apps`. A decoded
   environment therefore gives the same hosts as the original, once the reader
   has [bound its generators](#generators-and-their-machines).
-- **References are names.** `username` refers to a `User`, `sid` to a `User` or
-  `Group`, `subnet_id` to a `Network`, `system_ref` to a `System` by hostname,
+- **References are names.** `username` refers to a `User`, `sid` to a `User`,
+  `Group` or `ComputerAccount`, `subnet_id` to a `Network`, `system_ref` to a `System` by hostname,
   a clock's `upstream` to a `TimeServer` or `System` by hostname, and a
-  `location` to the `Site` and what is in it. The field's comment says which.
+  `location` to the `Site` and what is in it. The security messages refer to users by
+  `username`. The field's comment says which.
   Blitz refuses to encode or decode an `admin_username` that names no user in the
   message, a clock whose `upstream` has no clock or whose `stratum` is not one
-  more than its upstream's, or a `location` in a place that is not in `sites`, that
-  does not fit in its rack or that another machine fills.
+  more than its upstream's, a `location` in a place that is not in `sites`, that
+  does not fit in its rack or that another machine fills, or a group,
+  account, credential, certificate, role or vault that refers to something missing.
 - **Clock values have limits.** Blitz also refuses a clock with a value outside
   the range that the field's comment gives. An unset `poll_seconds` is 0, which
   is outside.
@@ -76,8 +78,8 @@ With a fixed seed and a fixed `EnvironmentOpts.Now`, so does a regenerated one.
 Protobuf does not promise the same bytes across library versions or languages,
 so compare decoded messages, not bytes, between processes.
 
-A default environment is about 87 KB on average, and larger when its arrays have many
-drives. One with 1,000 systems and 5,000 users is about 3.5 MB. Check that against the
+A default environment is about 109 KB on average, and larger when its arrays have many
+drives. One with 1,000 systems and 5,000 users is about 4.6 MB. Check that against the
 message size limit of the transport: by default 1 MB for NATS and 4 MB for a gRPC
 receiver.
 
@@ -131,8 +133,10 @@ Everything reachable from `datagen.Environment` is on the wire, except:
 A field may stay off the wire for one of two reasons: it only means something
 inside the process (a lock, a cache, a file handle, which generators the process
 runs), or it is a real secret, one that grants access to something outside the
-simulation. The certificate messages describe certificates and hold no key
-material.
+simulation. No message carries a secret value, not even a simulated one: the
+certificate messages hold no key material, and a `Credential` describes a password
+or key without its value. Keep it so, because snapshots reach other processes and
+their logs.
 
 ## Adding a field
 

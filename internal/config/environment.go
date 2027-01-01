@@ -39,6 +39,7 @@ type EnvironmentSeedConfig struct {
 	Time           *int64 `yaml:"time,omitempty" mapstructure:"time,omitempty"`
 
 	PhysicalLocations *int64 `yaml:"physical_locations,omitempty" mapstructure:"physical_locations,omitempty"`
+	Security          *int64 `yaml:"security,omitempty" mapstructure:"security,omitempty"`
 }
 
 // EnvironmentCounts mirrors the count fields of datagen.EnvironmentOpts. A zero
@@ -59,8 +60,8 @@ type EnvironmentCounts struct {
 }
 
 // Validate checks the environment configuration: counts must not be negative,
-// there must be addresses for the networks, and the hyperconverged nodes must be enough
-// for a cluster.
+// there must be SIDs for the users and addresses for the networks, and the hyperconverged
+// nodes must be enough for a cluster.
 func (e EnvironmentConfig) Validate() error {
 	counts := map[string]int{
 		"systems":           e.Counts.Systems,
@@ -80,6 +81,9 @@ func (e EnvironmentConfig) Validate() error {
 		if v < 0 {
 			return fmt.Errorf("environment count %q must not be negative, got %d", name, v)
 		}
+	}
+	if n := e.Counts.Users; n > datagen.MaxUsers() {
+		return fmt.Errorf("environment count %q must be at most %d, got %d", "users", datagen.MaxUsers(), n)
 	}
 	if n := e.Counts.Networks; n > datagen.MaxNetworks {
 		return fmt.Errorf("environment count %q must be at most %d, got %d", "networks", datagen.MaxNetworks, n)
@@ -143,6 +147,9 @@ func (e EnvironmentConfig) Build(logger *zap.Logger, vendors []datagen.Appliance
 	}
 	if sc.PhysicalLocations != nil {
 		seeds.PhysicalLocations = *sc.PhysicalLocations
+	}
+	if sc.Security != nil {
+		seeds.Security = *sc.Security
 	}
 	seeds.Init(logger)
 

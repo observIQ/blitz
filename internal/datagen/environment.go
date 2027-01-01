@@ -16,8 +16,8 @@ import (
 // Determinism contract: given the same (SeedConfig, opts.Now) pair, two
 // calls to GenerateEnvironment produce an identical Environment. With
 // opts.Now unset, defaultOpts substitutes time.Now(): the validity windows of
-// the CA and of the systems' certs still span the same time around "now", but
-// their ValidFrom/ValidTo values differ across runs.
+// the CA and the certificates and the times of the credentials still lie the
+// same way around "now", but their values differ across runs.
 //
 // For fully reproducible tests/snapshots, set opts.Now to a fixed
 // timestamp; the rest of the Environment derives from the seeds.
@@ -43,6 +43,15 @@ type Environment struct {
 	// Sites are the places the machines' locations refer to. See
 	// NewPhysicalLayout.
 	Sites []*Site
+
+	// The security identities refer to the lists above by name. See
+	// ValidateSecurity.
+	Directory       *Directory
+	ServiceAccounts []*ServiceAccount
+	Credentials     []*Credential
+	Certificates    []*ServerCertificate
+	AccessRoles     []*AccessRole
+	AccessPolicies  []*AccessPolicy
 
 	// mu guards the fields below.
 	mu sync.Mutex
@@ -162,7 +171,7 @@ type EnvironmentOpts struct {
 	DomainName         string // e.g., "contoso.com". Default: "blitz.local"
 	SystemCount        int    // number of machines. Default: 20
 	UserCount          int    // number of users. Default: 50
-	GroupCount         int    // number of groups. Default: 10
+	GroupCount         int    // number of groups, not counting the three of computers. Default: 10
 	NetworkCount       int    // number of subnets. Default: 4. Values beyond the built-in default catalog are synthesized using IdentityNetworks.
 	StorageSystemCount int    // number of storage arrays. Default: 2.
 	NetworkSystemCount int    // number of network devices. Default: 4.
@@ -186,7 +195,7 @@ type EnvironmentOpts struct {
 	// holds at least that many.
 	RequiredRouters   int
 	DomainAdminsCount int         // exact Domain Admins membership; 0 (or negative) = use the user-count-scaled default in the datagen package.
-	Now               time.Time   // wall-clock anchor for time-dependent fields (the validity windows of the CA and the systems' certs). Zero value = time.Now() at GenerateEnvironment call; see Environment docstring for determinism implications.
+	Now               time.Time   // wall-clock anchor for time-dependent fields (the validity windows of the CA and the certificates, and the times of the credentials). Zero value = time.Now() at GenerateEnvironment call; see Environment docstring for determinism implications.
 	Logger            *zap.Logger // logger for datagen diagnostics; nil disables logging (no global-logger fallback).
 }
 
@@ -267,10 +276,12 @@ var (
 // IdentityStorageSystems and IdentityNetworkSystems for storage arrays and
 // network devices, IdentityMachineTypes for object stores, backup appliances,
 // hyperconverged nodes, mainframes and edge gateways, IdentityTime for the
-// time servers and every machine's clock, and IdentityPhysicalLocations for
-// where every machine sits. Each stage
-// uses a fresh RNG seeded from its own field, so changing one seed only
-// re-randomizes that slice of the output.
+// time servers and every machine's clock, IdentityPhysicalLocations for where
+// every machine sits, and IdentitySecurity for accounts, credentials,
+// certificates and access rights. Each stage uses a fresh RNG seeded from its
+// own field, so changing one seed only re-randomizes that slice of the output.
+// The security identities also follow what the other stages made, since they
+// name its users, machines and software.
 func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment, error) {
 	opts = defaultOpts(opts)
 
@@ -331,6 +342,7 @@ func GenerateEnvironment(seeds *SeedConfig, opts *EnvironmentOpts) (*Environment
 	// Last, so they cover every machine.
 	assignClocks(env, seeds.ResolveSeed(IdentityTime))
 	assignLocations(env, seeds.ResolveSeed(IdentityPhysicalLocations))
+	assignSecurity(env, seeds.ResolveSeed(IdentitySecurity), opts.Now)
 	return env, nil
 }
 
@@ -515,6 +527,37 @@ var (
 	fleetWeights = []float64{0.10, 0.40, 0.30, 0.15, 0.05}
 )
 
+// ensureController makes the first Windows server of a drawn fleet without a domain
+// controller the controller. It keeps its hardware, address and host ID. What it gets
+// comes from RNGs of its own, so every other host stays as it is. A fleet without a
+// Windows server has no domain controller.
+func ensureController(systems []*SystemIdentity, systemSeed, servicesSeed, applicationsSeed int64, domain *DomainIdentity, prodDCBaseline OSInfo, usedHostnames map[string]bool, logger *zap.Logger) {
+	server := -1
+	for i, s := range systems {
+		if s.Role == RoleDC {
+			return
+		}
+		if server < 0 && s.Role == RoleServer && s.OSInfo.Type == OSWindows {
+			server = i
+		}
+	}
+	if server < 0 {
+		return
+	}
+	const id = "domain controller"
+	r := seededRNG(systemSeed, id)
+	s := systems[server].WithHostname(unusedHostname(GenerateHostname(r, StyleDC, GreekNames), usedHostnames))
+	s.Role = RoleDC
+	s.OUPath = generateOUPath(RoleDC, domain.Name)
+	s.OSInfo = prodDCBaseline
+	if s.Tier != TierProd {
+		s.OSInfo = osInfoForTier(r, OSWindows, RoleDC, false)
+	}
+	s.Services = GenerateServicesForSystem(seededRNG(servicesSeed, id), OSWindows, RoleDC, s.Hostname)
+	s.Applications = GenerateApplicationsForSystem(seededRNG(applicationsSeed, id), OSWindows, RoleDC, s.Hostname, logger)
+	systems[server] = s
+}
+
 // generateSystems creates systems with a realistic OS/role distribution.
 // systemSeed seeds the core identity RNG (OS choice, hostname, interface,
 // resource specs). servicesSeed and applicationsSeed seed independent RNGs
@@ -567,6 +610,11 @@ func generateSystems(systemSeed, servicesSeed, applicationsSeed int64, count int
 		// Services and applications use their own RNGs so the seeds in
 		// SeedConfig actually drive what's generated, per identity type.
 		sys.Services = GenerateServicesForSystem(rServices, sys.OSInfo.Type, sys.Role, sys.Hostname)
+		for _, v := range sys.Services {
+			if v.Name == AppNginx { // the template cannot know the distribution
+				v.Account = hostAccount(sys.OSInfo, AppNginx)
+			}
+		}
 		sys.Applications = GenerateApplicationsForSystem(rApplications, sys.OSInfo.Type, sys.Role, sys.Hostname, logger)
 
 		// Assign network interface
@@ -594,6 +642,8 @@ func generateSystems(systemSeed, servicesSeed, applicationsSeed int64, count int
 		}
 		systems = append(systems, sys)
 	}
+	// Before the required hosts, which never change a drawn one.
+	ensureController(systems, systemSeed, servicesSeed, applicationsSeed, domain, prodDCBaseline, usedHostnames, logger)
 	// Each entry's requirement needs its own host: an entry needs one host
 	// beyond every earlier entry whose requirement overlaps its own, since
 	// any of those may have taken a host it accepts. Hosts the fleet is short
